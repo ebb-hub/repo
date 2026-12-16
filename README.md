@@ -12,9 +12,13 @@ The crew fills the rooms: officers round the War Room's holo-table, artificers i
 
 - **War Room**: pick one of three missions against the Emerald Claw, the Cults of the Dragon Below, the Pure Flame,
   or the Aurum, choose up to four soldiers, and board the airship.
-- **Barracks**: every soldier has a dossier with stats, gear, abilities, and a talent tree. Soldiers level up to 10.
+- **Barracks**: every soldier has a dossier with race, stats, gear, abilities, and a talent tree. Soldiers level up
+  to 12, following Baldur's Gate 3: a feat or ability score improvement at 4, 8, and 12 (Fighters also at 6,
+  Rogues also at 10), Extra Attack at 5 for martial classes, and class and subclass features through level 11.
   Each level you pick a talent from a class's core path or one of its two subclasses, or multiclass into a new class
   (up to three per soldier). Veteran training (+HP, +aim, +defense) can be taken at any level.
+  Races include humans, elves, dwarves, halflings, gnomes, half-orcs, tieflings, and Eberron's warforged,
+  changelings, shifters, and kalashtar; each has its own traits and looks.
 - **Armory**: equip weapons and armor recovered from fallen enemies, buy from the quartermaster, or sell spares.
 - **Workshop**: fund research that unlocks better gear, faster healing, and a fifth squad slot.
 - **Recruits**: hire new soldiers of any of the 14 classes.
@@ -79,9 +83,10 @@ src-tauri/     Desktop app wrapper
 
 ## Art credits
 
-Character models and animations: **KayKit Adventurers** and **KayKit Skeletons** by Kay Lousberg
-(kaylousberg.com), released under CC0. The license files are in `public/models/`. Everything else
-(towers, rooms, airship, props, textures) is drawn in code.
+Character models and animations by **Quaternius** (quaternius.com), released under CC0: Universal Base Characters
+(heads and hair), Modular Character Outfits – Fantasy (bodies and clothing), and the Universal Animation Library 1 and 2.
+`tools/build-characters.mjs` combines them into the files in `public/models/`, where the license is too.
+Weapons, armour, and everything else (towers, rooms, airship, props, textures) are modelled in code.
 
 ## About the setting
 

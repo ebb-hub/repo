@@ -59,7 +59,8 @@ export interface ClassRules {
   asi: number[];
 }
 
-const ASI = [4, 8];
+/** Baldur's Gate 3 grants a feat or ability score improvement at 4, 8, and 12. */
+const ASI = [4, 8, 12];
 
 export const CLASS_RULES: Record<string, ClassRules> = {
   barbarian: {
@@ -95,7 +96,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
     armor: ['light', 'medium', 'heavy'], shields: true, weapons: ['simple', 'martial'],
     multi: { armor: ['light', 'medium'], weapons: ['simple', 'martial'], skills: 0 },
     skills: ['Athletics', 'Perception'],
-    kit: { ranged: 'repeating_crossbow', melee: 'longsword' }, asi: [4, 6, 8],
+    kit: { ranged: 'repeating_crossbow', melee: 'longsword' }, asi: [4, 6, 8, 12],
   },
   monk: {
     priority: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
@@ -123,7 +124,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
     armor: ['light'], shields: false, weapons: ['simple'], extraWeapons: ['hand_crossbow', 'longsword', 'rapier', 'shortsword', 'aurum_rapier'],
     multi: { armor: ['light'], weapons: [], skills: 1 },
     skills: ['Stealth', 'Acrobatics', 'Perception', 'Sleight of Hand'], expertise: [['Stealth', 1], ['Perception', 1], ['Acrobatics', 6]],
-    kit: { ranged: 'hand_crossbow', melee: 'shortsword' }, asi: [4, 8, 10],
+    kit: { ranged: 'hand_crossbow', melee: 'shortsword' }, asi: [4, 8, 10, 12],
   },
   sorcerer: {
     priority: ['cha', 'con', 'dex', 'wis', 'int', 'str'],

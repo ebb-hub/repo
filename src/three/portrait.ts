@@ -11,8 +11,8 @@ const W = 360;
 const H = 480;
 const POSE: Record<Mood, { clip: string; t: number }> = {
   neutral: { clip: 'Idle', t: 0.6 },
-  happy: { clip: 'Cheer', t: 0.55 },
-  angry: { clip: 'Idle_Combat', t: 0.4 },
+  happy: { clip: 'Idle_Talk', t: 0.8 },
+  angry: { clip: 'Idle_FoldArms', t: 0.5 },
 };
 
 let renderer: THREE.WebGLRenderer | null = null;
@@ -38,9 +38,9 @@ function setup(): void {
   rim.position.set(-2, 1.4, -1.6);
   scene.add(rim);
   camera = new THREE.PerspectiveCamera(26, W / H, 0.1, 20);
-  // Framed from the knees up: the chibi heads carry most of the expression.
-  camera.position.set(0.12, 0.62, 3.0);
-  camera.lookAt(0, 0.5, 0);
+  // Framed from the waist up, like a visual-novel bust.
+  camera.position.set(0.08, 0.8, 1.45);
+  camera.lookAt(0, 0.7, 0);
 }
 
 /** Returns a PNG data URL of the character in the given mood, cached after the first call. */

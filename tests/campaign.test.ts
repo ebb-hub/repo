@@ -7,11 +7,13 @@ import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game
 import { applyLevelUp, availableTalents, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
 
 describe('class data', () => {
-  it('has 14 classes, each with 2 subclasses and 9 talents that point at real abilities', () => {
+  it('has 14 classes, each with 2 subclasses and 14 talents (to level 12) that point at real abilities', () => {
     expect(CLASS_LIST).toHaveLength(14);
     for (const c of CLASS_LIST) {
       expect(c.subclasses).toHaveLength(2);
-      expect(c.talents).toHaveLength(9);
+      expect(c.talents).toHaveLength(14);
+      expect(new Set(c.talents.map((t) => t.id)).size, `${c.id} talent ids are unique`).toBe(14);
+      expect(Math.max(...c.talents.map((t) => t.tier))).toBe(11);
       expect(ITEMS[c.weapon]).toBeDefined();
       expect(ITEMS[c.armor]).toBeDefined();
       for (const a of c.starters) expect(ABILITIES[a], `${c.id} starter ${a}`).toBeDefined();
@@ -28,11 +30,11 @@ describe('class data', () => {
 });
 
 describe('soldier progression', () => {
-  it('levels to 10 and no further, across up to 3 classes', () => {
+  it('levels to 12 and no further, across up to 3 classes', () => {
     const s = newSoldier('a', 'A', 'rogue');
     s.xp = 999;
-    expect(pendingLevelUps(s)).toBe(9);
-    const plan = ['rogue', 'rogue', 'wizard', 'rogue', 'wizard', 'wizard', 'cleric', 'rogue', 'rogue'];
+    expect(pendingLevelUps(s)).toBe(11);
+    const plan = ['rogue', 'rogue', 'wizard', 'rogue', 'wizard', 'wizard', 'cleric', 'rogue', 'rogue', 'rogue', 'rogue'];
     for (const cls of plan) {
       const entry = s.classes.find((c) => c.classId === cls);
       const after = (entry?.level ?? 0) + 1;
@@ -40,7 +42,7 @@ describe('soldier progression', () => {
       const talents = availableTalents(s, cls, after, sub);
       applyLevelUp(s, cls, talents[0].id, sub);
     }
-    expect(totalLevel(s)).toBe(10);
+    expect(totalLevel(s)).toBe(12);
     expect(pendingLevelUps(s)).toBe(0);
     expect(s.classes.map((c) => c.classId)).toEqual(['rogue', 'wizard', 'cleric']);
     expect(levelableClasses(s)).toEqual(['rogue', 'wizard', 'cleric']);
@@ -49,6 +51,16 @@ describe('soldier progression', () => {
     expect(t.abilities).toContain('cure_wounds');
     expect(t.abilities).toContain('assassinate');
     expect(t.flags).toContain('sneak_attack');
+  });
+
+  it('gives martial classes Extra Attack at class level 5, as in BG3', () => {
+    const f = newSoldier('f', 'F', 'fighter');
+    expect(computeStats(f).flags).not.toContain('quick_draw');
+    f.classes[0].level = 5;
+    expect(computeStats(f).flags).toContain('quick_draw');
+    const w = newSoldier('w', 'W', 'wizard');
+    w.classes[0].level = 5;
+    expect(computeStats(w).flags).not.toContain('quick_draw');
   });
 
   it('gear changes the soldier’s stats', () => {
@@ -142,5 +154,21 @@ describe('campaign', () => {
     equip(c, s.id, c.inventory.indexOf('chain'));
     expect(s.armor).toBe('chain');
     expect(c.inventory).toContain(old);
+  });
+});
+
+describe('races', () => {
+  it('gives every soldier a race, including old saves, and applies its traits', async () => {
+    const { RACES } = await import('../src/data/races');
+    const s = newSoldier('x1', 'X', 'fighter');
+    expect(RACES[s.race]).toBeDefined();
+    const old = { ...s } as Partial<typeof s>;
+    delete old.race;
+    expect(RACES[computeStats(old as typeof s) && (old as typeof s).race]).toBeDefined();
+    const base = { ...s, race: 'human' };
+    const forged = { ...s, race: 'warforged' };
+    expect(computeStats(forged).defense).toBe(computeStats(base).defense + 10);
+    expect(computeStats(forged).flags).toContain('unstoppable');
+    expect(buildTemplate(forged).race).toBe('warforged');
   });
 });

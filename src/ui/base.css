@@ -1522,7 +1522,7 @@ button.class-card:hover {
 }
 .pr-row {
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  min-height: 58px;
+  min-height: 48px;
 }
 .pr-rank {
   display: flex;
@@ -1557,7 +1557,7 @@ button.class-card:hover {
   justify-content: center;
   align-items: center;
   gap: 6px;
-  padding: 6px;
+  padding: 4px 6px;
   border-left: 1px solid rgba(212, 175, 55, 0.12);
 }
 .pr-cell.closed { opacity: 0.35; }
@@ -1577,8 +1577,8 @@ button.class-card:hover {
 }
 .pr-ab i {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   font-style: normal;

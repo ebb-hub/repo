@@ -1,5 +1,6 @@
 import { ABILITIES } from '../data/abilities';
-import { CLASSES, VETERAN_TALENTS, type ClassDef, type Talent } from '../data/classes';
+import { RACES } from '../data/races';
+import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, type ClassDef, type Talent } from '../data/classes';
 import { ENEMIES, FACTIONS } from '../data/enemies';
 import { ARMOR_LABEL, ITEMS, PROF_LABEL, RARITY_COLOR, describeItem, type ArmorCategory, type ItemDef } from '../data/items';
 import { MAPS } from '../data/maps';
@@ -96,8 +97,8 @@ interface LevelUpState {
 }
 
 /** Rank titles shown down the side of the promotion board, one per level. */
-const RANKS = ['Recruit', 'Agent', 'Operative', 'Specialist', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Commander', 'Paragon'];
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const RANKS = ['Recruit', 'Agent', 'Operative', 'Specialist', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Colonel', 'Commander', 'Paragon', 'Legend'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
 export class BaseView {
   private root: HTMLElement;
@@ -295,7 +296,7 @@ export class BaseView {
           <span class="ss-lv"><small>Level</small><b>${totalLevel(s)}</b></span>
         </div>
         <h3 class="ss-name">${esc(s.name)}</h3>
-        <div class="ss-class">${esc(classSummary(s))}</div>
+        <div class="ss-class">${esc(RACES[s.race]?.name ?? '')} ${esc(classSummary(s))}</div>
         ${pend ? `<button class="ss-promote" data-act="ss-promote" data-id="${s.id}">Promotion ready</button>` : ''}
         <div class="ss-hp"><span>HP</span><div class="ss-pips">${'<i></i>'.repeat(Math.min(st.hp, 30))}</div><b>${st.hp}</b></div>
         <div class="ss-stats">
@@ -448,12 +449,17 @@ export class BaseView {
       })
       .filter(Boolean)
       .join(', ');
+    const race = RACES[s.race];
+    const raceHtml = race
+      ? `<h3>Race: ${esc(race.name)} <small class="muted">${esc(race.blurb)}</small></h3>
+         <ul class="traits">${race.traits.map((t) => `<li><b>${esc(t.name)}:</b> ${esc(t.text)}</li>`).join('')}</ul>`
+      : '';
     return `<section class="dossier">
       <div class="dossier-head">
         <span class="glyph lg" style="background:${hex(primaryClass(s).color)}">${primaryClass(s).glyph}</span>
         <div>
           <input class="name-input" data-act="rename" value="${esc(s.name)}" maxlength="24" aria-label="Soldier name" />
-          <div class="cls">Level ${totalLevel(s)} · ${esc(classSummary(s))}</div>
+          <div class="cls">Level ${totalLevel(s)} · ${esc(RACES[s.race]?.name ?? '')} ${esc(classSummary(s))}</div>
           <div class="muted">${x ? `${x.have}/${x.need} XP to next level` : 'Maximum level'} · ${s.missions} missions · ${s.kills} kills${s.injured ? ` · wounded for ${s.injured} more mission${s.injured > 1 ? 's' : ''}` : ''}</div>
         </div>
         ${pend ? `<button class="deco-btn" data-act="level-up">Level up${pend > 1 ? ` (${pend})` : ''}</button>` : ''}
@@ -463,6 +469,7 @@ export class BaseView {
       <div class="attacks">${attack('Ranged attack', st.ranged)}${attack('Melee attack', st.melee)}</div>
       <div class="slots three">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('armor', s.armor)}</div>
       ${picker || ''}
+      ${raceHtml}
       <h3>Proficiencies</h3>
       <div class="profs">
         <div><small>Armor</small><span>${armorProfs.length ? armorProfs.join(', ') : 'None'}${p.shields ? ', shields' : ''}</span></div>
@@ -573,7 +580,9 @@ export class BaseView {
               ? def.starters.map(
                   (a) => `<div class="pr-ab ${now > 0 ? 'learned' : 'starter'}" title="${esc(ABILITIES[a].name)}"><i>${ABILITIES[a].icon ?? '◆'}</i><span>${esc(ABILITIES[a].name)}</span></div>`,
                 )
-              : [];
+              : !c.id && tier === EXTRA_ATTACK_LEVEL && EXTRA_ATTACK_CLASSES.has(def.id)
+                ? [`<div class="pr-ab ${now >= tier ? 'learned' : 'starter'}" title="Class feature: your first attack each turn does not end your turn."><i>⚔</i><span>Extra Attack</span></div>`]
+                : [];
           return `<div class="pr-cell${closedPath ? ' closed' : ''}">${[...starters, ...list.map((t) => cell(t, closedPath))].join('')}</div>`;
         })
         .join('');
@@ -715,9 +724,11 @@ export class BaseView {
       <div class="class-grid">${c.recruits
         .map((r, i) => {
           const def = CLASSES[r.classId];
+          const race = RACES[r.race ?? ''];
           return `<div class="class-card" style="--cc:${hex(def.color)}">
             <span class="glyph" style="background:${hex(def.color)}">${def.glyph}</span>
-            <b>${esc(r.name)}</b><small>${esc(def.name)}: ${esc(def.blurb)}</small>
+            <b>${esc(r.name)}</b><small>${race ? `<em>${esc(race.name)}</em> ` : ''}${esc(def.name)}: ${esc(def.blurb)}</small>
+            ${race ? `<small class="muted">${esc(race.traits.map((t) => t.name).join(' · '))}</small>` : ''}
             <button class="deco-btn" data-act="hire" data-id="${i}" ${c.crowns < RECRUIT_COST ? 'disabled' : ''}>Hire</button>
           </div>`;
         })

@@ -1,12 +1,13 @@
-import { CLASSES, VETERAN_TALENTS, findTalent, type ClassDef, type Talent } from '../data/classes';
+import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, findTalent, type ClassDef, type Talent } from '../data/classes';
 import { CLASS_RULES, FEAT, FEATS, MAX_SCORE, SKILL_ABILITY, mod, profBonus, startingScores, type Ability, type FeatDef, type Scores, type Skill } from '../data/dnd';
 import { ITEMS, type ArmorCategory, type ArmorDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
+import { RACES, raceForId } from '../data/races';
 import type { AttackProfile, PassiveFlag, Stats, UnitTemplate } from './types';
 
-export const MAX_LEVEL = 10;
+export const MAX_LEVEL = 12;
 export const MAX_CLASSES = 3;
 /** Total XP needed to reach each level (index = level - 1). */
-export const XP_TABLE = [0, 3, 7, 12, 18, 25, 33, 42, 52, 63];
+export const XP_TABLE = [0, 3, 7, 12, 18, 25, 33, 42, 52, 63, 75, 88];
 
 export interface ClassLevel {
   classId: string;
@@ -27,6 +28,8 @@ export interface Soldier {
   armor: string | null;
   scores: Scores;
   feats: string[];
+  /** A playable race (see data/races). */
+  race: string;
   /** Old saves: the single weapon slot, moved into ranged or melee on load. */
   weapon?: string | null;
   /** Missions this soldier must sit out while recovering. */
@@ -72,7 +75,7 @@ export function newSoldier(id: string, name: string, classId: string): Soldier {
   return {
     id, name, classes: [{ classId, level: 1 }], talents: [], xp: 0,
     ranged: kit.ranged, melee: kit.melee, armor: c.armor,
-    scores: startingScores(classId), feats: [],
+    scores: startingScores(classId), feats: [], race: raceForId(id),
     injured: 0, kills: 0, missions: 0,
   };
 }
@@ -82,6 +85,7 @@ export function normalizeSoldier(s: Soldier): Soldier {
   const first = s.classes[0].classId;
   s.scores ??= startingScores(first);
   s.feats ??= [];
+  s.race ??= raceForId(s.id);
   if (s.ranged === undefined || s.melee === undefined) {
     const kit = CLASS_RULES[first].kit;
     const old = s.weapon ? (ITEMS[s.weapon] as WeaponDef | undefined) : undefined;
@@ -288,11 +292,16 @@ export function computeStats(s: Soldier): SoldierStats {
     abilities.push(...def.starters);
     for (const f of def.starterFlags ?? []) flags.add(f);
   }
+  const race = RACES[s.race];
+  if (race?.flag) flags.add(race.flag);
+  for (const [k, v] of Object.entries(race?.stats ?? {})) stats[k as keyof Stats] += v as number;
   for (const t of learnedTalents(s)) {
     if (t.ability) abilities.push(t.ability);
     if (t.passive?.flag) flags.add(t.passive.flag);
     for (const [k, v] of Object.entries(t.passive?.stats ?? {})) stats[k as keyof Stats] += v as number;
   }
+  // Extra Attack arrives on its own at level 5 in the martial classes.
+  if (s.classes.some((c) => EXTRA_ATTACK_CLASSES.has(c.classId) && c.level >= EXTRA_ATTACK_LEVEL)) flags.add('quick_draw');
   if (has(s, 'mobile')) flags.add('evasive');
   if (has(s, 'war_caster')) flags.add('unstoppable');
   if (has(s, 'skulker')) flags.add('cover_master');
@@ -384,5 +393,8 @@ export function buildTemplate(s: Soldier): UnitTemplate {
     shieldStart: st.shieldStart,
     onHit: main.onHit,
     blurb: primary.blurb,
+    armorCategory: ((ITEMS[s.armor ?? ''] as ArmorDef | undefined)?.category) ?? 'none',
+    seed: s.id,
+    race: s.race,
   };
 }

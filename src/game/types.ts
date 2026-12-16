@@ -98,6 +98,12 @@ export interface UnitTemplate {
   /** How figures are drawn on the battlefield. */
   figure?: 'soldier' | 'cloak' | 'skeleton' | 'brute' | 'construct' | 'zealot' | 'noble';
   undead?: boolean;
+  /** Soldiers: worn armour weight, so figures show it. */
+  armorCategory?: 'none' | 'light' | 'medium' | 'heavy';
+  /** Soldiers: a stable key for appearance (face, hair, skin). */
+  seed?: string;
+  /** Soldiers: race id, which changes the figure too. */
+  race?: string;
 }
 
 export interface Unit {

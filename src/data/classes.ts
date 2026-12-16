@@ -144,7 +144,7 @@ const LIST: ClassDef[] = [
     subclasses: [sc('champion', 'Champion', 'Raw athletic excellence.'), sc('battlemaster', 'Battle Master', 'A tactician with a manoeuvre for every situation.')],
     talents: [
       ta('fighter', 2, 'action_surge'),
-      tp('fighter', 4, 'extra_attack', 'Extra Attack', 'Your first attack each turn does not end your turn.', { flag: 'quick_draw' }),
+      tp('fighter', 4, 'fighting_style', 'Fighting Style: Archery', '+10 aim.', { stats: { aim: 10 } }),
       tp('fighter', 6, 'indomitable', 'Indomitable', 'Immune to Bound and Stunned, and +5 defense.', { flag: 'unstoppable', stats: { defense: 5 } }),
       tp('fighter', 3, 'improved_critical', 'Improved Critical', '+15% crit chance.', { stats: { crit: 15 } }, 'champion'),
       tp('fighter', 5, 'remarkable_athlete', 'Remarkable Athlete', '+1 movement and +5 aim.', { stats: { mobility: 1, aim: 5 } }, 'champion'),
@@ -181,7 +181,7 @@ const LIST: ClassDef[] = [
     talents: [
       ta('paladin', 2, 'divine_smite'),
       tp('paladin', 4, 'aura_of_protection', 'Aura of Protection', '+10 defense.', { stats: { defense: 10 } }),
-      tp('paladin', 6, 'extra_attack', 'Extra Attack', 'Your first attack each turn does not end your turn.', { flag: 'quick_draw' }),
+      tp('paladin', 6, 'aura_of_courage', 'Aura of Courage', '+5 defense and +3 HP.', { stats: { defense: 5, hp: 3 } }),
       ta('paladin', 3, 'sacred_weapon', 'devotion'),
       tp('paladin', 5, 'aura_of_devotion', 'Aura of Devotion', 'Immune to Bound and Stunned.', { flag: 'unstoppable' }, 'devotion'),
       ta('paladin', 8, 'holy_nimbus', 'devotion'),
@@ -202,7 +202,7 @@ const LIST: ClassDef[] = [
       tp('ranger', 6, 'vanish', 'Vanish', '+10 defense next to cover, and +5 defense.', { flag: 'cover_master', stats: { defense: 5 } }),
       tp('ranger', 3, 'colossus_slayer', 'Colossus Slayer', '+15 aim against wounded targets.', { flag: 'executioner' }, 'hunter'),
       tp('ranger', 5, 'escape_the_horde', 'Escape the Horde', 'Reaction shots against you take -20 aim.', { flag: 'evasive' }, 'hunter'),
-      tp('ranger', 8, 'multiattack', 'Multiattack', 'Your first attack each turn does not end your turn.', { flag: 'quick_draw' }, 'hunter'),
+      tp('ranger', 8, 'defensive_tactics', 'Defensive Tactics', '+10 defense and +2 HP.', { stats: { defense: 10, hp: 2 } }, 'hunter'),
       tp('ranger', 3, 'dread_ambusher', 'Dread Ambusher', '+2 movement and +5 aim.', { stats: { mobility: 2, aim: 5 } }, 'gloomstalker'),
       tp('ranger', 5, 'iron_mind', 'Iron Mind', 'Immune to Bound and Stunned.', { flag: 'unstoppable' }, 'gloomstalker'),
       tp('ranger', 8, 'stalkers_flurry', 'Stalker’s Flurry', 'Once per turn, a kill refunds one action.', { flag: 'relentless' }, 'gloomstalker'),
@@ -318,6 +318,92 @@ const LIST: ClassDef[] = [
     ],
   },
 ];
+
+/**
+ * Levels 7 to 11, after Baldur's Gate 3's run to level 12: a class feature at 10, and a
+ * subclass feature at 7 and 11 for each path. Level 12 is a feat level.
+ */
+const HIGH_LEVEL: Talent[] = [
+  tp('barbarian', 10, 'relentless_rage', 'Relentless Rage', '+4 HP and regenerate 1 HP each turn.', { flag: 'regeneration', stats: { hp: 4 } }),
+  tp('barbarian', 7, 'feral_instinct', 'Feral Instinct', '+2 movement and +5 aim.', { stats: { mobility: 2, aim: 5 } }, 'berserker'),
+  tp('barbarian', 11, 'retaliation', 'Retaliation', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'berserker'),
+  tp('barbarian', 7, 'elk_aspect', 'Aspect of the Elk', '+2 movement and +5 defense.', { stats: { mobility: 2, defense: 5 } }, 'totem'),
+  tp('barbarian', 11, 'tiger_attunement', 'Tiger Attunement', '+1 damage and +10 aim.', { stats: { damage: 1, aim: 10 } }, 'totem'),
+  ta('bard', 10, 'mass_healing'),
+  ta('bard', 7, 'counterspell', 'lore'),
+  tp('bard', 11, 'superior_inspiration', 'Superior Inspiration', '+10 aim and +10 defense.', { stats: { aim: 10, defense: 10 } }, 'lore'),
+  tp('bard', 7, 'valiant_defence', 'Valiant Defence', '+10 defense.', { stats: { defense: 10 } }, 'valor'),
+  tp('bard', 11, 'battle_hymn', 'Battle Hymn', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'valor'),
+  tp('cleric', 10, 'divine_intervention', 'Divine Intervention', '+5 aim, +5 defense, and heals and wards are 2 points stronger.', { flag: 'healer', stats: { aim: 5, defense: 5 } }),
+  tp('cleric', 7, 'radiant_strike', 'Divine Strike: Radiant', '+1 damage.', { stats: { damage: 1 } }, 'life'),
+  tp('cleric', 11, 'supreme_healing_ii', 'Supreme Healing', '+4 HP and +10 defense.', { stats: { hp: 4, defense: 10 } }, 'life'),
+  tp('cleric', 7, 'divine_strike', 'Divine Strike', '+1 damage.', { stats: { damage: 1 } }, 'war'),
+  tp('cleric', 11, 'war_gods_blessing', 'War God’s Blessing', '+10 aim and +10% crit.', { stats: { aim: 10, crit: 10 } }, 'war'),
+  tp('druid', 10, 'primal_savagery', 'Primal Savagery', '+1 damage and +5 aim.', { stats: { damage: 1, aim: 5 } }),
+  ta('druid', 7, 'lightning_bolt', 'land'),
+  tp('druid', 11, 'natures_sanctuary', 'Nature’s Sanctuary', '+10 defense, and +10 more next to cover.', { flag: 'cover_master', stats: { defense: 10 } }, 'land'),
+  tp('druid', 7, 'lunar_form', 'Lunar Form', '+3 HP and +5 defense.', { stats: { hp: 3, defense: 5 } }, 'moon'),
+  tp('druid', 11, 'myriad_forms', 'Myriad Forms', '+2 movement and +1 damage.', { stats: { mobility: 2, damage: 1 } }, 'moon'),
+  tp('fighter', 10, 'extra_attack_2', 'Improved Extra Attack', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }),
+  tp('fighter', 7, 'second_style', 'Additional Fighting Style', '+10 defense.', { stats: { defense: 10 } }, 'champion'),
+  tp('fighter', 11, 'superior_critical', 'Superior Critical', '+15% crit chance.', { stats: { crit: 15 } }, 'champion'),
+  tp('fighter', 7, 'know_your_enemy', 'Know Your Enemy', '+15 aim against wounded targets.', { flag: 'executioner' }, 'battlemaster'),
+  tp('fighter', 11, 'improved_superiority', 'Improved Combat Superiority', '+1 damage and +5 aim.', { stats: { damage: 1, aim: 5 } }, 'battlemaster'),
+  tp('monk', 10, 'purity_of_body', 'Purity of Body', 'Immune to Bound and Stunned, and +3 HP.', { flag: 'unstoppable', stats: { hp: 3 } }),
+  tp('monk', 7, 'manifestation', 'Manifestation of Body', '+1 damage.', { stats: { damage: 1 } }, 'openhand'),
+  tp('monk', 11, 'tranquil_strikes', 'Tranquil Strikes', '+10% crit and +5 aim.', { stats: { crit: 10, aim: 5 } }, 'openhand'),
+  tp('monk', 7, 'shadow_arts', 'Shadow Arts', '+10 defense next to cover.', { flag: 'cover_master' }, 'shadow'),
+  tp('monk', 11, 'shadow_master', 'Shadow Master', '+15 defense and +1 movement.', { stats: { defense: 15, mobility: 1 } }, 'shadow'),
+  tp('paladin', 10, 'improved_smite', 'Improved Divine Smite', '+1 damage and +5 aim.', { stats: { damage: 1, aim: 5 } }),
+  tp('paladin', 7, 'purity_of_spirit', 'Purity of Spirit', 'Reaction shots against you take -20 aim.', { flag: 'evasive' }, 'devotion'),
+  tp('paladin', 11, 'radiant_champion', 'Radiant Champion', '+2 HP and regenerate 1 HP each turn.', { flag: 'regeneration', stats: { hp: 2 } }, 'devotion'),
+  tp('paladin', 7, 'soul_of_vengeance', 'Soul of Vengeance', '+15 aim against wounded targets.', { flag: 'executioner' }, 'vengeance'),
+  tp('paladin', 11, 'avenging_fury', 'Avenging Fury', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'vengeance'),
+  tp('ranger', 10, 'feral_senses', 'Feral Senses', '+3 sight and +10 aim.', { stats: { sight: 3, aim: 10 } }),
+  tp('ranger', 7, 'giant_killer', 'Giant Killer', '+1 damage.', { stats: { damage: 1 } }, 'hunter'),
+  tp('ranger', 11, 'stand_against_the_tide', 'Stand Against the Tide', '+10% crit and +5 aim.', { stats: { crit: 10, aim: 5 } }, 'hunter'),
+  tp('ranger', 7, 'umbral_sight', 'Umbral Sight', '+2 sight and +10 defense.', { stats: { sight: 2, defense: 10 } }, 'gloomstalker'),
+  tp('ranger', 11, 'shadowy_dodge', 'Shadowy Dodge', 'Reaction shots against you take -20 aim, and +5 defense.', { flag: 'evasive', stats: { defense: 5 } }, 'gloomstalker'),
+  tp('rogue', 10, 'slippery_mind', 'Slippery Mind', 'Immune to Bound and Stunned, and +5 defense.', { flag: 'unstoppable', stats: { defense: 5 } }),
+  tp('rogue', 7, 'second_story_work', 'Second-Story Work', '+1 movement and +2 sight.', { stats: { mobility: 1, sight: 2 } }, 'thief'),
+  tp('rogue', 11, 'thiefs_edge', 'Thief’s Edge', '+10 aim and +1 damage.', { stats: { aim: 10, damage: 1 } }, 'thief'),
+  tp('rogue', 7, 'impostor', 'Impostor', '+10 defense.', { stats: { defense: 10 } }, 'assassin'),
+  tp('rogue', 11, 'killer_instinct', 'Killer Instinct', '+15 aim against wounded targets, and +10% crit.', { flag: 'executioner', stats: { crit: 10 } }, 'assassin'),
+  ta('sorcerer', 10, 'fireball'),
+  tp('sorcerer', 7, 'draconic_presence', 'Draconic Presence', '+10 defense.', { stats: { defense: 10 } }, 'draconic'),
+  tp('sorcerer', 11, 'dragon_breath', 'Dragon Breath', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'draconic'),
+  tp('sorcerer', 7, 'controlled_chaos', 'Controlled Chaos', '+5 aim and +5 defense.', { stats: { aim: 5, defense: 5 } }, 'wild'),
+  tp('sorcerer', 11, 'spell_bombardment', 'Spell Bombardment', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'wild'),
+  tp('warlock', 10, 'eldritch_master', 'Eldritch Master', '+10 aim and +1 damage.', { stats: { aim: 10, damage: 1 } }),
+  tp('warlock', 7, 'dark_bargain', 'Dark Bargain', '+10% crit.', { stats: { crit: 10 } }, 'fiend'),
+  tp('warlock', 11, 'fiendish_vigour', 'Fiendish Vigour', '+3 HP and regenerate 1 HP each turn.', { flag: 'regeneration', stats: { hp: 3 } }, 'fiend'),
+  tp('warlock', 7, 'thought_shield', 'Thought Shield', 'Immune to Bound and Stunned, and +5 defense.', { flag: 'unstoppable', stats: { defense: 5 } }, 'greatoldone'),
+  tp('warlock', 11, 'psychic_lash', 'Psychic Lash', '+1 damage and +10 aim.', { stats: { damage: 1, aim: 10 } }, 'greatoldone'),
+  tp('wizard', 10, 'signature_spells', 'Signature Spells', 'Start every battle with a 3-point ward, and +5 aim.', { stats: { shieldStart: 3, aim: 5 } }),
+  tp('wizard', 7, 'potent_cantrip', 'Potent Cantrip', '+10 aim.', { stats: { aim: 10 } }, 'evocation'),
+  tp('wizard', 11, 'overchannel', 'Overchannel', '+15% crit and +1 damage.', { stats: { crit: 15, damage: 1 } }, 'evocation'),
+  tp('wizard', 7, 'projected_ward', 'Projected Ward', '+10 defense.', { stats: { defense: 10 } }, 'abjuration'),
+  tp('wizard', 11, 'improved_abjuration', 'Improved Abjuration', 'A 3-point stronger opening ward, and regenerate 1 HP each turn.', { flag: 'regeneration', stats: { shieldStart: 3 } }, 'abjuration'),
+  tp('artificer', 10, 'magic_item_adept', 'Magic Item Adept', '+5 aim, +5 defense, and +1 movement.', { stats: { aim: 5, defense: 5, mobility: 1 } }),
+  tp('artificer', 7, 'arcane_firearm', 'Arcane Firearm', '+1 damage.', { stats: { damage: 1 } }, 'artillerist'),
+  tp('artificer', 11, 'fortified_battery', 'Fortified Battery', '+10% crit and +5 aim.', { stats: { crit: 10, aim: 5 } }, 'artillerist'),
+  tp('artificer', 7, 'battle_ready', 'Battle Ready', '+10 aim.', { stats: { aim: 10 } }, 'battlesmith'),
+  tp('artificer', 11, 'improved_defender', 'Improved Defender', '+10 defense and +3 HP.', { stats: { defense: 10, hp: 3 } }, 'battlesmith'),
+  tp('bloodhunter', 10, 'hardened_soul', 'Hardened Soul', 'Immune to Bound and Stunned, and +3 HP.', { flag: 'unstoppable', stats: { hp: 3 } }),
+  tp('bloodhunter', 7, 'ether_step', 'Ether Step', '+2 movement.', { stats: { mobility: 2 } }, 'ghostslayer'),
+  tp('bloodhunter', 11, 'sanctified_steel', 'Sanctified Steel', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'ghostslayer'),
+  tp('bloodhunter', 7, 'reconstruction', 'Mutagen: Reconstruction', 'Regenerate 1 HP each turn.', { flag: 'regeneration' }, 'mutant'),
+  tp('bloodhunter', 11, 'exalted_mutation', 'Exalted Mutation', '+10 aim and +10 defense.', { stats: { aim: 10, defense: 10 } }, 'mutant'),
+];
+for (const t of HIGH_LEVEL) {
+  const cls = LIST.find((c) => t.id.startsWith(`${c.id}.`));
+  if (!cls) throw new Error(`No class for talent ${t.id}`);
+  cls.talents.push(t);
+}
+
+/** Classes that gain Extra Attack at class level 5, as in Baldur's Gate 3. */
+export const EXTRA_ATTACK_CLASSES = new Set(['barbarian', 'fighter', 'monk', 'paladin', 'ranger', 'bloodhunter']);
+export const EXTRA_ATTACK_LEVEL = 5;
 
 export const CLASSES: Record<string, ClassDef> = Object.fromEntries(LIST.map((c) => [c.id, c]));
 export const CLASS_LIST = LIST;
