@@ -43,7 +43,8 @@ export type PassiveFlag =
   | 'relentless' // once per turn, a kill refunds one action
   | 'healer' // heals and wards are 2 points stronger
   | 'sentinel' // reaction shots at full aim
-  | 'sharpshooter'; // no long-range penalty
+  | 'sharpshooter' // no long-range penalty
+  | 'dual_wielder'; // Off-hand Strike at full damage
 
 export interface Stats {
   hp: number;
@@ -116,6 +117,8 @@ export interface Unit {
   maxHp: number;
   shield: number;
   ap: number;
+  /** Bonus actions left this turn (BG3-style: one per turn, separate from the two actions). */
+  bonus: number;
   /** AP at the start of this turn, for steady aim and quick draw. */
   actedThisTurn: boolean;
   quickDrawUsed: boolean;
@@ -139,6 +142,8 @@ export type Effect =
   | {
       kind: 'attack';
       melee?: boolean;
+      /** Melee that can't move first: only enemies already beside you. */
+      adjacent?: boolean;
       aim?: number;
       damage?: number;
       crit?: number;
@@ -170,6 +175,8 @@ export interface AbilityDef {
   range?: number;
   /** Can be used even with no actions left (Action Surge). */
   freeWhenSpent?: boolean;
+  /** Uses the turn's bonus action instead of an action. */
+  bonus?: boolean;
   effects: Effect[];
 }
 

@@ -1,10 +1,11 @@
+import { BACKGROUNDS } from '../data/dnd';
 import { RACE_LIST } from '../data/races';
 import { CLASS_LIST } from '../data/classes';
 import { FACTIONS, factionPods, type Faction } from '../data/enemies';
 import { story, type StoryState } from './story';
 import { ITEMS, weaponSlot, type ItemDef } from '../data/items';
 import { FACTION_MAPS, MAPS } from '../data/maps';
-import { newSoldier, normalizeSoldier, type Soldier } from './soldier';
+import { POLYMATH_CHANCE, newSoldier, normalizeSoldier, type Soldier } from './soldier';
 
 export interface Mission {
   id: string;
@@ -39,7 +40,7 @@ export interface Campaign {
   inventory: string[];
   research: { done: string[]; active: { id: string; progress: number } | null };
   missions: Mission[];
-  recruits: { name: string; classId: string; race?: string }[];
+  recruits: { name: string; classId: string; race?: string; background?: string; polymath?: boolean }[];
   log: string[];
   nextId: number;
   /** Visual-novel progress. Missing in saves from before the story existed. */
@@ -170,7 +171,13 @@ export function refreshMissions(c: Campaign): void {
 export function refreshRecruits(c: Campaign): void {
   const used = new Set(c.soldiers.map((s) => s.name));
   const names = NAMES.filter((n) => !used.has(n)).sort(() => rng() - 0.5);
-  c.recruits = names.slice(0, 3).map((name) => ({ name, classId: pick(CLASS_LIST).id, race: pick(RACE_LIST).id }));
+  c.recruits = names.slice(0, 3).map((name) => ({
+    name,
+    classId: pick(CLASS_LIST).id,
+    race: pick(RACE_LIST).id,
+    background: pick(BACKGROUNDS).id,
+    polymath: rng() < POLYMATH_CHANCE || undefined,
+  }));
 }
 
 export function recruit(c: Campaign, index: number): string | null {
@@ -178,8 +185,9 @@ export function recruit(c: Campaign, index: number): string | null {
   if (!r) return 'No such recruit';
   if (c.crowns < RECRUIT_COST) return 'Not enough crowns';
   c.crowns -= RECRUIT_COST;
-  const s = newSoldier(`s${c.nextId++}`, r.name, r.classId);
+  const s = newSoldier(`s${c.nextId++}`, r.name, r.classId, r.background);
   if (r.race) s.race = r.race;
+  if (r.polymath) s.polymath = true;
   c.soldiers.push(s);
   c.recruits.splice(index, 1);
   c.log.unshift(`${r.name} joins the cell.`);
@@ -216,7 +224,7 @@ export function equip(c: Campaign, soldierId: string, index: number): void {
   c.inventory.splice(index, 1);
   const slot = gearSlot(item);
   const old = s[slot];
-  if (old && ITEMS[old]?.value) c.inventory.push(old);
+  if (old && old !== 'unarmed') c.inventory.push(old);
   s[slot] = id;
 }
 
@@ -225,12 +233,12 @@ export function gearSlot(item: ItemDef): GearSlot {
   return item.slot === 'armor' ? 'armor' : weaponSlot(item);
 }
 
-/** Takes an item off and returns it to the stores. Fists and spell foci with no value just vanish. */
+/** Takes an item off and returns it to the stores. Bare fists just vanish. */
 export function unequip(c: Campaign, soldierId: string, slot: GearSlot): void {
   const s = c.soldiers.find((x) => x.id === soldierId);
   if (!s || !s[slot]) return;
   if (slot !== 'armor' && !(s.ranged && s.melee)) return; // keep at least one weapon
-  if (ITEMS[s[slot]!]?.value) c.inventory.push(s[slot]!);
+  if (s[slot] !== 'unarmed') c.inventory.push(s[slot]!);
   s[slot] = null;
 }
 

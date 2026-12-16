@@ -2217,3 +2217,20 @@ button.class-card:hover {
 .prestige-list .pr-ab span small { display: block; font-size: 10px; color: var(--muted); }
 .prestige-list .pr-ab.avail { color: var(--cream); border-color: var(--gold); cursor: pointer; }
 .prestige-list .pr-ab.avail:hover { background: rgba(212, 175, 55, 0.18); }
+
+.loadout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.loadout .tag {
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-transform: none;
+}
+
+.rare-perk {
+  color: #e8a33d;
+}

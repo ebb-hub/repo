@@ -377,6 +377,29 @@ body {
   background: var(--teal);
 }
 
+/* Bonus action: one amber triangle beside the action diamonds. */
+.ap b.bonus {
+  width: 0;
+  height: 0;
+  margin-left: 3px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 9px solid rgba(232, 163, 61, 0.25);
+  display: inline-block;
+}
+
+.ap b.bonus.on {
+  border-bottom-color: #e8a33d;
+}
+
+.ability.bonus {
+  border-color: #e8a33d;
+}
+
+.ability.bonus .icon {
+  color: #e8a33d;
+}
+
 .tags {
   display: flex;
   gap: 4px;
@@ -703,4 +726,12 @@ body {
 .card .deco-btn {
   margin-top: 16px;
   padding: 14px 40px;
+}
+
+.ability .bonus-mark {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  font-size: 10px;
+  color: #e8a33d;
 }

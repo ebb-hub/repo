@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { CLASS_LIST } from '../src/data/classes';
 import { ABILITIES } from '../src/data/abilities';
 import { ITEMS } from '../src/data/items';
+import { BACKGROUNDS, FEAT } from '../src/data/dnd';
 import { ENEMIES } from '../src/data/enemies';
 import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game/campaign';
-import { applyLevelUp, availableTalents, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
+import { applyLevelUp, availableFeats, availableTalents, featsOf, loadoutPerks, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
 
 describe('class data', () => {
   it('has 14 classes, each with every published path (5 features each) on top of 4 core talents', () => {
@@ -65,18 +66,18 @@ describe('soldier progression', () => {
   });
 
   it('gear changes the soldier’s stats', () => {
-    const s = newSoldier('a', 'A', 'fighter');
+    const s = newSoldier('a', 'A', 'fighter', 'sage');
     const before = computeStats(s);
     s.armor = 'karrnathi_plate';
     s.ranged = 'cannith_crossbow';
     const after = computeStats(s);
     expect(after.defense).toBeGreaterThan(before.defense);
-    // Cannith Arbalest 4-6, plus half the fighter's DEX modifier (+3 -> +1).
-    expect(after.ranged!.damage).toEqual([5, 7]);
+    // Cannith Arbalest 4-6, plus half the fighter's DEX modifier (+3 -> +1), plus 1 for a heavy weapon.
+    expect(after.ranged!.damage).toEqual([6, 8]);
   });
 
   it('has D&D ability scores, proficiencies, and two weapon slots', () => {
-    const f = newSoldier('f', 'F', 'fighter');
+    const f = newSoldier('f', 'F', 'fighter', 'sage');
     expect(f.scores.dex).toBe(17);
     const st = computeStats(f);
     expect(st.ranged?.weapon?.id).toBe('repeating_crossbow');
@@ -96,7 +97,7 @@ describe('soldier progression', () => {
   });
 
   it('grants an ASI or feat at class levels 4 and 8 (and 6 for fighters)', () => {
-    const f = newSoldier('f', 'F', 'fighter');
+    const f = newSoldier('f', 'F', 'fighter', 'sage');
     f.classes[0].level = 3;
     expect(grantsAsi(f, 'fighter')).toBe(true);
     applyLevelUp(f, 'fighter', null, 'champion', 'asi:str+con');
@@ -229,5 +230,51 @@ describe('path offers', () => {
     expect(offeredSubclasses(s, 'wizard')).toContain(other);
     const total = Object.values(CLASSES).reduce((n, c) => n + c.subclasses.length, 0);
     expect(total).toBeGreaterThanOrEqual(120);
+  });
+});
+
+describe('backgrounds, feats, loadouts, and the class cap', () => {
+  it('a background grants two skills, an origin feat, and +1 to two scores', () => {
+    const plain = newSoldier('b', 'B', 'fighter', 'sage');
+    const s = newSoldier('b', 'B', 'fighter', 'soldier');
+    expect(s.scores.str).toBe(plain.scores.str + 1);
+    expect(s.scores.con).toBe(plain.scores.con + 1);
+    expect(featsOf(s)).toContain('savage_attacker');
+    expect(s.feats).not.toContain('savage_attacker');
+    expect(proficiencies(s).skills.has('Intimidation')).toBe(true);
+    expect(availableFeats(s).some((f) => f.id === 'savage_attacker')).toBe(false);
+  });
+
+  it('has every BG3 feat and 16 backgrounds', () => {
+    for (const id of ['actor', 'charger', 'defensive_duelist', 'dual_wielder', 'dungeon_delver', 'durable', 'elemental_adept', 'mage_slayer', 'martial_adept', 'medium_armor_master', 'performer', 'polearm_master', 'ritual_caster', 'shield_master', 'skilled', 'spell_sniper', 'tavern_brawler']) {
+      expect(FEAT[id], id).toBeTruthy();
+    }
+    expect(BACKGROUNDS).toHaveLength(16);
+    for (const b of BACKGROUNDS) expect(FEAT[b.feat]?.origin, b.id).toBe(true);
+  });
+
+  it('travelling light is faster, and two heavy weapons are slower but hit harder', () => {
+    const s = newSoldier('l', 'L', 'fighter', 'sage');
+    const base = computeStats(s);
+    s.ranged = null;
+    expect(computeStats(s).mobility).toBe(base.mobility + 1);
+    s.ranged = 'heavy_crossbow';
+    s.melee = 'greataxe';
+    const heavy = computeStats(s);
+    expect(heavy.mobility).toBe(base.mobility - 1);
+    expect(heavy.ranged!.crit).toBeGreaterThan(base.ranged!.crit);
+    expect(loadoutPerks(s).map((p) => p.name)).toEqual(['Heavy Hitter', 'Siege Kit']);
+  });
+
+  it('caps multiclassing at two classes unless the soldier is a Polymath', () => {
+    const s = newSoldier('m', 'M', 'wizard', 'sage');
+    s.classes.push({ classId: 'fighter', level: 1 });
+    expect(levelableClasses(s).sort()).toEqual(['fighter', 'wizard']);
+    s.polymath = true;
+    expect(levelableClasses(s).length).toBeGreaterThan(2);
+    const old = newSoldier('o', 'O', 'wizard', 'sage');
+    old.classes.push({ classId: 'fighter', level: 1 }, { classId: 'rogue', level: 1 });
+    normalizeSoldier(old);
+    expect(old.polymath).toBe(true);
   });
 });

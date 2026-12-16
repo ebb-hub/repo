@@ -52,6 +52,9 @@ npm run dev        # open http://localhost:5173
 
 - Each soldier has two actions per turn. Attacking ends the soldier's turn, unless a talent says otherwise.
 - Free actions such as Action Surge can still be used after the turn-ending attack.
+- Each soldier also gets one **bonus action** per turn (marked ▲), as in Baldur's Gate 3: Off-hand Strike, Healing Word, Cunning Action, Rage, Misty Step and others. It works even after the turn-ending attack.
+- **Loadout trade-offs:** an empty weapon slot gives +1 movement, carrying only light weapons gives +5 defense, heavy weapons deal +1 damage, and two heavy weapons give −1 movement but +10% crit.
+- Every soldier has a **background** with two skills, an origin feat and +1 to two scores. Soldiers can mix two classes. A rare **Polymath** recruit can take a third.
 - Tiles watched by an enemy on overwatch are marked with a red eye, and a path through them is drawn in red.
 - Half cover is −20 to hit, full cover −40. Cover only counts on the side facing the attacker.
 - A target with no cover toward the attacker is **flanked**: +40% crit chance.

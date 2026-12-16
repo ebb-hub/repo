@@ -178,30 +178,87 @@ export interface FeatDef {
   description: string;
   /** +1 to one of these scores (the first that isn't already 20). */
   plusOne?: Ability[];
-  requires?: { armor?: ArmorCategory; notArmor?: ArmorCategory };
+  requires?: { armor?: ArmorCategory; notArmor?: ArmorCategory; shields?: boolean };
+  /** An ability the feat adds to the soldier's bar. */
+  ability?: string;
+  /** Origin feats come from a background at level 1 (they can still be taken later). */
+  origin?: boolean;
 }
 
 export const FEATS: FeatDef[] = [
-  { id: 'alert', name: 'Alert', description: 'Always ready: +2 sight and +5 defense.' },
-  { id: 'tough', name: 'Tough', description: '+1 HP for every level you have.' },
-  { id: 'lucky', name: 'Lucky', description: 'Fortune smiles: +5 aim, +5 defense, and +5% crit.' },
+  { id: 'alert', name: 'Alert', description: 'Always ready: +2 sight and +5 defense.', origin: true },
+  { id: 'tough', name: 'Tough', description: '+1 HP for every level you have.', origin: true },
+  { id: 'lucky', name: 'Lucky', description: 'Fortune smiles: +5 aim, +5 defense, and +5% crit.', origin: true },
   { id: 'mobile', name: 'Mobile', description: '+1 movement, and reaction shots against you take -20 aim.' },
   { id: 'sharpshooter', name: 'Sharpshooter', description: 'Ranged attacks ignore long-range penalties and deal +1 damage.' },
   { id: 'great_weapon_master', name: 'Great Weapon Master', description: 'Melee attacks deal +2 damage at -5 aim.' },
   { id: 'crossbow_expert', name: 'Crossbow Expert', description: 'Crossbows gain +10 aim and +10% crit.' },
   { id: 'sentinel', name: 'Sentinel', description: 'Your reaction shots are taken at full aim.' },
-  { id: 'savage_attacker', name: 'Savage Attacker', description: 'Melee attacks deal +1 damage.' },
+  { id: 'savage_attacker', name: 'Savage Attacker', description: 'Melee attacks deal +1 damage.', origin: true },
   { id: 'war_caster', name: 'War Caster', description: 'Spell attacks gain +10 aim; you shrug off Bound and Stunned.' },
   { id: 'skulker', name: 'Skulker', description: '+10 defense while next to cover.' },
-  { id: 'healer', name: 'Healer', description: 'Your heals and wards are 2 points stronger.' },
+  { id: 'healer', name: 'Healer', description: 'Your heals and wards are 2 points stronger.', origin: true },
   { id: 'resilient', name: 'Resilient', description: '+1 Constitution and +2 HP.', plusOne: ['con'] },
   { id: 'observant', name: 'Observant', description: '+1 Wisdom or Intelligence and +2 sight.', plusOne: ['wis', 'int'] },
   { id: 'athlete', name: 'Athlete', description: '+1 Strength or Dexterity and +1 movement.', plusOne: ['str', 'dex'] },
-  { id: 'magic_initiate', name: 'Magic Initiate', description: 'Proficiency with spellcasting foci; spell attacks use your best mental score.' },
+  { id: 'magic_initiate', name: 'Magic Initiate', description: 'Proficiency with spellcasting foci; spell attacks use your best mental score.', origin: true },
   { id: 'weapon_master', name: 'Weapon Master', description: '+1 Strength or Dexterity and proficiency with martial weapons.', plusOne: ['str', 'dex'] },
   { id: 'lightly_armored', name: 'Lightly Armored', description: '+1 Strength or Dexterity and proficiency with light armor.', plusOne: ['str', 'dex'], requires: { notArmor: 'light' } },
   { id: 'moderately_armored', name: 'Moderately Armored', description: '+1 Strength or Dexterity and proficiency with medium armor.', plusOne: ['str', 'dex'], requires: { armor: 'light', notArmor: 'medium' } },
   { id: 'heavily_armored', name: 'Heavily Armored', description: '+1 Strength and proficiency with heavy armor.', plusOne: ['str'], requires: { armor: 'medium', notArmor: 'heavy' } },
+  { id: 'actor', name: 'Actor', description: '+1 Charisma; a born mimic, so reaction shots against you take -10 aim.', plusOne: ['cha'] },
+  { id: 'charger', name: 'Charger', description: '+1 Strength or Dexterity; +1 movement and +1 melee damage.', plusOne: ['str', 'dex'] },
+  { id: 'defensive_duelist', name: 'Defensive Duelist', description: '+1 Dexterity; +10 defense while your melee weapon is a finesse blade.', plusOne: ['dex'] },
+  { id: 'dual_wielder', name: 'Dual Wielder', description: '+1 Strength or Dexterity; your Off-hand Strike hits at full damage and you gain +5 defense.', plusOne: ['str', 'dex'] },
+  { id: 'dungeon_delver', name: 'Dungeon Delver', description: 'At home in Khyber’s tunnels: +2 sight and +2 HP.' },
+  { id: 'durable', name: 'Durable', description: '+1 Constitution; recover 1 HP at the start of each turn.', plusOne: ['con'] },
+  { id: 'elemental_adept', name: 'Elemental Adept', description: '+1 to your spellcasting score; spell attacks deal +1 damage and gain +5% crit.', plusOne: ['int', 'wis', 'cha'] },
+  { id: 'mage_slayer', name: 'Mage Slayer', description: '+1 Strength or Dexterity; melee attacks gain +10% crit and you shrug off Bound and Stunned.', plusOne: ['str', 'dex'] },
+  { id: 'martial_adept', name: 'Martial Adept', description: 'Learn a battle manoeuvre: the Trip Attack ability.', ability: 'trip_attack' },
+  { id: 'medium_armor_master', name: 'Medium Armor Master', description: '+1 Strength or Dexterity; +5 defense in medium armor.', plusOne: ['str', 'dex'], requires: { armor: 'medium' } },
+  { id: 'performer', name: 'Performer', description: '+1 Charisma; learn Bardic Inspiration.', plusOne: ['cha'], ability: 'bardic_inspiration' },
+  { id: 'polearm_master', name: 'Polearm Master', description: '+1 Strength or Dexterity; with a glaive, lance, or quarterstaff, +1 melee damage and your Off-hand Strike hits with the butt at full damage.', plusOne: ['str', 'dex'] },
+  { id: 'ritual_caster', name: 'Ritual Caster', description: '+1 to your spellcasting score; start every mission behind a 2-point ward.', plusOne: ['int', 'wis', 'cha'] },
+  { id: 'shield_master', name: 'Shield Master', description: '+1 Strength; +5 defense and a 2-point ward at the start of each mission.', plusOne: ['str'], requires: { shields: true } },
+  { id: 'skilled', name: 'Skilled', description: 'Proficiency in Perception, Acrobatics, and Athletics (whichever you lack).', origin: true },
+  { id: 'spell_sniper', name: 'Spell Sniper', description: '+1 to your spellcasting score; spell attacks gain +2 range and +10 aim.', plusOne: ['int', 'wis', 'cha'] },
+  { id: 'tavern_brawler', name: 'Tavern Brawler', description: '+1 Strength or Constitution; melee attacks deal +1 damage and gain +5 aim.', plusOne: ['str', 'con'], origin: true },
+  { id: 'crafter', name: 'Crafter', description: 'You keep your kit in perfect order: +1 HP and a 1-point ward at the start of each mission.', origin: true },
+  { id: 'musician', name: 'Musician', description: 'A rousing tune before the fight: learn Bardic Inspiration.', ability: 'bardic_inspiration', origin: true },
   { id: 'heavy_armor_master', name: 'Heavy Armor Master', description: '+1 Strength; in heavy armor, +2 HP and +5 defense.', plusOne: ['str'], requires: { armor: 'heavy' } },
 ];
 export const FEAT: Record<string, FeatDef> = Object.fromEntries(FEATS.map((f) => [f.id, f]));
+
+// ------------------------------------------------------------ backgrounds
+
+export interface BackgroundDef {
+  id: string;
+  name: string;
+  blurb: string;
+  skills: [Skill, Skill];
+  /** The origin feat this background grants at level 1. */
+  feat: string;
+  /** +1 to each of these when the soldier is created. */
+  scores: [Ability, Ability];
+}
+
+/** D&D 2024-style backgrounds: two skills, an origin feat, and +1 to two scores. */
+export const BACKGROUNDS: BackgroundDef[] = [
+  { id: 'acolyte', name: 'Acolyte', blurb: 'Raised in a temple of the Sovereign Host or the Silver Flame.', skills: ['Insight', 'Religion'], feat: 'magic_initiate', scores: ['wis', 'cha'] },
+  { id: 'artisan', name: 'Artisan', blurb: 'Apprenticed in a dragonmarked house workshop.', skills: ['Investigation', 'Persuasion'], feat: 'crafter', scores: ['int', 'dex'] },
+  { id: 'charlatan', name: 'Charlatan', blurb: 'Sold miracle cures and forged papers in the Lower Wards.', skills: ['Deception', 'Sleight of Hand'], feat: 'skilled', scores: ['cha', 'dex'] },
+  { id: 'criminal', name: 'Criminal', blurb: 'Ran with the Boromar Clan or the Daask.', skills: ['Sleight of Hand', 'Stealth'], feat: 'alert', scores: ['dex', 'int'] },
+  { id: 'entertainer', name: 'Entertainer', blurb: 'Played the clubs and theatres of the Upper Wards.', skills: ['Acrobatics', 'Performance'], feat: 'musician', scores: ['cha', 'dex'] },
+  { id: 'farmer', name: 'Farmer', blurb: 'Worked the fields of Aundair before the war came.', skills: ['Animal Handling', 'Nature'], feat: 'tough', scores: ['con', 'str'] },
+  { id: 'guard', name: 'Guard', blurb: 'Walked a beat with the Sharn Watch.', skills: ['Athletics', 'Perception'], feat: 'alert', scores: ['str', 'wis'] },
+  { id: 'guide', name: 'Guide', blurb: 'Led travellers through the Eldeen Reaches.', skills: ['Stealth', 'Survival'], feat: 'magic_initiate', scores: ['wis', 'dex'] },
+  { id: 'hermit', name: 'Hermit', blurb: 'Lived alone in the Mournland’s edge, studying the dead-gray mist.', skills: ['Medicine', 'Religion'], feat: 'healer', scores: ['wis', 'con'] },
+  { id: 'merchant', name: 'Merchant', blurb: 'Traded along the lightning rail for House Orien.', skills: ['Animal Handling', 'Persuasion'], feat: 'lucky', scores: ['int', 'cha'] },
+  { id: 'noble', name: 'Noble', blurb: 'Born to a minor Brelish house with big debts.', skills: ['History', 'Persuasion'], feat: 'skilled', scores: ['cha', 'int'] },
+  { id: 'sage', name: 'Sage', blurb: 'Studied at Morgrave University.', skills: ['Arcana', 'History'], feat: 'magic_initiate', scores: ['int', 'wis'] },
+  { id: 'sailor', name: 'Sailor', blurb: 'Crewed an elemental airship out of Lyrandar Tower.', skills: ['Acrobatics', 'Perception'], feat: 'tavern_brawler', scores: ['dex', 'str'] },
+  { id: 'scribe', name: 'Scribe', blurb: 'Copied contracts for House Sivis.', skills: ['Investigation', 'Perception'], feat: 'skilled', scores: ['int', 'dex'] },
+  { id: 'soldier', name: 'Soldier', blurb: 'Fought in the Last War and came home changed.', skills: ['Athletics', 'Intimidation'], feat: 'savage_attacker', scores: ['str', 'con'] },
+  { id: 'wayfarer', name: 'Wayfarer', blurb: 'Grew up on the streets of Fallen and the Cogs.', skills: ['Insight', 'Stealth'], feat: 'lucky', scores: ['dex', 'wis'] },
+];
+export const BACKGROUND: Record<string, BackgroundDef> = Object.fromEntries(BACKGROUNDS.map((b) => [b.id, b]));

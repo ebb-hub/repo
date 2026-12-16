@@ -953,6 +953,12 @@ export class BattleView {
       this.refresh();
       return;
     }
+    // Out of actions but a bonus action is still usable: if nobody else can act, wait for the player.
+    if (actor && !actor.dead && actor.ap === 0 && this.battle.hasBonusLeft(actor) && !this.battle.living('player').some((s) => s.ap > 0)) {
+      this.selected = actor;
+      this.refresh();
+      return;
+    }
     if (!this.selected || this.selected.ap === 0) {
       const next = this.battle.living('player').find((s) => s.ap > 0);
       if (next) {

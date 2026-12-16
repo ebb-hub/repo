@@ -23,8 +23,10 @@ import {
   type Mission,
 } from '../game/campaign';
 import {
-  MAX_CLASSES,
   MAX_LEVEL,
+  featsOf,
+  loadoutPerks,
+  maxClasses,
   applyLevelUp,
   comboTitle,
   offeredSubclasses,
@@ -53,7 +55,7 @@ import {
 import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
 import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
-import { ABILITY_LIST, ABILITY_NAME, CLASS_RULES, FEAT, SKILL_ABILITY, SKILL_EFFECT, fmtMod, mod } from '../data/dnd';
+import { ABILITY_LIST, ABILITY_NAME, BACKGROUND, CLASS_RULES, FEAT, SKILL_ABILITY, SKILL_EFFECT, fmtMod, mod } from '../data/dnd';
 import type { AttackProfile } from '../game/types';
 import { chapterLabel } from '../game/story';
 
@@ -89,6 +91,7 @@ export const FLAG_TEXT: Record<PassiveFlag, string> = {
   healer: 'Healer: heals and wards are 2 points stronger.',
   sentinel: 'Sentinel: reaction shots are taken at full aim.',
   sharpshooter: 'Sharpshooter: no long-range penalty.',
+  dual_wielder: 'Dual Wielder: Off-hand Strike hits at full damage.',
 };
 
 interface LevelUpState {
@@ -451,7 +454,23 @@ export class BaseView {
           }${esc(k)} <b>${fmtMod(skillBonus(s, k, p))}</b></span>`,
       )
       .join('');
-    const feats = s.feats.map((f) => FEAT[f]).filter(Boolean).map((f) => `<li><b>${esc(f.name)}:</b> ${esc(f.description)}</li>`).join('');
+    const originFeat = BACKGROUND[s.background]?.feat;
+    const feats = featsOf(s)
+      .map((f) => FEAT[f])
+      .filter(Boolean)
+      .map((f) => `<li><b>${esc(f.name)}${f.id === originFeat && !s.feats.includes(f.id) ? ' <small class="muted">(origin)</small>' : ''}:</b> ${esc(f.description)}</li>`)
+      .join('');
+    const bg = BACKGROUND[s.background];
+    const bgHtml = bg
+      ? `<h3>Background: ${esc(bg.name)} <small class="muted">${esc(bg.blurb)}</small></h3>
+         <ul class="traits"><li><b>Skills:</b> ${esc(bg.skills.join(', '))}</li><li><b>Origin feat:</b> ${esc(FEAT[bg.feat]?.name ?? bg.feat)}</li><li><b>Scores:</b> +1 ${esc(bg.scores.map((a) => ABILITY_NAME[a]).join(', +1 '))}</li></ul>`
+      : '';
+    const perks = loadoutPerks(s);
+    const loadoutHtml = `<div class="loadout">${
+      perks.length
+        ? perks.map((l) => `<span class="tag" title="${esc(l.text)}"><b>${esc(l.name)}</b> ${esc(l.text)}</span>`).join('')
+        : '<span class="muted">Standard loadout. Leave a weapon slot empty to move faster, carry only light weapons for defense, or haul heavy weapons to hit harder.</span>'
+    }</div>`;
     const nextFeat = FEAT_LEVELS.find((l) => l > totalLevel(s));
     const bonus = s.classes
       .map((cl) => {
@@ -480,8 +499,11 @@ export class BaseView {
       <div class="stats">${stat('HP', st.hp)}${stat('Defense', st.defense)}${stat('Move', st.mobility)}${stat('Sight', st.sight)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
       <div class="attacks">${attack('Ranged attack', st.ranged)}${attack('Melee attack', st.melee)}</div>
       <div class="slots three">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('armor', s.armor)}</div>
+      ${loadoutHtml}
       ${picker || ''}
       ${raceHtml}
+      ${bgHtml}
+      ${s.polymath ? '<h3>Rare perk: Polymath <small class="muted">May study a third class.</small></h3>' : ''}
       <h3>Proficiencies</h3>
       <div class="profs">
         <div><small>Armor</small><span>${armorProfs.length ? armorProfs.join(', ') : 'None'}${p.shields ? ', shields' : ''}</span></div>
@@ -666,7 +688,7 @@ export class BaseView {
         <span class="glyph sm" style="background:${hex(d.color)}">${d.glyph}</span><b>${esc(d.name)}</b><small>${l ? `${l} → ${l + 1}` : 'New class'}</small></button>`;
     };
     const multi = others.length
-      ? `<button class="pr-multi${lu.multi ? ' open' : ''}" data-act="lu-multi">${lu.multi ? 'Hide classes' : `Multiclass (${s.classes.length}/${MAX_CLASSES})`}</button>
+      ? `<button class="pr-multi${lu.multi ? ' open' : ''}" data-act="lu-multi">${lu.multi ? 'Hide classes' : `Multiclass (${s.classes.length}/${maxClasses(s)})`}</button>
          ${lu.multi ? `<div class="pr-tabs others">${others.map(tab).join('')}</div>` : ''}`
       : '';
     const gainHp = def.hpPerLevel;
@@ -782,6 +804,8 @@ export class BaseView {
             <span class="glyph" style="background:${hex(def.color)}">${def.glyph}</span>
             <b>${esc(r.name)}</b><small>${race ? `<em>${esc(race.name)}</em> ` : ''}${esc(def.name)}: ${esc(def.blurb)}</small>
             ${race ? `<small class="muted">${esc(race.traits.map((t) => t.name).join(' · '))}</small>` : ''}
+            ${r.background && BACKGROUND[r.background] ? `<small>Background: <b>${esc(BACKGROUND[r.background].name)}</b> (${esc(FEAT[BACKGROUND[r.background].feat]?.name ?? '')})</small>` : ''}
+            ${r.polymath ? '<small class="rare-perk">★ Rare perk: Polymath, may take a third class</small>' : ''}
             <button class="deco-btn" data-act="hire" data-id="${i}" ${c.crowns < RECRUIT_COST ? 'disabled' : ''}>Hire</button>
           </div>`;
         })

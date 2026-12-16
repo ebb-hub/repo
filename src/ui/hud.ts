@@ -67,7 +67,9 @@ export class Hud {
       const card = document.createElement('div');
       card.className = `soldier${u === s.selected ? ' selected' : ''}${u.dead ? ' dead' : ''}`;
       const dots = Array.from({ length: Math.max(2, u.ap) }, (_, i) => i);
-      const ap = u.dead ? '' : `<span class="ap">${dots.map((i) => `<i class="${i < u.ap ? 'on' : ''}"></i>`).join('')}</span>`;
+      const ap = u.dead
+        ? ''
+        : `<span class="ap">${dots.map((i) => `<i class="${i < u.ap ? 'on' : ''}"></i>`).join('')}<b class="bonus${u.bonus > 0 ? ' on' : ''}" title="Bonus action"></b></span>`;
       const tags = [
         ...u.statuses.map((st) => STATUSES[st.id].name),
         ...(u.overwatch ? ['overwatch'] : []),
@@ -107,12 +109,12 @@ export class Hud {
       if (!def) return;
       const reason = s.busy ? 'Wait' : s.battle.cannotUse(u, id);
       const btn = document.createElement('button');
-      btn.className = `ability${s.mode === id ? ' active' : ''}`;
+      btn.className = `ability${def.bonus ? ' bonus' : ''}${s.mode === id ? ' active' : ''}`;
       btn.disabled = !!reason;
-      btn.title = `${def.name}: ${def.description}${reason ? `\n(${reason})` : ''}`;
+      btn.title = `${def.name}${def.bonus ? ' (bonus action)' : ''}: ${def.description}${reason ? `\n(${reason})` : ''}`;
       const badge =
         def.charges !== undefined ? `<span class="badge">×${u.charges[id] ?? 0}</span>` : (u.cooldowns[id] ?? 0) > 0 ? `<span class="badge">${u.cooldowns[id]}</span>` : '';
-      btn.innerHTML = `<kbd>${i + 1}</kbd>${badge}<span class="icon">${def.icon}</span><span>${def.name}</span>`;
+      btn.innerHTML = `<kbd>${i + 1}</kbd>${badge}${def.bonus ? '<span class="bonus-mark" title="Bonus action">▲</span>' : ''}<span class="icon">${def.icon}</span><span>${def.name}</span>`;
       btn.addEventListener('click', () => this.cb.onAbility(id));
       el.appendChild(btn);
     });
@@ -145,11 +147,15 @@ export class Hud {
       return;
     }
     const u = s.selected;
+    if (u && !u.dead && u.ap === 0 && !s.battle.hasFreeActionLeft(u) && s.battle.hasBonusLeft(u)) {
+      el.innerHTML = `<h3>Bonus action ready</h3><div>${escapeHtml(u.name)} is out of actions but can still use a bonus action (the buttons marked ▲). Use it, pick another soldier, or press <b>Enter</b> to end the turn.</div>`;
+      return;
+    }
     if (u && !u.dead && u.ap === 0 && s.battle.hasFreeActionLeft(u)) {
       el.innerHTML = `<h3>Free action ready</h3><div>${escapeHtml(u.name)} can still use a free action such as Action Surge. Use it, pick another soldier, or press <b>Enter</b> to end the turn.</div>`;
       return;
     }
-    el.innerHTML = `<h3>Orders</h3><div>Click a lit tile to move: <span style="color:var(--teal)">teal</span> costs one action, <span style="color:#e8a33d">amber</span> is a dash that uses both. Click an enemy to attack. Tiles marked with a red eye are watched by enemy overwatch. <b>Tab</b> cycles soldiers. Scroll to zoom; <b>WASD</b> or right-drag to pan.</div>`;
+    el.innerHTML = `<h3>Orders</h3><div>Click a lit tile to move: <span style="color:var(--teal)">teal</span> costs one action, <span style="color:#e8a33d">amber</span> is a dash that uses both. Click an enemy to attack. Tiles marked with a red eye are watched by enemy overwatch. Buttons marked ▲ are bonus actions: one per turn, on top of your two actions. <b>Tab</b> cycles soldiers. Scroll to zoom; <b>WASD</b> or right-drag to pan.</div>`;
   }
 
   log(text: string, cls = ''): void {

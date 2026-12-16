@@ -1,11 +1,16 @@
 import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, findTalent, type ClassDef, type Talent } from '../data/classes';
-import { CLASS_RULES, FEAT, FEATS, MAX_SCORE, SKILL_ABILITY, mod, profBonus, startingScores, type Ability, type FeatDef, type Scores, type Skill } from '../data/dnd';
+import { BACKGROUND, BACKGROUNDS, CLASS_RULES, FEAT, FEATS, MAX_SCORE, SKILL_ABILITY, mod, profBonus, startingScores, type Ability, type FeatDef, type Scores, type Skill } from '../data/dnd';
 import { ITEMS, type ArmorCategory, type ArmorDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
 import { RACES, raceForId } from '../data/races';
 import type { AttackProfile, PassiveFlag, Stats, UnitTemplate } from './types';
 
 export const MAX_LEVEL = 12;
-export const MAX_CLASSES = 3;
+/** Most soldiers can mix two classes. A rare Polymath can take a third. */
+export const MAX_CLASSES = 2;
+export const POLYMATH_CLASSES = 3;
+/** Chance that a new recruit is a Polymath. */
+export const POLYMATH_CHANCE = 0.08;
+export const maxClasses = (s: Soldier): number => (s.polymath ? POLYMATH_CLASSES : MAX_CLASSES);
 /** Total XP needed to reach each level (index = level - 1). */
 export const XP_TABLE = [0, 3, 7, 12, 18, 25, 33, 42, 52, 63, 75, 88];
 
@@ -30,6 +35,10 @@ export interface Soldier {
   feats: string[];
   /** A playable race (see data/races). */
   race: string;
+  /** A background (see data/dnd): two skills, an origin feat, and +1 to two scores. */
+  background: string;
+  /** Rare perk: may take a third class. */
+  polymath?: boolean;
   /** Old saves: the single weapon slot, moved into ranged or melee on load. */
   weapon?: string | null;
   /** Missions this soldier must sit out while recovering. */
@@ -69,15 +78,34 @@ export function xpToNext(s: Soldier): { have: number; need: number } | null {
   return { have: s.xp - XP_TABLE[lvl - 1], need: XP_TABLE[lvl] - XP_TABLE[lvl - 1] };
 }
 
-export function newSoldier(id: string, name: string, classId: string): Soldier {
+/** A stable background for soldiers who never picked one (old saves, story characters). */
+export function backgroundFor(id: string): string {
+  let h = 2166136261;
+  for (const ch of `bg:${id}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return BACKGROUNDS[(h >>> 0) % BACKGROUNDS.length].id;
+}
+
+function applyBackgroundScores(s: Soldier): void {
+  for (const a of BACKGROUND[s.background]?.scores ?? []) s.scores[a] = Math.min(MAX_SCORE, s.scores[a] + 1);
+}
+
+export function newSoldier(id: string, name: string, classId: string, background = backgroundFor(id)): Soldier {
   const c = CLASSES[classId];
   const kit = CLASS_RULES[classId].kit;
-  return {
+  const s: Soldier = {
     id, name, classes: [{ classId, level: 1 }], talents: [], xp: 0,
     ranged: kit.ranged, melee: kit.melee, armor: c.armor,
-    scores: startingScores(classId), feats: [], race: raceForId(id),
+    scores: startingScores(classId), feats: [], race: raceForId(id), background,
     injured: 0, kills: 0, missions: 0,
   };
+  applyBackgroundScores(s);
+  return s;
+}
+
+/** Every feat a soldier has: the background's origin feat first, then the ones they picked. */
+export function featsOf(s: Soldier): string[] {
+  const origin = BACKGROUND[s.background]?.feat;
+  return origin && !s.feats.includes(origin) ? [origin, ...s.feats] : s.feats;
 }
 
 /** Brings a soldier from an older save up to date: ability scores, feats, and two weapon slots. */
@@ -86,6 +114,12 @@ export function normalizeSoldier(s: Soldier): Soldier {
   s.scores ??= startingScores(first);
   s.feats ??= [];
   s.race ??= raceForId(s.id);
+  if (!s.background) {
+    s.background = backgroundFor(s.id);
+    applyBackgroundScores(s);
+  }
+  // Saves from before the two-class cap keep their third class.
+  if (s.classes.length > MAX_CLASSES) s.polymath = true;
   if (s.ranged === undefined || s.melee === undefined) {
     const kit = CLASS_RULES[first].kit;
     const old = s.weapon ? (ITEMS[s.weapon] as WeaponDef | undefined) : undefined;
@@ -135,15 +169,19 @@ export function proficiencies(s: Soldier): Proficiencies {
       if (!out.spell || mod(s.scores[r.spell]) > mod(s.scores[out.spell])) out.spell = r.spell;
     }
   });
-  if (s.feats.includes('weapon_master')) out.weapons.add('martial');
-  if (s.feats.includes('magic_initiate')) {
+  const feats = featsOf(s);
+  const bg = BACKGROUND[s.background];
+  for (const k of bg?.skills ?? []) if (!out.skills.has(k)) out.skills.set(k, 'prof');
+  if (feats.includes('skilled')) for (const k of ['Perception', 'Acrobatics', 'Athletics'] as Skill[]) if (!out.skills.has(k)) out.skills.set(k, 'prof');
+  if (feats.includes('weapon_master')) out.weapons.add('martial');
+  if (feats.includes('magic_initiate')) {
     out.weapons.add('focus');
     const best = (['int', 'wis', 'cha'] as Ability[]).sort((a, b) => s.scores[b] - s.scores[a])[0];
     if (!out.spell || s.scores[best] > s.scores[out.spell]) out.spell = best;
   }
-  if (s.feats.includes('lightly_armored')) out.armor.add('light');
-  if (s.feats.includes('moderately_armored')) out.armor.add('medium');
-  if (s.feats.includes('heavily_armored')) out.armor.add('heavy');
+  if (feats.includes('lightly_armored')) out.armor.add('light');
+  if (feats.includes('moderately_armored')) out.armor.add('medium');
+  if (feats.includes('heavily_armored')) out.armor.add('heavy');
   return out;
 }
 
@@ -257,7 +295,8 @@ export function learnPrestige(s: Soldier, talentId: string): string | null {
 }
 
 export function featAvailable(s: Soldier, f: FeatDef, p = proficiencies(s)): boolean {
-  if (s.feats.includes(f.id)) return false;
+  if (featsOf(s).includes(f.id)) return false;
+  if (f.requires?.shields && !p.shields) return false;
   if (f.requires?.armor && !p.armor.has(f.requires.armor)) return false;
   if (f.requires?.notArmor && p.armor.has(f.requires.notArmor)) return false;
   return true;
@@ -302,7 +341,7 @@ export function availableTalents(s: Soldier, classId: string, levelAfter: number
 export function levelableClasses(s: Soldier): string[] {
   const have = s.classes.map((c) => c.classId);
   const all = Object.keys(CLASSES);
-  return s.classes.length >= MAX_CLASSES ? have : [...have, ...all.filter((id) => !have.includes(id))];
+  return s.classes.length >= maxClasses(s) ? have : [...have, ...all.filter((id) => !have.includes(id))];
 }
 
 /**
@@ -345,7 +384,24 @@ export interface SoldierStats extends Stats {
   reactionDefense: number;
 }
 
-const has = (s: Soldier, feat: string) => s.feats.includes(feat);
+const has = (s: Soldier, feat: string) => featsOf(s).includes(feat);
+
+export interface LoadoutPerk {
+  name: string;
+  text: string;
+}
+
+/** Trade-offs from what a soldier carries: travel light to move fast, or haul heavy weapons to hit hard. */
+export function loadoutPerks(s: Soldier): LoadoutPerk[] {
+  const weapons = [s.ranged, s.melee].map((id) => (id ? (ITEMS[id] as WeaponDef | undefined) : undefined)).filter((w): w is WeaponDef => !!w);
+  const out: LoadoutPerk[] = [];
+  if (weapons.length === 1) out.push({ name: 'Travelling Light', text: 'One weapon slot is empty: +1 movement.' });
+  if (weapons.length && weapons.every((w) => w.weight === 'light')) out.push({ name: 'Nimble', text: 'Only light weapons: +5 defense.' });
+  const heavy = weapons.filter((w) => w.weight === 'heavy').length;
+  if (heavy) out.push({ name: 'Heavy Hitter', text: 'Heavy weapons deal +1 damage.' });
+  if (heavy === 2) out.push({ name: 'Siege Kit', text: 'Two heavy weapons: -1 movement, but +10% crit with both.' });
+  return out;
+}
 
 /** Everything that makes up a soldier in battle: class bases, ability scores, levels, talents, feats, and gear. */
 export function computeStats(s: Soldier): SoldierStats {
@@ -368,6 +424,10 @@ export function computeStats(s: Soldier): SoldierStats {
   if (has(s, 'tough')) hp += lvl;
   if (has(s, 'resilient')) hp += 2;
   if (has(s, 'heavy_armor_master') && heavy) hp += 2;
+  if (has(s, 'dungeon_delver')) hp += 2;
+  if (has(s, 'crafter')) hp += 1;
+  const loadout = loadoutPerks(s).map((l) => l.name);
+  const meleeWeapon = s.melee ? (ITEMS[s.melee] as WeaponDef | undefined) : undefined;
 
   // DEX adds to defense in light armor, up to +2 in medium, and not at all in heavy (as in D&D).
   const dexCap = armor?.category === 'heavy' ? 0 : armor?.category === 'medium' ? Math.min(2, m('dex')) : m('dex');
@@ -375,15 +435,28 @@ export function computeStats(s: Soldier): SoldierStats {
   if (has(s, 'alert')) defense += 5;
   if (has(s, 'lucky')) defense += 5;
   if (has(s, 'heavy_armor_master') && heavy) defense += 5;
+  if (has(s, 'medium_armor_master') && armor?.category === 'medium') defense += 5;
+  if (has(s, 'defensive_duelist') && meleeWeapon?.stat === 'finesse') defense += 10;
+  if (has(s, 'dual_wielder')) defense += 5;
+  if (has(s, 'shield_master')) defense += 5;
+  if (loadout.includes('Nimble')) defense += 5;
 
   let mobility = primary.base.mobility + (armor?.mobility ?? 0) - (armorProficient ? 0 : 1);
   if (has(s, 'mobile')) mobility += 1;
   if (has(s, 'athlete')) mobility += 1;
+  if (has(s, 'charger')) mobility += 1;
+  if (loadout.includes('Travelling Light')) mobility += 1;
+  if (loadout.includes('Siege Kit')) mobility -= 1;
   let sight = 9 + skill('Perception');
   if (has(s, 'alert')) sight += 2;
   if (has(s, 'observant')) sight += 2;
+  if (has(s, 'dungeon_delver')) sight += 2;
 
-  const stats: Stats = { hp, aim: 0, defense, mobility, crit: 0, damage: 0, sight, shieldStart: 0 };
+  let shieldStart = 0;
+  if (has(s, 'ritual_caster')) shieldStart += 2;
+  if (has(s, 'shield_master')) shieldStart += 2;
+  if (has(s, 'crafter')) shieldStart += 1;
+  const stats: Stats = { hp, aim: 0, defense, mobility, crit: 0, damage: 0, sight, shieldStart };
   const flags = new Set<PassiveFlag>();
   const abilities: string[] = [];
   for (const c of s.classes) {
@@ -407,6 +480,10 @@ export function computeStats(s: Soldier): SoldierStats {
   if (has(s, 'healer')) flags.add('healer');
   if (has(s, 'sentinel')) flags.add('sentinel');
   if (has(s, 'sharpshooter')) flags.add('sharpshooter');
+  if (has(s, 'durable')) flags.add('regeneration');
+  if (has(s, 'mage_slayer')) flags.add('unstoppable');
+  if (has(s, 'dual_wielder') || (has(s, 'polearm_master') && meleeWeapon?.polearm)) flags.add('dual_wielder');
+  for (const f of featsOf(s)) if (FEAT[f]?.ability) abilities.push(FEAT[f].ability!);
   if (armor?.flag) flags.add(armor.flag);
 
   const profile = (id: string | null): AttackProfile | null => {
@@ -424,12 +501,23 @@ export function computeStats(s: Soldier): SoldierStats {
     if (has(s, 'lucky')) aim += 5;
     let bonus = (w.prof === 'focus' ? 0 : Math.floor(statMod / 2)) + stats.damage;
     let crit = w.crit + stats.crit + (has(s, 'lucky') ? 5 : 0);
+    let range = w.range;
     if (w.melee) {
       aim += skill('Athletics') * 3;
       if (has(s, 'great_weapon_master')) { bonus += 2; aim -= 5; }
       if (has(s, 'savage_attacker')) bonus += 1;
+      if (has(s, 'charger')) bonus += 1;
+      if (has(s, 'tavern_brawler')) { bonus += 1; aim += 5; }
+      if (has(s, 'mage_slayer')) crit += 10;
+      if (has(s, 'polearm_master') && w.polearm) bonus += 1;
     } else if (has(s, 'sharpshooter')) bonus += 1;
-    if (w.prof === 'focus' && has(s, 'war_caster')) aim += 10;
+    if (w.weight === 'heavy') bonus += 1;
+    if (loadout.includes('Siege Kit')) crit += 10;
+    if (w.prof === 'focus') {
+      if (has(s, 'war_caster')) aim += 10;
+      if (has(s, 'elemental_adept')) { bonus += 1; crit += 5; }
+      if (has(s, 'spell_sniper')) { aim += 10; range += 2; }
+    }
     if (w.crossbow && has(s, 'crossbow_expert')) { aim += 10; crit += 10; }
     return {
       weapon: w,
@@ -437,7 +525,7 @@ export function computeStats(s: Soldier): SoldierStats {
       aim,
       damage: [Math.max(1, w.damage[0] + bonus), Math.max(1, w.damage[1] + bonus)],
       crit: Math.max(0, crit),
-      range: w.range,
+      range,
       onHit: w.onHit,
       proficient,
     };
@@ -446,6 +534,8 @@ export function computeStats(s: Soldier): SoldierStats {
   const melee = profile(s.melee) ?? profile('unarmed');
   // Hotkey order: Fire, Strike, Overwatch, then class abilities.
   abilities.unshift(...(ranged ? ['shoot'] : []), ...(melee ? ['strike'] : []), ...(ranged ? ['overwatch'] : []));
+  // Bonus action: anyone carrying a real melee weapon can follow up with an off-hand blow.
+  if (profile(s.melee)) abilities.push('offhand');
   abilities.push('hunker');
   const main = ranged ?? melee!;
   return {
@@ -461,7 +551,7 @@ export function computeStats(s: Soldier): SoldierStats {
     abilities: [...new Set(abilities)],
     prof: p,
     profBonus: profBonus(lvl),
-    reactionDefense: skill('Stealth') * 5,
+    reactionDefense: skill('Stealth') * 5 + (has(s, 'actor') ? 10 : 0),
   };
 }
 

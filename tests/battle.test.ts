@@ -106,6 +106,42 @@ describe('battle', () => {
     expect(fighter.ap).toBe(1);
   });
 
+  it('a bonus action works after the turn ends, once per turn', () => {
+    const b = new Battle(duel, [squad[0]], () => 0.99, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    t.hp = t.maxHp = 99;
+    b.startPhase('player');
+    f.hp -= 5;
+    b.useAbility(f, 'shoot', t);
+    expect(f.ap).toBe(0);
+    expect(f.bonus).toBe(1);
+    expect(b.cannotUse(f, 'second_wind')).toBeNull();
+    b.useAbility(f, 'second_wind');
+    expect(f.bonus).toBe(0);
+    expect(f.ap).toBe(0);
+    expect(b.cannotUse(f, 'offhand')).toBe('Bonus action spent');
+    b.endPhase();
+    b.startPhase('player');
+    expect(f.bonus).toBe(1);
+    expect(f.ap).toBe(2);
+  });
+
+  it('an off-hand strike only reaches an enemy beside you and keeps both actions', () => {
+    const b = new Battle(duel, [squad[0]], () => 0.01, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    t.hp = t.maxHp = 99;
+    b.startPhase('player');
+    expect(f.template.abilities).toContain('offhand');
+    expect(b.cannotUse(f, 'offhand')).toBe('No valid targets');
+    f.pos = { x: t.pos.x - 1, y: t.pos.y };
+    b.useAbility(f, 'offhand', t);
+    expect(t.hp).toBeLessThan(99);
+    expect(f.ap).toBe(2);
+    expect(f.bonus).toBe(0);
+  });
+
   it('fireball destroys low cover and hurts everyone in the blast', () => {
     const b = new Battle(duel, [squad[1]], () => 0.5, [['claw_trooper']]);
     const [wizard] = b.living('player');

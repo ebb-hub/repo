@@ -122,6 +122,7 @@ export class Battle {
       maxHp: template.hp,
       shield: template.shieldStart ?? 0,
       ap: 0,
+      bonus: 0,
       actedThisTurn: false,
       quickDrawUsed: false,
       relentlessUsed: false,
@@ -536,6 +537,7 @@ export class Battle {
     const attacks = ATTACKS(def);
     switch (def.target) {
       case 'enemy': {
+        if (attacks.some((a) => a.adjacent)) return foes.filter((f) => chebyshev(u.pos, f.pos) === 1);
         if (attacks.some((a) => a.melee)) return foes.filter((f) => this.strikePlan(u, f) !== null);
         if (attacks.length) return foes.filter((f) => this.canSee(u, f.pos));
         return foes.filter((f) => dist(u.pos, f.pos) <= (def.range ?? 9) && this.canSee(u, f.pos));
@@ -581,7 +583,9 @@ export class Battle {
     if (this.outcome) return 'Battle over';
     if (this.phase !== u.team) return 'Not your turn';
     if (!u.template.abilities.includes(id)) return 'Unknown ability';
-    if (!def.freeWhenSpent && u.ap < Math.max(1, def.apCost)) return 'No actions left';
+    if (def.bonus) {
+      if (u.bonus < 1) return 'Bonus action spent';
+    } else if (!def.freeWhenSpent && u.ap < Math.max(1, def.apCost)) return 'No actions left';
     const cd = u.cooldowns[id] ?? 0;
     if (cd > 0) return `Ready in ${cd} turn${cd > 1 ? 's' : ''}`;
     if (def.charges !== undefined && (u.charges[id] ?? 0) <= 0) return 'No uses left';
@@ -596,6 +600,11 @@ export class Battle {
   /** Abilities that cost nothing and can still be used after a unit has spent its actions. */
   hasFreeActionLeft(u: Unit): boolean {
     return u.template.abilities.some((id) => ABILITIES[id]?.freeWhenSpent && !this.cannotUse(u, id));
+  }
+
+  /** True while the unit still has a bonus action it could use right now. */
+  hasBonusLeft(u: Unit): boolean {
+    return u.bonus > 0 && u.template.abilities.some((id) => ABILITIES[id]?.bonus && !this.cannotUse(u, id));
   }
 
   useAbility(u: Unit, id: AbilityId, target?: Unit | Pos): BattleEvent[] {
@@ -613,7 +622,8 @@ export class Battle {
 
     const events: BattleEvent[] = [];
     const apBefore = u.ap;
-    u.ap = Math.max(0, u.ap - def.apCost);
+    if (def.bonus) u.bonus = Math.max(0, u.bonus - 1);
+    else u.ap = Math.max(0, u.ap - def.apCost);
     if (def.cooldown) u.cooldowns[id] = def.cooldown;
     if (def.charges !== undefined) u.charges[id] = (u.charges[id] ?? 1) - 1;
     const isAttack = ATTACKS(def).length > 0;
@@ -631,7 +641,8 @@ export class Battle {
             if (dest && !samePos(dest, u.pos)) events.push(...this.move(u, dest, { free: true, maxCost: this.mobility(u) }));
             if (u.dead || tUnit.dead) break;
           }
-          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: e.damage, crit: e.crit, autoHit: e.autoHit, status: e.status }));
+          const dmg = (e.damage ?? 0) < 0 && id === 'offhand' && this.hasFlag(u, 'dual_wielder') ? 0 : e.damage;
+          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status }));
           break;
         }
         case 'blast':
@@ -693,7 +704,7 @@ export class Battle {
       }
     }
 
-    if (def.endsTurn) {
+    if (def.endsTurn && !def.bonus) {
       const quick = isAttack && this.hasFlag(u, 'quick_draw') && !u.quickDrawUsed && apBefore >= 2;
       if (quick) u.quickDrawUsed = true;
       else u.ap = 0;
@@ -743,6 +754,7 @@ export class Battle {
     const events: BattleEvent[] = [];
     for (const u of this.living(team)) {
       u.ap = 2;
+      u.bonus = 1;
       u.overwatch = false;
       u.actedThisTurn = false;
       u.quickDrawUsed = false;
