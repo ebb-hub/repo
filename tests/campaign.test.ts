@@ -4,7 +4,7 @@ import { ABILITIES } from '../src/data/abilities';
 import { ITEMS } from '../src/data/items';
 import { ENEMIES } from '../src/data/enemies';
 import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game/campaign';
-import { applyLevelUp, availableTalents, buildTemplate, computeStats, levelableClasses, needsSubclass, newSoldier, pendingLevelUps, totalLevel } from '../src/game/soldier';
+import { applyLevelUp, availableTalents, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
 
 describe('class data', () => {
   it('has 14 classes, each with 2 subclasses and 9 talents that point at real abilities', () => {
@@ -55,10 +55,59 @@ describe('soldier progression', () => {
     const s = newSoldier('a', 'A', 'fighter');
     const before = computeStats(s);
     s.armor = 'karrnathi_plate';
-    s.weapon = 'cannith_crossbow';
+    s.ranged = 'cannith_crossbow';
     const after = computeStats(s);
     expect(after.defense).toBeGreaterThan(before.defense);
-    expect(after.weapon.damage[1]).toBe(6);
+    // Cannith Arbalest 4-6, plus half the fighter's DEX modifier (+3 -> +1).
+    expect(after.ranged!.damage).toEqual([5, 7]);
+  });
+
+  it('has D&D ability scores, proficiencies, and two weapon slots', () => {
+    const f = newSoldier('f', 'F', 'fighter');
+    expect(f.scores.dex).toBe(17);
+    const st = computeStats(f);
+    expect(st.ranged?.weapon?.id).toBe('repeating_crossbow');
+    expect(st.melee?.weapon?.id).toBe('longsword');
+    expect(st.abilities).toEqual(expect.arrayContaining(['shoot', 'strike', 'overwatch']));
+    const w = newSoldier('w', 'W', 'wizard');
+    const p = proficiencies(w);
+    expect(p.armor.has('heavy')).toBe(false);
+    expect(canUse(w, ITEMS.plate, p)).toBe(false);
+    expect(canUse(w, ITEMS.dagger, p)).toBe(true);
+    expect(canUse(w, ITEMS.longsword, p)).toBe(false);
+    // Not proficient: worse aim.
+    w.melee = 'longsword';
+    expect(computeStats(w).melee!.proficient).toBe(false);
+    const r = newSoldier('r', 'R', 'rogue');
+    expect(proficiencies(r).skills.get('Stealth')).toBe('expert');
+  });
+
+  it('grants an ASI or feat at class levels 4 and 8 (and 6 for fighters)', () => {
+    const f = newSoldier('f', 'F', 'fighter');
+    f.classes[0].level = 3;
+    expect(grantsAsi(f, 'fighter')).toBe(true);
+    applyLevelUp(f, 'fighter', null, 'champion', 'asi:str+con');
+    expect(f.scores.str).toBe(16);
+    expect(f.scores.con).toBe(14);
+    expect(grantsAsi(f, 'fighter')).toBe(false);
+    f.classes[0].level = 5;
+    expect(grantsAsi(f, 'fighter')).toBe(true);
+    applyLevelUp(f, 'fighter', null, undefined, 'feat:tough');
+    expect(f.feats).toContain('tough');
+    const w = newSoldier('w', 'W', 'wizard');
+    w.classes[0].level = 5;
+    expect(grantsAsi(w, 'wizard')).toBe(false);
+  });
+
+  it('upgrades old saves to two weapon slots', () => {
+    const old = { ...newSoldier('o', 'O', 'barbarian'), weapon: 'karrnathi_glaive' } as Soldier;
+    delete (old as Partial<Soldier>).ranged;
+    delete (old as Partial<Soldier>).melee;
+    delete (old as Partial<Soldier>).scores;
+    normalizeSoldier(old);
+    expect(old.melee).toBe('karrnathi_glaive');
+    expect(old.ranged).toBe('javelins');
+    expect(old.scores.str).toBe(17);
   });
 });
 

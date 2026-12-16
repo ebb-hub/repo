@@ -1775,7 +1775,7 @@ button.class-card:hover {
 .ss-pips { flex: 1; display: flex; flex-wrap: wrap; gap: 2px; }
 .ss-pips i { width: 7px; height: 10px; background: var(--emerald); transform: skewX(-12deg); }
 .ss-hp b { color: var(--cream); font-size: 15px; }
-.ss-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.ss-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .ss-stats div { background: rgba(0, 0, 0, 0.4); text-align: center; padding: 4px 0; border-bottom: 2px solid var(--gold-dim); }
 .ss-stats small { display: block; font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); }
 .ss-stats b { font-size: 16px; }
@@ -2138,3 +2138,63 @@ button.class-card:hover {
   margin-bottom: 4px;
 }
 .vn [hidden] { display: none !important; }
+
+/* ------------------------------------------------------------ D&D sheet */
+.ss-scores { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+.ss-scores span { text-align: center; background: rgba(255, 255, 255, 0.05); padding: 2px 0; }
+.ss-scores small { display: block; font-size: 9px; letter-spacing: 0.12em; color: var(--muted); }
+.ss-scores b { font-size: 14px; }
+.ss-gear .nonprof, .slot.nonprof { border-left: 3px solid var(--p5-red); }
+.scores { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 10px 0; }
+.score {
+  text-align: center;
+  padding: 6px 2px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  clip-path: polygon(10% 0, 90% 0, 100% 15%, 100% 85%, 90% 100%, 10% 100%, 0 85%, 0 15%);
+}
+.score small { display: block; font-size: 10px; letter-spacing: 0.2em; color: var(--muted); }
+.score b { display: block; font-family: var(--display); font-size: 22px; color: var(--gold); }
+.score em { font-style: normal; font-size: 13px; color: var(--cream); }
+.score.pb { border-color: var(--p5-red); }
+.attacks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.atk { background: rgba(0, 0, 0, 0.35); padding: 8px 10px; border-left: 3px solid var(--gold); }
+.atk small { display: block; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.atk b { display: block; }
+.atk span { font-size: 13px; color: var(--muted); }
+.slots.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.slots.three .slot { min-width: 0; padding: 8px 10px; }
+.slots.three .slot-btns { flex-wrap: wrap; }
+.slots.three .slot-btns .link-btn { padding: 3px 8px; }
+.slot .warn { display: block; color: var(--p5-red); font-weight: 700; }
+.item-row .prof-ok { margin-left: auto; font-size: 11px; color: var(--emerald); letter-spacing: 0.1em; text-transform: uppercase; }
+.item-row .prof-no { margin-left: auto; font-size: 11px; color: var(--p5-red); letter-spacing: 0.1em; text-transform: uppercase; }
+.item-row.nonprof { opacity: 0.75; }
+.profs { display: grid; gap: 4px; }
+.profs div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+.profs small { font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; }
+.skill { padding: 3px 10px; background: rgba(255, 255, 255, 0.06); border-left: 2px solid var(--gold-dim); font-size: 13px; }
+.skill.expert { border-left-color: var(--p5-red); background: rgba(224, 51, 43, 0.15); }
+.skill b { color: var(--gold); margin-left: 4px; }
+/* promotion: ability score improvement */
+.pr-asi { border: 1px solid var(--p5-red); background: rgba(224, 51, 43, 0.08); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.pr-asi h3 { margin: 0; }
+.pr-asi .row { display: flex; flex-wrap: wrap; gap: 5px; }
+.pr-asi button {
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--gold-dim);
+  color: var(--cream);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.pr-asi button:hover:not(:disabled) { border-color: var(--gold); }
+.pr-asi button.on { background: #f2e6c9; color: #111; box-shadow: 3px 3px 0 var(--p5-red); }
+.pr-asi button:disabled { opacity: 0.35; cursor: default; }
+.pr-asi .feats { max-height: 26vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.pr-asi .feats button { text-align: left; }
+.pr-asi .feats small { display: block; color: var(--muted); }
+.pr-asi .feats button.on small { color: #333; }
+.pr-asi-note { color: var(--p5-red); font-weight: 700; max-width: 220px; }

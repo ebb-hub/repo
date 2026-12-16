@@ -41,7 +41,9 @@ export type PassiveFlag =
   | 'unstoppable' // immune to bound and stunned
   | 'cover_master' // +10 defense while next to any cover
   | 'relentless' // once per turn, a kill refunds one action
-  | 'healer'; // heals and wards are 2 points stronger
+  | 'healer' // heals and wards are 2 points stronger
+  | 'sentinel' // reaction shots at full aim
+  | 'sharpshooter'; // no long-range penalty
 
 export interface Stats {
   hp: number;
@@ -52,6 +54,18 @@ export interface Stats {
   damage: number;
   sight: number;
   shieldStart: number;
+}
+
+/** One weapon's numbers after ability scores, proficiency, feats, and talents. */
+export interface AttackProfile {
+  weapon?: import('../data/items').WeaponDef;
+  name: string;
+  aim: number;
+  damage: [number, number];
+  crit: number;
+  range: number;
+  onHit?: [StatusId, number];
+  proficient?: boolean;
 }
 
 export interface UnitTemplate {
@@ -73,6 +87,10 @@ export interface UnitTemplate {
   blurb: string;
   flags?: PassiveFlag[];
   shieldStart?: number;
+  /** A second weapon used for melee attacks, when the primary weapon is ranged. */
+  melee?: AttackProfile;
+  /** Aim penalty for reaction shots against this unit (Stealth). */
+  reactionDefense?: number;
   /** Status applied by every hit with the primary weapon. */
   onHit?: [StatusId, number];
   /** For enemies: items they can drop, with a percent chance each. */

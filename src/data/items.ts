@@ -2,6 +2,12 @@ import type { PassiveFlag, StatusId } from '../game/types';
 
 export type Rarity = 'common' | 'rare' | 'epic';
 
+/** D&D weapon groups. Spell foci are used by any spellcaster; firearms by artificers. */
+export type WeaponProf = 'simple' | 'martial' | 'focus' | 'firearm';
+/** Which ability score drives the weapon: finesse weapons use the better of STR and DEX. */
+export type WeaponStat = 'str' | 'dex' | 'finesse' | 'spell';
+export type ArmorCategory = 'none' | 'light' | 'medium' | 'heavy';
+
 export interface WeaponDef {
   id: string;
   slot: 'weapon';
@@ -16,6 +22,9 @@ export interface WeaponDef {
   onHit?: [StatusId, number];
   flag?: PassiveFlag;
   description: string;
+  prof: WeaponProf;
+  stat: WeaponStat;
+  crossbow?: boolean;
 }
 
 export interface ArmorDef {
@@ -30,15 +39,17 @@ export interface ArmorDef {
   aim?: number;
   flag?: PassiveFlag;
   description: string;
+  category: ArmorCategory;
 }
 
 export type ItemDef = WeaponDef | ArmorDef;
 
+// Categories follow D&D: [proficiency group, ability score]. Filled in from WEAPON_TAGS below.
 const w = (id: string, name: string, rarity: Rarity, value: number, melee: boolean, damage: [number, number], range: number, crit: number, aim: number, description: string, extra: Partial<WeaponDef> = {}): WeaponDef => ({
-  id, slot: 'weapon', name, rarity, value, melee, damage, range: melee ? 1.5 : range, crit, aim, description, ...extra,
+  id, slot: 'weapon', name, rarity, value, melee, damage, range: melee ? 1.5 : range, crit, aim, description, prof: 'simple', stat: melee ? 'str' : 'dex', ...extra,
 });
 const a = (id: string, name: string, rarity: Rarity, value: number, hp: number, defense: number, mobility: number, description: string, extra: Partial<ArmorDef> = {}): ArmorDef => ({
-  id, slot: 'armor', name, rarity, value, hp, defense, mobility, description, ...extra,
+  id, slot: 'armor', name, rarity, value, hp, defense, mobility, description, category: 'light', ...extra,
 });
 
 const LIST: ItemDef[] = [
@@ -56,6 +67,14 @@ const LIST: ItemDef[] = [
   w('sacred_flame', 'Holy Symbol', 'common', 30, false, [2, 4], 8, 10, 5, 'Calls down Sacred Flame on the wicked.'),
   w('produce_flame', 'Druidic Focus', 'common', 30, false, [2, 4], 8, 10, 0, 'A living staff that hurls flame.'),
   w('eldritch_blast', 'Pact Rod', 'common', 30, false, [3, 4], 9, 10, 0, 'Channels Eldritch Blast from your patron.'),
+  w('dagger', 'Dagger', 'common', 10, true, [2, 4], 1.5, 15, 5, 'Small, quick, and easy to hide.'),
+  w('quarterstaff', 'Quarterstaff', 'common', 10, true, [2, 5], 1.5, 5, 0, 'A walking stick that hits back.'),
+  w('mace', 'Mace', 'common', 15, true, [3, 5], 1.5, 5, 0, 'A flanged iron head on a stout haft.'),
+  w('shortsword', 'Shortsword', 'common', 25, true, [3, 5], 1.5, 15, 5, 'A light blade for close work.'),
+  w('rapier', 'Rapier', 'common', 30, true, [3, 5], 1.5, 20, 5, 'A duellist’s thrusting blade.'),
+  w('warhammer', 'Warhammer', 'common', 30, true, [3, 6], 1.5, 10, 0, 'Made for denting plate.'),
+  w('javelins', 'Javelins', 'common', 15, false, [3, 5], 5, 10, 0, 'A bundle of throwing spears.'),
+  w('shortbow', 'Shortbow', 'common', 25, false, [2, 4], 8, 10, 5, 'Light enough to shoot on the run.'),
 
   // ---- Better weapons (research and loot)
   w('cannith_crossbow', 'Cannith Arbalest', 'rare', 90, false, [4, 6], 9, 10, 5, 'Precision-forged in Cannith South’s workshops.'),
@@ -83,19 +102,82 @@ const LIST: ItemDef[] = [
   a('chitin_armor', 'Symbiont Chitin', 'epic', 170, 6, 10, 0, 'A living Daelkyr carapace that knits your wounds.', { flag: 'regeneration' }),
 ];
 
+/** D&D weapon groups and ability scores, by item. */
+const WEAPON_TAGS: Record<string, [WeaponProf, WeaponStat, ('crossbow' | undefined)?]> = {
+  repeating_crossbow: ['simple', 'dex', 'crossbow'],
+  heavy_crossbow: ['martial', 'dex', 'crossbow'],
+  hand_crossbow: ['martial', 'dex', 'crossbow'],
+  longbow: ['martial', 'dex'],
+  thunder_cannon: ['firearm', 'dex'],
+  greataxe: ['martial', 'str'],
+  longsword: ['martial', 'str'],
+  unarmed: ['simple', 'finesse'],
+  hunters_blade: ['martial', 'finesse'],
+  fire_bolt: ['focus', 'spell'],
+  sacred_flame: ['focus', 'spell'],
+  produce_flame: ['focus', 'spell'],
+  eldritch_blast: ['focus', 'spell'],
+  dagger: ['simple', 'finesse'],
+  quarterstaff: ['simple', 'str'],
+  mace: ['simple', 'str'],
+  shortsword: ['martial', 'finesse'],
+  rapier: ['martial', 'finesse'],
+  warhammer: ['martial', 'str'],
+  javelins: ['simple', 'str'],
+  shortbow: ['simple', 'dex'],
+  cannith_crossbow: ['martial', 'dex', 'crossbow'],
+  karrnathi_glaive: ['martial', 'str'],
+  dragonshard_wand: ['focus', 'spell'],
+  flame_lance: ['martial', 'str'],
+  aurum_rapier: ['martial', 'finesse'],
+  khyber_dagger: ['simple', 'finesse'],
+  daelkyr_bonebow: ['martial', 'dex'],
+  claw_crossbow: ['simple', 'dex', 'crossbow'],
+  pf_longbow: ['martial', 'dex'],
+};
+const ARMOR_TAGS: Record<string, ArmorCategory> = {
+  padded_coat: 'light',
+  leather: 'light',
+  hide: 'medium',
+  chain: 'medium',
+  plate: 'heavy',
+  robes: 'none',
+  warded_coat: 'light',
+  karrnathi_plate: 'heavy',
+  claw_cloak: 'light',
+  flamewarded_mail: 'heavy',
+  aurum_silks: 'light',
+  chitin_armor: 'medium',
+};
+for (const i of LIST) {
+  if (i.slot === 'weapon' && WEAPON_TAGS[i.id]) {
+    const [prof, stat, kind] = WEAPON_TAGS[i.id];
+    Object.assign(i, { prof, stat, crossbow: kind === 'crossbow' || undefined });
+  }
+  if (i.slot === 'armor' && ARMOR_TAGS[i.id]) i.category = ARMOR_TAGS[i.id];
+}
+
 export const ITEMS: Record<string, ItemDef> = Object.fromEntries(LIST.map((i) => [i.id, i]));
+
+export const PROF_LABEL: Record<WeaponProf, string> = { simple: 'Simple', martial: 'Martial', focus: 'Spellcasting focus', firearm: 'Firearm' };
+export const ARMOR_LABEL: Record<ArmorCategory, string> = { none: 'Clothing', light: 'Light', medium: 'Medium', heavy: 'Heavy' };
+
+/** The slot a weapon goes in: melee or ranged. */
+export function weaponSlot(i: WeaponDef): 'melee' | 'ranged' {
+  return i.melee ? 'melee' : 'ranged';
+}
 
 export const RARITY_COLOR: Record<Rarity, string> = { common: '#c9bfa6', rare: '#6fb7ff', epic: '#d38bff' };
 
 export function describeItem(i: ItemDef): string {
   if (i.slot === 'weapon') {
-    const parts = [`${i.damage[0]}-${i.damage[1]} dmg`, i.melee ? 'melee' : `range ${i.range}`, `crit ${i.crit}%`];
+    const parts = [PROF_LABEL[i.prof] + (i.melee ? ' melee' : ' ranged'), `${i.damage[0]}-${i.damage[1]} dmg`, ...(i.melee ? [] : [`range ${i.range}`]), `crit ${i.crit}%`];
     if (i.aim) parts.push(`${i.aim > 0 ? '+' : ''}${i.aim} aim`);
     if (i.onHit) parts.push(`inflicts ${i.onHit[0]}`);
     if (i.flag) parts.push(i.flag.replace('_', ' '));
     return parts.join(' · ');
   }
-  const parts = [`+${i.hp} HP`, `+${i.defense} def`];
+  const parts = [`${ARMOR_LABEL[i.category]} armor`, `+${i.hp} HP`, `+${i.defense} def`];
   if (i.mobility) parts.push(`${i.mobility > 0 ? '+' : ''}${i.mobility} move`);
   if (i.aim) parts.push(`+${i.aim} aim`);
   if (i.flag) parts.push(i.flag.replace('_', ' '));

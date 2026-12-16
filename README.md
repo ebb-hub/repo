@@ -96,5 +96,8 @@ for an original setting before any public release.
    Emerald Claw, the Cults of the Dragon Below, the Pure Flame, and the Aurum, with gear drops
 3. ✅ The Sharn tower base: missions, roster, research, recruits, gear, injuries, and the airship flight to battle
 4. ✅ Move to real 3D: battles, the tower base, and the airship flight
-5. ✅ Visual-novel story, "The Ninth Gate": a prologue and four chapters that play between missions as you win,
+5. ✅ D&D character rules: six ability scores, proficiency bonus, armor and weapon proficiencies, skills and
+   expertise, separate melee and ranged weapon slots, and an Ability Score Improvement or feat at class levels 4 and 8
+   (also 6 for Fighters, 10 for Rogues). Rules data lives in `src/data/dnd.ts`
+6. ✅ Visual-novel story, "The Ninth Gate": a prologue and four chapters that play between missions as you win,
    a final story operation, and six endings decided by your choices (story data in `src/data/story.ts`)

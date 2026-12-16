@@ -1,7 +1,7 @@
 import { ABILITIES } from '../data/abilities';
 import { CLASSES, VETERAN_TALENTS, type ClassDef, type Talent } from '../data/classes';
 import { ENEMIES, FACTIONS } from '../data/enemies';
-import { ITEMS, RARITY_COLOR, describeItem, type ItemDef } from '../data/items';
+import { ARMOR_LABEL, ITEMS, PROF_LABEL, RARITY_COLOR, describeItem, type ArmorCategory, type ItemDef } from '../data/items';
 import { MAPS } from '../data/maps';
 import {
   RECRUIT_COST,
@@ -9,6 +9,7 @@ import {
   availableResearch,
   buy,
   equip,
+  gearSlot,
   recruit,
   saveCampaign,
   sell,
@@ -17,6 +18,7 @@ import {
   startResearch,
   unequip,
   type Campaign,
+  type GearSlot,
   type Mission,
 } from '../game/campaign';
 import {
@@ -24,12 +26,16 @@ import {
   MAX_LEVEL,
   applyLevelUp,
   availableTalents,
+  availableFeats,
+  canUse,
   classSummary,
+  grantsAsi,
   computeStats,
   levelableClasses,
   needsSubclass,
   pendingLevelUps,
   primaryClass,
+  skillBonus,
   totalLevel,
   xpToNext,
   type Soldier,
@@ -37,6 +43,8 @@ import {
 import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
 import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
+import { ABILITY_LIST, ABILITY_NAME, CLASS_RULES, FEAT, SKILL_ABILITY, SKILL_EFFECT, fmtMod, mod } from '../data/dnd';
+import type { AttackProfile } from '../game/types';
 import { chapterLabel } from '../game/story';
 
 export type Room = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
@@ -69,6 +77,8 @@ export const FLAG_TEXT: Record<PassiveFlag, string> = {
   cover_master: 'Cover Master: +10 defense while next to cover.',
   relentless: 'Relentless: once per turn, a kill refunds an action.',
   healer: 'Healer: heals and wards are 2 points stronger.',
+  sentinel: 'Sentinel: reaction shots are taken at full aim.',
+  sharpshooter: 'Sharpshooter: no long-range penalty.',
 };
 
 interface LevelUpState {
@@ -79,6 +89,10 @@ interface LevelUpState {
   pick: string | null;
   /** The multiclass list is open. */
   multi?: boolean;
+  /** Ability Score Improvement or feat for this level: "asi:str", "asi:str+dex", or "feat:alert". */
+  asi?: string | null;
+  /** First half of a +1 / +1 choice. */
+  half?: string | null;
 }
 
 /** Rank titles shown down the side of the promotion board, one per level. */
@@ -98,7 +112,7 @@ export class BaseView {
   private squadScreen = false;
   private slotPick: number | null = null;
   private levelUp: LevelUpState | null = null;
-  private slotPicker: 'weapon' | 'armor' | null = null;
+  private slotPicker: GearSlot | null = null;
   private modal: string | null = null;
   private flash = '';
 
@@ -285,17 +299,23 @@ export class BaseView {
         ${pend ? `<button class="ss-promote" data-act="ss-promote" data-id="${s.id}">Promotion ready</button>` : ''}
         <div class="ss-hp"><span>HP</span><div class="ss-pips">${'<i></i>'.repeat(Math.min(st.hp, 30))}</div><b>${st.hp}</b></div>
         <div class="ss-stats">
-          <div><small>Aim</small><b>${st.aim}</b></div>
           <div><small>Def</small><b>${st.defense}</b></div>
           <div><small>Move</small><b>${Math.max(3, st.mobility)}</b></div>
-          <div><small>Crit</small><b>${st.crit}%</b></div>
+          <div><small>Sight</small><b>${st.sight}</b></div>
         </div>
+        <div class="ss-scores">${ABILITY_LIST.map((ab) => `<span title="${ABILITY_NAME[ab]}"><small>${ab.toUpperCase()}</small><b>${s.scores[ab]}</b></span>`).join('')}</div>
         <div class="ss-label">Abilities</div>
         <div class="ss-abs">${abil}</div>
         <div class="ss-label">Loadout</div>
         <div class="ss-gear">
-          <div><small>Weapon</small><b style="color:${RARITY_COLOR[st.weapon.rarity] ?? 'inherit'}">${esc(st.weapon.name)}</b><em>${st.weapon.damage[0] + st.damage}-${st.weapon.damage[1] + st.damage} dmg · range ${st.weapon.range}</em></div>
-          <div><small>Armor</small><b${st.armor ? ` style="color:${RARITY_COLOR[st.armor.rarity] ?? 'inherit'}"` : ''}>${st.armor ? esc(st.armor.name) : 'None'}</b>${st.armor ? `<em>+${st.armor.hp} HP · +${st.armor.defense} def</em>` : ''}</div>
+          ${[['Ranged', st.ranged], ['Melee', st.melee]]
+            .map(([label, a]) => {
+              const at = a as AttackProfile | null;
+              if (!at) return '';
+              return `<div${at.proficient === false ? ' class="nonprof"' : ''}><small>${label}</small><b style="color:${RARITY_COLOR[at.weapon!.rarity] ?? 'inherit'}">${esc(at.name)}</b><em>${at.damage[0]}-${at.damage[1]} dmg · ${at.aim} aim${at.weapon!.melee ? '' : ` · range ${at.range}`}${at.proficient === false ? ' · not proficient' : ''}</em></div>`;
+            })
+            .join('')}
+          <div${st.armorProficient ? '' : ' class="nonprof"'}><small>Armor</small><b${st.armor ? ` style="color:${RARITY_COLOR[st.armor.rarity] ?? 'inherit'}"` : ''}>${st.armor ? esc(st.armor.name) : 'None'}</b>${st.armor ? `<em>${ARMOR_LABEL[st.armor.category]} · +${st.armor.hp} HP · +${st.armor.defense} def</em>` : ''}</div>
         </div>
         <div class="ss-btns">
           <button class="link-btn" data-act="slot-pick" data-id="${i}">Swap</button>
@@ -369,25 +389,65 @@ export class BaseView {
       .map((a) => `<span class="ab" title="${esc(a.description)}"><i>${a.icon}</i>${esc(a.name)}</span>`)
       .join('');
     const flags = st.flags.map((f) => `<li>${esc(FLAG_TEXT[f])}</li>`).join('');
-    const slot = (kind: 'weapon' | 'armor', id: string | null) => {
+    const p = st.prof;
+    const SLOT_NAME: Record<GearSlot, string> = { ranged: 'Ranged weapon', melee: 'Melee weapon', armor: 'Armor' };
+    const slot = (kind: GearSlot, id: string | null) => {
       const item = id ? ITEMS[id] : null;
-      return `<div class="slot">
-        <div class="slot-kind">${kind === 'weapon' ? 'Weapon' : 'Armor'}</div>
-        ${item ? `<b style="color:${RARITY_COLOR[item.rarity]}">${esc(item.name)}</b><small>${esc(describeItem(item))}</small>` : '<b>None</b>'}
+      const ok = !item || canUse(s, item, p);
+      const removable = item && (kind === 'armor' || (s.ranged && s.melee));
+      return `<div class="slot${ok ? '' : ' nonprof'}">
+        <div class="slot-kind">${SLOT_NAME[kind]}</div>
+        ${item ? `<b style="color:${RARITY_COLOR[item.rarity]}">${esc(item.name)}</b><small>${esc(describeItem(item))}</small>` : '<b>Empty</b>'}
+        ${ok ? '' : `<small class="warn">Not proficient: ${item!.slot === 'armor' ? '-15 aim and -1 move' : '-20 aim'}</small>`}
         <div class="slot-btns"><button class="link-btn" data-act="pick-slot" data-id="${kind}">Change</button>${
-          kind === 'armor' && item ? `<button class="link-btn" data-act="unequip" data-id="armor">Remove</button>` : ''
+          removable ? `<button class="link-btn" data-act="unequip" data-id="${kind}">Remove</button>` : ''
         }</div>
       </div>`;
     };
     const picker =
       this.slotPicker &&
-      `<div class="picker"><h3>Choose ${this.slotPicker} from the stores</h3>${
+      `<div class="picker"><h3>Choose a ${SLOT_NAME[this.slotPicker].toLowerCase()} from the stores</h3>${
         this.c.inventory
           .map((id, i) => [ITEMS[id], i] as const)
-          .filter(([it]) => it && it.slot === this.slotPicker)
-          .map(([it, i]) => `<button class="item-row" data-act="equip" data-id="${i}">${itemLine(it)}</button>`)
+          .filter(([it]) => it && gearSlot(it) === this.slotPicker)
+          .sort(([a], [b]) => Number(canUse(s, b, p)) - Number(canUse(s, a, p)))
+          .map(
+            ([it, i]) =>
+              `<button class="item-row${canUse(s, it, p) ? '' : ' nonprof'}" data-act="equip" data-id="${i}">${itemLine(it)}${
+                canUse(s, it, p) ? '<span class="prof-ok">Proficient</span>' : '<span class="prof-no">Not proficient</span>'
+              }</button>`,
+          )
           .join('') || '<p class="muted">Nothing suitable in the stores. Buy gear in the Armory or take it from the enemy.</p>'
       }<button class="link-btn" data-act="pick-slot" data-id="">Close</button></div>`;
+    const attack = (label: string, a: AttackProfile | null) =>
+      a
+        ? `<div class="atk"><small>${label}</small><b>${esc(a.name)}</b><span>${a.aim} aim · ${a.damage[0]}-${a.damage[1]} dmg · ${a.crit}% crit${
+            a.weapon?.melee ? '' : ` · range ${a.range}`
+          }</span></div>`
+        : '';
+    const scores = ABILITY_LIST.map(
+      (ab) => `<div class="score" title="${ABILITY_NAME[ab]}"><small>${ab.toUpperCase()}</small><b>${s.scores[ab]}</b><em>${fmtMod(mod(s.scores[ab]))}</em></div>`,
+    ).join('');
+    const weaponProfs = [...p.weapons].map((w) => PROF_LABEL[w]);
+    const extras = [...p.extra].map((id) => ITEMS[id]?.name).filter(Boolean) as string[];
+    const armorProfs = ['light', 'medium', 'heavy'].filter((a) => p.armor.has(a as ArmorCategory)).map((a) => ARMOR_LABEL[a as ArmorCategory]);
+    const skills = [...p.skills]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(
+        ([k, rank]) =>
+          `<span class="skill${rank === 'expert' ? ' expert' : ''}" title="${esc(`${k} (${ABILITY_NAME[SKILL_ABILITY[k]]})${SKILL_EFFECT[k] ? `: ${SKILL_EFFECT[k]}` : ''}`)}">${
+            rank === 'expert' ? '★ ' : ''
+          }${esc(k)} <b>${fmtMod(skillBonus(s, k, p))}</b></span>`,
+      )
+      .join('');
+    const feats = s.feats.map((f) => FEAT[f]).filter(Boolean).map((f) => `<li><b>${esc(f.name)}:</b> ${esc(f.description)}</li>`).join('');
+    const nextAsi = s.classes
+      .map((cl) => {
+        const lv = CLASS_RULES[cl.classId].asi.find((l) => l > cl.level);
+        return lv ? `${CLASSES[cl.classId].name} ${lv}` : null;
+      })
+      .filter(Boolean)
+      .join(', ');
     return `<section class="dossier">
       <div class="dossier-head">
         <span class="glyph lg" style="background:${hex(primaryClass(s).color)}">${primaryClass(s).glyph}</span>
@@ -398,12 +458,20 @@ export class BaseView {
         </div>
         ${pend ? `<button class="deco-btn" data-act="level-up">Level up${pend > 1 ? ` (${pend})` : ''}</button>` : ''}
       </div>
-      <div class="stats">${stat('HP', st.hp)}${stat('Aim', st.aim)}${stat('Defense', st.defense)}${stat('Move', st.mobility)}${stat('Crit', `${st.crit}%`)}${stat(
-        'Damage',
-        `${st.weapon.damage[0] + st.damage}-${st.weapon.damage[1] + st.damage}`,
-      )}${stat('Range', st.weapon.melee ? 'Melee' : st.weapon.range)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
-      <div class="slots">${slot('weapon', s.weapon)}${slot('armor', s.armor)}</div>
+      <div class="scores">${scores}<div class="score pb" title="Proficiency bonus"><small>PROF</small><b>+${st.profBonus}</b><em>bonus</em></div></div>
+      <div class="stats">${stat('HP', st.hp)}${stat('Defense', st.defense)}${stat('Move', st.mobility)}${stat('Sight', st.sight)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
+      <div class="attacks">${attack('Ranged attack', st.ranged)}${attack('Melee attack', st.melee)}</div>
+      <div class="slots three">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('armor', s.armor)}</div>
       ${picker || ''}
+      <h3>Proficiencies</h3>
+      <div class="profs">
+        <div><small>Armor</small><span>${armorProfs.length ? armorProfs.join(', ') : 'None'}${p.shields ? ', shields' : ''}</span></div>
+        <div><small>Weapons</small><span>${[...weaponProfs, ...extras].join(', ') || 'None'}</span></div>
+        <div><small>Spellcasting</small><span>${p.spell ? ABILITY_NAME[p.spell] : 'None'}</span></div>
+      </div>
+      <h3>Skills <small class="muted">★ expertise (double proficiency)</small></h3><div class="skills">${skills}</div>
+      <h3>Feats</h3>${feats ? `<ul class="traits">${feats}</ul>` : '<p class="muted">None yet.</p>'}
+      ${nextAsi ? `<p class="muted">Next Ability Score Improvement or feat: ${esc(nextAsi)}.</p>` : ''}
       <h3>Abilities</h3><div class="abilities">${abilities}</div>
       ${flags ? `<h3>Traits</h3><ul class="traits">${flags}</ul>` : ''}
       <h3>Talent tree</h3>
@@ -520,7 +588,8 @@ export class BaseView {
 
     const pick = lu.pick ? (VETERAN_TALENTS.find((t) => t.id === lu.pick) ?? def.talents.find((t) => t.id === lu.pick)) : null;
     const needPath = chooseSub && !sub;
-    const ready = !!pick && !needPath;
+    const asiDue = grantsAsi(s, classId);
+    const ready = !!pick && !needPath && (!asiDue || !!lu.asi);
     const pickPath = pick?.subclass ? def.subclasses.find((x) => x.id === pick.subclass)?.name : null;
     const detail = pick
       ? `<div class="pr-pick"><i>${pick.ability ? ABILITIES[pick.ability]?.icon ?? '◆' : pick.id.startsWith('veteran.') ? '✦' : '✧'}</i>
@@ -541,6 +610,23 @@ export class BaseView {
       : '';
     const gainHp = def.hpPerLevel;
     const newClass = now === 0;
+    let asiHtml = '';
+    if (asiDue) {
+      const [kind, what] = (lu.asi ?? ':').split(':');
+      const plus = kind === 'asi' ? what.split('+') : [];
+      const two = plus.length === 2 ? plus : lu.half ? [lu.half] : [];
+      const one = plus.length === 1 ? plus[0] : null;
+      const feats = availableFeats(s);
+      asiHtml = `<div class="pr-asi">
+        <h3>Ability Score Improvement</h3>
+        <small class="muted">${esc(def.name)} ${after} grants +2 to one score, +1 to two scores, or a feat.</small>
+        <div class="row">${ABILITY_LIST.map((ab) => `<button class="${one === ab ? 'on' : ''}" data-act="lu-asi" data-id="asi:${ab}" ${s.scores[ab] >= 20 ? 'disabled' : ''}>+2 ${ab.toUpperCase()} <small>${s.scores[ab]}</small></button>`).join('')}</div>
+        <div class="row">${ABILITY_LIST.map((ab) => `<button class="${two.includes(ab) ? 'on' : ''}" data-act="lu-asi1" data-id="${ab}" ${s.scores[ab] >= 20 ? 'disabled' : ''}>+1 ${ab.toUpperCase()}</button>`).join('')}</div>
+        <div class="feats">${feats
+          .map((f) => `<button class="${kind === 'feat' && what === f.id ? 'on' : ''}" data-act="lu-asi" data-id="feat:${f.id}"><b>${esc(f.name)}</b><small>${esc(f.description)}</small></button>`)
+          .join('')}</div>
+      </div>`;
+    }
 
     return `<div class="promo" style="--cc:${hex(def.color)}">
       <div class="promo-slash"></div>
@@ -556,6 +642,7 @@ export class BaseView {
           <div><small>Defense</small><b>${st.defense}</b></div>
           <div><small>Move</small><b>${st.mobility}</b></div>
         </div>
+        ${asiHtml}
         ${newClass ? `<div class="pr-new">Joining ${esc(def.name)} grants ${def.starters.map((a) => esc(ABILITIES[a].name)).join(', ')}.</div>` : ''}
         <h3>Advance</h3>
         <div class="pr-tabs">${owned.map(tab).join('')}${others.includes(classId) ? tab(classId) : ''}</div>
@@ -568,6 +655,7 @@ export class BaseView {
       </section>
       <footer class="promo-foot">
         ${detail}
+        ${asiDue && !lu.asi ? '<div class="pr-asi-note">Also choose an Ability Score Improvement or a feat on the left.</div>' : ''}
         <div class="pr-actions">
           <button class="link-btn" data-act="lu-cancel">Back</button>
           <button class="deco-btn promote" data-act="lu-confirm" ${ready ? '' : 'disabled'}>Promote</button>
@@ -777,7 +865,7 @@ export class BaseView {
         this.slotPicker = null;
         break;
       case 'pick-slot':
-        this.slotPicker = (id || null) as 'weapon' | 'armor' | null;
+        this.slotPicker = (id || null) as GearSlot | null;
         break;
       case 'equip':
         if (this.selectedSoldier) equip(c, this.selectedSoldier, Number(id));
@@ -786,7 +874,8 @@ export class BaseView {
         this.cb.onChange?.();
         break;
       case 'unequip':
-        if (this.selectedSoldier) unequip(c, this.selectedSoldier, 'armor');
+        if (this.selectedSoldier) unequip(c, this.selectedSoldier, id as GearSlot);
+        this.cb.onChange?.();
         this.save();
         break;
       case 'level-up':
@@ -801,6 +890,25 @@ export class BaseView {
         break;
       case 'lu-class':
         if (this.levelUp) Object.assign(this.levelUp, { classId: id, subclass: null, pick: null });
+        break;
+      case 'lu-asi1':
+        if (this.levelUp) {
+          const lu = this.levelUp;
+          if (lu.half === id) lu.half = null;
+          else if (lu.half) {
+            lu.asi = `asi:${lu.half}+${id}`;
+            lu.half = null;
+          } else {
+            lu.half = id;
+            if (lu.asi?.includes('+')) lu.asi = null;
+          }
+        }
+        break;
+      case 'lu-asi':
+        if (this.levelUp) {
+          this.levelUp.asi = id;
+          this.levelUp.half = null;
+        }
         break;
       case 'lu-multi':
         if (this.levelUp) this.levelUp.multi = !this.levelUp.multi;
@@ -825,7 +933,7 @@ export class BaseView {
         const s = lu && c.soldiers.find((x) => x.id === lu.soldierId);
         if (lu && s && lu.classId && lu.pick) {
           const entry = s.classes.find((x) => x.classId === lu.classId);
-          applyLevelUp(s, lu.classId, lu.pick, entry?.subclass ? undefined : (lu.subclass ?? undefined));
+          applyLevelUp(s, lu.classId, lu.pick, entry?.subclass ? undefined : (lu.subclass ?? undefined), lu.asi ?? undefined);
           this.flash = `${s.name} reached level ${totalLevel(s)}.`;
           this.levelUp = null;
           this.save();

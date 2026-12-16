@@ -98,6 +98,7 @@ describe('battle', () => {
     const b = new Battle(duel, [squad[0]], () => 0, [['claw_trooper']]);
     const [fighter] = b.living('player');
     const [trooper] = b.living('enemy');
+    trooper.hp = trooper.maxHp = 99;
     b.useAbility(fighter, 'shoot', trooper);
     expect(fighter.ap).toBe(0);
     expect(b.cannotUse(fighter, 'action_surge')).toBeNull();

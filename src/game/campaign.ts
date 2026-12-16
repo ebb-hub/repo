@@ -1,9 +1,9 @@
 import { CLASS_LIST } from '../data/classes';
 import { FACTIONS, factionPods, type Faction } from '../data/enemies';
 import { story, type StoryState } from './story';
-import { ITEMS } from '../data/items';
+import { ITEMS, weaponSlot, type ItemDef } from '../data/items';
 import { FACTION_MAPS, MAPS } from '../data/maps';
-import { newSoldier, type Soldier } from './soldier';
+import { newSoldier, normalizeSoldier, type Soldier } from './soldier';
 
 export interface Mission {
   id: string;
@@ -58,7 +58,7 @@ export const RECRUIT_COST = 60;
 const SAVE_KEY = 'sharn-tactics-campaign-v1';
 
 /** Gear for sale in the quartermaster from the start. Research adds more. */
-export const BASE_SHOP = ['repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'longsword', 'greataxe', 'leather', 'hide', 'chain', 'padded_coat', 'robes'];
+export const BASE_SHOP = ['repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes'];
 
 export const RESEARCH: ResearchDef[] = [
   { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour and precision arbalests.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow'] },
@@ -211,15 +211,23 @@ export function equip(c: Campaign, soldierId: string, index: number): void {
   const item = id ? ITEMS[id] : undefined;
   if (!s || !item) return;
   c.inventory.splice(index, 1);
-  const old = s[item.slot];
-  if (old) c.inventory.push(old);
-  s[item.slot] = id;
+  const slot = gearSlot(item);
+  const old = s[slot];
+  if (old && ITEMS[old]?.value) c.inventory.push(old);
+  s[slot] = id;
 }
 
-export function unequip(c: Campaign, soldierId: string, slot: 'weapon' | 'armor'): void {
+export type GearSlot = 'ranged' | 'melee' | 'armor';
+export function gearSlot(item: ItemDef): GearSlot {
+  return item.slot === 'armor' ? 'armor' : weaponSlot(item);
+}
+
+/** Takes an item off and returns it to the stores. Fists and spell foci with no value just vanish. */
+export function unequip(c: Campaign, soldierId: string, slot: GearSlot): void {
   const s = c.soldiers.find((x) => x.id === soldierId);
-  if (!s || !s[slot] || slot === 'weapon') return;
-  c.inventory.push(s[slot]!);
+  if (!s || !s[slot]) return;
+  if (slot !== 'armor' && !(s.ranged && s.melee)) return; // keep at least one weapon
+  if (ITEMS[s[slot]!]?.value) c.inventory.push(s[slot]!);
   s[slot] = null;
 }
 
@@ -299,6 +307,7 @@ export function loadCampaign(): Campaign | null {
     if (!raw) return null;
     const c = JSON.parse(raw) as Campaign;
     if (c.version !== 1 || !Array.isArray(c.soldiers)) return null;
+    for (const s of c.soldiers) normalizeSoldier(s);
     // Missions saved by an older build may name a map that no longer exists.
     if (c.missions.some((m) => !MAPS[m.mapId])) refreshMissions(c);
     return c;

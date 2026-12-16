@@ -304,10 +304,16 @@ export class Battle {
     return u.template.abilities.includes('strike') && !u.template.abilities.includes('shoot');
   }
 
+  /** The weapon numbers for an attack: the melee weapon for melee attacks when the unit carries both. */
+  profile(att: Unit, melee?: boolean): { aim: number; damage: [number, number]; crit: number; range: number; onHit?: [StatusId, number] } {
+    return melee && att.template.melee ? att.template.melee : att.template;
+  }
+
   hitChance(att: Unit, tgt: Unit, opts: AttackOpts = {}): HitChance {
     const from = opts.from ?? att.pos;
-    const breakdown: [string, number][] = [['Aim', att.template.aim]];
-    let chance = att.template.aim;
+    const w = this.profile(att, opts.melee);
+    const breakdown: [string, number][] = [['Aim', w.aim]];
+    let chance = w.aim;
     const add = (label: string, v: number) => {
       if (!v) return;
       breakdown.push([label, v]);
@@ -327,14 +333,17 @@ export class Battle {
       if (cover === 1) add('Half cover', -20);
       const d = dist(from, tgt.pos);
       if (d <= 2) add('Close range', 10);
-      else if (d > att.template.range) add('Long range', -Math.ceil(d - att.template.range) * 8);
+      else if (d > w.range && !this.hasFlag(att, 'sharpshooter')) add('Long range', -Math.ceil(d - w.range) * 8);
     }
     add('Defense', -this.defense(tgt));
     if (opts.reaction) {
       if (this.hasFlag(tgt, 'evasive')) add('Evasive', -20);
-      const before = chance;
-      chance = Math.floor(chance * 0.7);
-      breakdown.push(['Reaction shot', chance - before]);
+      add('Stealth', -(tgt.template.reactionDefense ?? 0));
+      if (!this.hasFlag(att, 'sentinel')) {
+        const before = chance;
+        chance = Math.floor(chance * 0.7);
+        breakdown.push(['Reaction shot', chance - before]);
+      }
     }
     if (opts.autoHit) {
       chance = 100;
@@ -342,13 +351,13 @@ export class Battle {
     }
     chance = Math.max(1, Math.min(100, chance));
     const flanked = !opts.melee && cover === 0;
-    let crit = opts.reaction ? 0 : att.template.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit');
+    let crit = opts.reaction ? 0 : w.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit');
     crit = Math.max(0, Math.min(100, crit));
     return { chance, crit, cover, flanked, breakdown };
   }
 
-  rollDamage(att: Unit, bonus = 0): number {
-    const [lo, hi] = att.template.damage;
+  rollDamage(att: Unit, bonus = 0, melee = false): number {
+    const [lo, hi] = this.profile(att, melee).damage;
     const base = lo + Math.floor(this.rng() * (hi - lo + 1));
     return Math.max(1, base + bonus + this.statusSum(att, 'damage'));
   }
@@ -409,14 +418,15 @@ export class Battle {
     const extra: BattleEvent[] = [];
     if (hit) {
       const sneak = this.hasFlag(att, 'sneak_attack') && (hc.flanked || (opts.melee && this.grid.coverAgainst(tgt.pos, att.pos) === 0)) ? 3 : 0;
-      damage = this.rollDamage(att, (opts.damage ?? 0) + sneak) + (crit ? 2 : 0);
+      damage = this.rollDamage(att, (opts.damage ?? 0) + sneak, opts.melee) + (crit ? 2 : 0);
       after = this.applyDamage(tgt, damage);
       if (this.hasFlag(att, 'lifesteal') && att.hp < att.maxHp) {
         att.hp += 1;
         extra.push({ type: 'heal', unit: att.id, amount: 1, hpAfter: att.hp });
       }
       if (tgt.hp > 0) {
-        if (att.template.onHit) extra.push(...this.applyStatus(tgt, ...att.template.onHit));
+        const onHit = this.profile(att, opts.melee).onHit;
+        if (onHit) extra.push(...this.applyStatus(tgt, ...onHit));
         if (opts.status) extra.push(...this.applyStatus(tgt, ...opts.status));
       }
     }
