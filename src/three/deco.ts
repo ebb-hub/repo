@@ -385,41 +385,174 @@ export function searchlight(color = 0xfff0c0): THREE.Mesh {
 }
 
 /** An elemental-bound airship: a brass-trimmed hull, a deck cabin, and a ring of fire around it. */
-export function airship(): { group: THREE.Group; ring: THREE.Mesh; deckY: number } {
+/** Flowing fire for an elemental ring: flame tongues scroll around the hoop and flicker. */
+function fireMaterial(core: boolean): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vRim;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 n = normalize(normalMatrix * normal);
+        vRim = abs(dot(n, normalize(-mv.xyz)));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float time;
+      varying vec2 vUv;
+      varying float vRim;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      void main() {
+        // u runs around the hoop, v around the tube.
+        vec2 p = vec2(vUv.x * 48.0 - time * 3.0, vUv.y * 3.0 + time * 1.7);
+        float n = noise(p) * 0.6 + noise(p * 2.3 + 7.0) * 0.4;
+        float body = ${core ? 'pow(vRim, 1.5)' : 'pow(vRim, 3.0)'};
+        float heat = ${core ? 'clamp(body * (0.6 + n * 0.8), 0.0, 1.0)' : 'clamp(body * (n * 2.2 - 0.55), 0.0, 1.0)'};
+        vec3 col = mix(vec3(0.9, 0.12, 0.02), vec3(1.0, 0.55, 0.12), smoothstep(0.2, 0.6, heat));
+        col = mix(col, vec3(1.0, 0.95, 0.8), smoothstep(0.7, 1.0, heat));
+        gl_FragColor = vec4(col * ${core ? '1.5' : '1.2'}, heat * ${core ? '0.9' : '0.8'});
+      }`,
+  });
+  return m;
+}
+
+/**
+ * A lightning-galleon style airship: a long lacquered hull with gold scrollwork, a raised stern castle,
+ * and a vertical ring of elemental fire held around the midship by four curved brass arms.
+ * The bow points along +x.
+ */
+export function airship(): { group: THREE.Group; ring: THREE.Object3D; deckY: number } {
   const g = new THREE.Group();
-  const hullPts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    hullPts.push(new THREE.Vector2(Math.sin(t * Math.PI) * 1.1 + 0.05, t * 7 - 3.5));
+  const lacquer = new THREE.MeshStandardMaterial({ color: 0x8e2a1c, roughness: 0.45, metalness: 0.15, side: THREE.DoubleSide });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.8 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x4a2e1c, roughness: 0.85 });
+
+  // Hull: a lathe along x, fuller at the stern and drawn to a point at the bow.
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const r = Math.pow(Math.sin(Math.PI * (0.18 + 0.82 * t)), 0.6) * (1 - t * 0.25) * 0.95 + 0.03;
+    pts.push(new THREE.Vector2(r, t * 7.6 - 3.8));
   }
-  const hull = new THREE.Mesh(new THREE.LatheGeometry(hullPts, 20), new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.7, metalness: 0.2 }));
-  hull.rotation.z = Math.PI / 2;
-  hull.scale.set(1, 1, 0.75);
-  hull.position.y = -0.35;
+  // Lower half only (the deck closes the top); turning it on z lays the lathe's axis along x.
+  const hullGeo = new THREE.LatheGeometry(pts, 24, 0, Math.PI);
+  const hull = new THREE.Mesh(hullGeo, lacquer);
+  hull.rotation.z = -Math.PI / 2;
+  hull.scale.set(1.45, 1, 0.92);
+  hull.position.y = 0.3;
   hull.castShadow = true;
   g.add(hull);
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.12, 1.5), new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.8 }));
-  deck.position.y = 0.3;
+  // Close the blunt stern.
+  const r0 = pts[0].x;
+  const transom = new THREE.Mesh(new THREE.CircleGeometry(r0, 16, Math.PI, Math.PI), lacquer);
+  transom.rotation.y = Math.PI / 2;
+  transom.scale.set(0.92, 1.45, 1);
+  transom.position.set(-3.8, 0.3, 0);
+  g.add(transom);
+  // Gold wale stripes along the hull.
+  for (const [y, z] of [[0.12, 0.98], [-0.18, 0.9]] as const) {
+    for (const side of [-1, 1]) {
+      const stripe = box(5.6, 0.05, 0.04, brass(), -0.2, y, side * z * 0.82);
+      g.add(stripe);
+    }
+  }
+  // Keel fin.
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.3, 0.08), darkWood);
+  keel.position.set(-0.6, -1.12, 0);
+  g.add(keel);
+  // Deck and rails.
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.1, 1.7), wood);
+  deck.position.set(-0.3, 0.3, 0);
   deck.receiveShadow = true;
   g.add(deck);
-  for (const z of [-0.75, 0.75]) g.add(box(6.2, 0.06, 0.06, brass(), 0, 0.62, z));
-  const cabin = box(1.6, 0.8, 1.1, stoneLight(), 1.6, 0.36, 0);
+  for (const z of [-0.84, 0.84]) {
+    g.add(box(6.0, 0.05, 0.05, brass(), -0.3, 0.64, z));
+    for (let i = 0; i < 13; i++) g.add(box(0.03, 0.32, 0.03, brass(), -3.2 + i * 0.5, 0.48, z));
+  }
+  // Bowsprit with a curled figurehead.
+  const sprit = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, 2.2, 8), brass());
+  sprit.rotation.z = Math.PI / 2 - 0.35;
+  sprit.position.set(3.55, 0.55, 0);
+  g.add(sprit);
+  const curl = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 20, Math.PI * 1.5), brass());
+  curl.position.set(4.5, 0.93, 0);
+  g.add(curl);
+  // Stern castle: raised deck, a domed red cabin with lit windows, and a lantern turret.
+  g.add(box(1.6, 0.5, 1.7, lacquer, -3.0, 0.6, 0));
+  g.add(box(1.7, 0.06, 1.8, brass(), -3.0, 0.86, 0));
+  const cabin = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.3, 20, 1, false, 0, Math.PI), lacquer);
+  cabin.rotation.set(0, 0, Math.PI / 2);
+  cabin.rotation.order = 'ZYX';
+  cabin.scale.set(1, 1, 1);
+  cabin.position.set(-3.0, 0.88, 0);
   g.add(cabin);
-  g.add(box(1.7, 0.08, 1.2, brass(), 1.6, 1.16, 0));
-  for (let i = 0; i < 3; i++) g.add(box(0.22, 0.2, 0.02, glowMat(PALETTE.amber, 2.5), 1.1 + i * 0.5, 0.7, 0.56));
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 8), brass());
-  mast.position.set(-1.8, 1.2, 0);
+  for (let i = 0; i < 3; i++) for (const side of [-1, 1]) g.add(box(0.2, 0.22, 0.02, glowMat(PALETTE.amber, 2.5), -3.4 + i * 0.4, 1.12, side * 0.6));
+  const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.5, 12), lacquer);
+  turret.position.set(-3.4, 1.7, 0);
+  g.add(turret);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.35, 12), brass());
+  cap.position.set(-3.4, 2.12, 0);
+  g.add(cap);
+  // Forward cabin with an arched skylight.
+  g.add(box(1.2, 0.55, 1.0, lacquer, 1.9, 0.62, 0));
+  g.add(box(1.3, 0.06, 1.1, brass(), 1.9, 0.92, 0));
+  for (const side of [-1, 1]) g.add(box(0.7, 0.2, 0.02, glowMat(PALETTE.amber, 2.2), 1.9, 0.68, side * 0.51));
+  // Rudder fin at the stern.
+  const fin = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.9), new THREE.MeshStandardMaterial({ color: 0x8a7a5a, side: THREE.DoubleSide, roughness: 0.9 }));
+  fin.position.set(-4.05, 0.15, 0);
+  fin.rotation.z = -0.35;
+  g.add(fin);
+  // Mast and pennant.
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 1.6, 8), brass());
+  mast.position.set(-3.4, 2.9, 0);
   g.add(mast);
-  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.35), new THREE.MeshStandardMaterial({ color: PALETTE.gold, side: THREE.DoubleSide, emissive: 0x3a2a00 }));
-  flag.position.set(-1.5, 1.9, 0);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.22), new THREE.MeshStandardMaterial({ color: 0x3fa7b0, side: THREE.DoubleSide, emissive: 0x0a2a2a }));
+  flag.position.set(-3.1, 3.55, 0);
   g.add(flag);
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(1, 0.08, 10, 64),
-    new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff6a1a, emissiveIntensity: 2.2, roughness: 1 }),
-  );
-  ring.scale.set(4.1, 1.7, 1);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.05;
+
+  // The elemental ring: vertical, wrapped around the midship, held by four arms that end in claws.
+  const RX = -0.6;
+  const R = 2.15;
+  const CY = 0.15;
+  const arms = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    const dir = new THREE.Vector3(0, Math.sin(a), Math.cos(a));
+    const from = new THREE.Vector3(RX + 0.5, CY + dir.y * 0.6, dir.z * 0.6);
+    const to = new THREE.Vector3(RX, CY + dir.y * (R - 0.12), dir.z * (R - 0.12));
+    const mid = new THREE.Vector3(RX + 0.9, CY + dir.y * 1.3, dir.z * 1.3);
+    const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
+    const arm = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.07, 8), brass());
+    arm.castShadow = true;
+    arms.add(arm);
+    const claw = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 6, 12, Math.PI * 1.3), brass());
+    claw.position.copy(to);
+    claw.lookAt(new THREE.Vector3(RX, CY, 0));
+    arms.add(claw);
+  }
+  g.add(arms);
+  const ring = new THREE.Group();
+  ring.position.set(RX, CY, 0);
+  ring.rotation.y = Math.PI / 2; // torus lies in the y/z plane: a hoop the ship flies through
+  const core = new THREE.Mesh(new THREE.TorusGeometry(R, 0.09, 10, 96), fireMaterial(true));
+  const flames = new THREE.Mesh(new THREE.TorusGeometry(R, 0.34, 12, 128), fireMaterial(false));
+  const mats = [core.material, flames.material] as THREE.ShaderMaterial[];
+  core.onBeforeRender = () => {
+    const t = performance.now() / 1000;
+    for (const m of mats) m.uniforms.time.value = t;
+  };
+  ring.add(core, flames);
   g.add(ring);
   return { group: g, ring, deckY: 0.36 };
 }

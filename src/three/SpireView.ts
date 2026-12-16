@@ -94,7 +94,7 @@ export class SpireView implements StageView {
   private frames = new Map<RoomId, THREE.MeshStandardMaterial>();
   private labels = new Map<RoomId, HTMLDivElement>();
   private spinners: THREE.Object3D[] = [];
-  private ship!: { group: THREE.Group; ring: THREE.Mesh };
+  private ship!: { group: THREE.Group; ring: THREE.Object3D };
   private beams: THREE.Mesh[] = [];
   private traffic!: { group: THREE.Group; update(dt: number): void };
   private focus: RoomId | null = 'war';
@@ -602,7 +602,7 @@ export class SpireView implements StageView {
     this.traffic.update(dt);
     this.ship.group.position.y = LEVEL + 0.8 + Math.sin(now * 0.8) * 0.15;
     this.ship.group.rotation.z = Math.sin(now * 0.6) * 0.02;
-    this.ship.ring.rotation.z += dt * 0.8;
+    this.ship.ring.rotation.z += dt * 0.3;
     for (const [id, m] of this.frames) {
       const goal = id === this.hovered ? 1.2 : id === this.focus ? 0.5 : 0;
       m.emissiveIntensity += (goal - m.emissiveIntensity) * Math.min(1, dt * 8);

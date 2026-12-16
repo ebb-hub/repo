@@ -72,7 +72,7 @@ class TransitScene implements StageView {
       const look = lookFor({ template: buildTemplate(sol) });
       if (!look) return;
       const f = makeFigure(look);
-      f.root.position.set(-1.8 + i * 0.75, this.ship.deckY, i % 2 ? 0.35 : -0.25);
+      f.root.position.set(-2.1 + i * 0.62, this.ship.deckY, i % 2 ? 0.35 : -0.25);
       f.root.rotation.y = Math.PI / 2 + (i % 2 ? -0.5 : 0.4);
       f.root.scale.setScalar(0.85);
       this.ship.group.add(f.root);
@@ -91,7 +91,7 @@ class TransitScene implements StageView {
     g.position.set(x, Math.sin(now * 0.9) * 0.3, 0);
     g.rotation.z = Math.sin(now * 0.7) * 0.03;
     g.rotation.x = Math.sin(now * 0.5) * 0.02;
-    this.ship.ring.rotation.z += dt * 1.2;
+    this.ship.ring.rotation.z += dt * 0.4;
     for (const f of this.figures) f.mixer.update(dt);
     this.traffic.update(dt);
     for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.3 + i) * 0.5;

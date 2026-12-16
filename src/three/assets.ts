@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addOutlines } from './toon';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -146,6 +147,7 @@ export function makeFigure(look: Look): Figure {
     mesh.frustumCulled = false;
     materials.push(m);
   });
+  const inks = addOutlines(body);
   const root = new THREE.Group();
   root.add(body);
   const mixer = new THREE.AnimationMixer(body);
@@ -176,6 +178,7 @@ export function makeFigure(look: Look): Figure {
       );
     },
     setOpacity(a) {
+      for (const ink of inks) ink.visible = a >= 1;
       for (const m of materials) {
         m.transparent = a < 1;
         m.opacity = a;

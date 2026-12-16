@@ -74,7 +74,15 @@ interface LevelUpState {
   soldierId: string;
   classId: string | null;
   subclass: string | null;
+  /** The talent highlighted on the promotion board, confirmed with Promote. */
+  pick: string | null;
+  /** The multiclass list is open. */
+  multi?: boolean;
 }
+
+/** Rank titles shown down the side of the promotion board, one per level. */
+const RANKS = ['Recruit', 'Agent', 'Operative', 'Specialist', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Commander', 'Paragon'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 export class BaseView {
   private root: HTMLElement;
@@ -85,6 +93,9 @@ export class BaseView {
   private selectedSoldier: string | null = null;
   private selectedMission: string | null = null;
   private squad = new Set<string>();
+  /** The full-screen squad select is open, and which slot's soldier picker is showing. */
+  private squadScreen = false;
+  private slotPick: number | null = null;
   private levelUp: LevelUpState | null = null;
   private slotPicker: 'weapon' | 'armor' | null = null;
   private modal: string | null = null;
@@ -97,9 +108,14 @@ export class BaseView {
     root.addEventListener('click', (e) => this.onClick(e));
     root.addEventListener('change', (e) => this.onChange(e));
     window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || root.style.display === 'none' || this.modal || this.levelUp || !this.panelOpen) return;
-      this.panelOpen = false;
-      this.slotPicker = null;
+      if (e.key !== 'Escape' || root.style.display === 'none' || this.modal) return;
+      if (this.levelUp) this.levelUp = null;
+      else if (this.slotPick !== null) this.slotPick = null;
+      else if (this.squadScreen) this.squadScreen = false;
+      else if (this.panelOpen) {
+        this.panelOpen = false;
+        this.slotPicker = null;
+      } else return;
       this.render();
     });
   }
@@ -155,7 +171,8 @@ export class BaseView {
       ${this.panelOpen ? '' : `<div class="tower-hint">Click a room in the tower</div>`}
       <main class="room room-${this.room}${this.panelOpen ? '' : ' closed'}"><button class="panel-close" data-act="close-panel" aria-label="Close panel">✕</button>${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}${this.roomHtml()}</main>
       ${this.modal ? `<div class="modal-back"><div class="modal">${this.modal}</div></div>` : ''}
-      ${this.levelUp ? `<div class="modal-back"><div class="modal wide">${this.levelUpHtml()}</div></div>` : ''}`;
+      ${this.squadScreen && this.selectedMission ? this.squadSelectHtml() : ''}
+      ${this.levelUp ? this.levelUpHtml() : ''}`;
     this.flash = '';
     this.cb.onView?.(this.panelOpen ? this.room : null, this.panelOpen);
     this.cb.onBadges?.({ barracks: ready });
@@ -217,27 +234,106 @@ export class BaseView {
       .join('');
     const max = squadSize(c);
     const squad = mission
-      ? `<section class="panel">
-          <h2>Choose your squad <small>${this.squad.size}/${max}</small></h2>
-          <div class="chips">
-            ${c.soldiers
-              .map((s) => {
-                const on = this.squad.has(s.id);
-                const hurt = s.injured > 0;
-                return `<button class="chip${on ? ' on' : ''}${hurt ? ' hurt' : ''}" data-act="toggle-squad" data-id="${s.id}" ${hurt ? 'disabled' : ''}>
-                  <span class="glyph sm" style="background:${hex(primaryClass(s).color)}">${primaryClass(s).glyph}</span>
-                  <span><b>${esc(s.name)}</b><small>${esc(classSummary(s))}${hurt ? ` · wounded (${s.injured})` : ''}</small></span>
-                </button>`;
-              })
-              .join('')}
-          </div>
-          <button class="deco-btn launch" data-act="launch" ${this.squad.size ? '' : 'disabled'}>Board the airship</button>
+      ? `<section class="panel squad-sum">
+          <h2>Squad <small>${this.squad.size}/${max}</small></h2>
+          <div class="squad-names">${[...this.squad]
+            .map((id) => c.soldiers.find((x) => x.id === id))
+            .filter((x): x is Soldier => !!x)
+            .map((x) => `<span class="glyph sm" style="background:${hex(primaryClass(x).color)}" title="${esc(x.name)}">${primaryClass(x).glyph}</span>`)
+            .join('')}</div>
+          <button class="deco-btn launch" data-act="squad-open">Select squad</button>
         </section>`
       : `<section class="panel hint">Pick an operation to plan the strike.</section>`;
     return `<h1 class="room-title">War Room</h1>
       <p class="room-sub">Reports from across Sharn. Choose where the cell strikes next.</p>
       <div class="missions">${cards}</div>${squad}
       <section class="panel log"><h2>Cell log</h2>${c.log.slice(0, 6).map((l) => `<div>${esc(l)}</div>`).join('')}</section>`;
+  }
+
+  /** Full-screen squad select: one tall card per slot, with the soldier's kit at a glance. */
+  private squadSelectHtml(): string {
+    const c = this.c;
+    const m = c.missions.find((x) => x.id === this.selectedMission)!;
+    const f = FACTIONS[m.faction];
+    const map = MAPS[m.mapId];
+    const max = squadSize(c);
+    const order = [...this.squad];
+    const slots = Array.from({ length: max }, (_, i) => {
+      const s = c.soldiers.find((x) => x.id === order[i]);
+      const picking = this.slotPick === i;
+      if (!s) {
+        return `<button class="ss-card empty${picking ? ' picking' : ''}" data-act="slot-pick" data-id="${i}">
+          <span class="ss-plus">+</span><b>Add soldier</b><small>Slot ${i + 1}</small></button>`;
+      }
+      const st = computeStats(s);
+      const cls = primaryClass(s);
+      const pend = pendingLevelUps(s);
+      const abil = st.abilities
+        .map((id) => ABILITIES[id])
+        .filter((a) => a)
+        .map((a) => `<span class="ss-ab" title="${esc(a.name)}: ${esc(a.description)}"><i>${a.icon}</i>${esc(a.name)}</span>`)
+        .join('');
+      return `<div class="ss-card${picking ? ' picking' : ''}" style="--cc:${hex(cls.color)}">
+        <div class="ss-top">
+          <span class="ss-emblem"><span>${cls.glyph}</span></span>
+          <span class="ss-lv"><small>Level</small><b>${totalLevel(s)}</b></span>
+        </div>
+        <h3 class="ss-name">${esc(s.name)}</h3>
+        <div class="ss-class">${esc(classSummary(s))}</div>
+        ${pend ? `<button class="ss-promote" data-act="ss-promote" data-id="${s.id}">Promotion ready</button>` : ''}
+        <div class="ss-hp"><span>HP</span><div class="ss-pips">${'<i></i>'.repeat(Math.min(st.hp, 30))}</div><b>${st.hp}</b></div>
+        <div class="ss-stats">
+          <div><small>Aim</small><b>${st.aim}</b></div>
+          <div><small>Def</small><b>${st.defense}</b></div>
+          <div><small>Move</small><b>${Math.max(3, st.mobility)}</b></div>
+          <div><small>Crit</small><b>${st.crit}%</b></div>
+        </div>
+        <div class="ss-label">Abilities</div>
+        <div class="ss-abs">${abil}</div>
+        <div class="ss-label">Loadout</div>
+        <div class="ss-gear">
+          <div><small>Weapon</small><b style="color:${RARITY_COLOR[st.weapon.rarity] ?? 'inherit'}">${esc(st.weapon.name)}</b><em>${st.weapon.damage[0] + st.damage}-${st.weapon.damage[1] + st.damage} dmg · range ${st.weapon.range}</em></div>
+          <div><small>Armor</small><b${st.armor ? ` style="color:${RARITY_COLOR[st.armor.rarity] ?? 'inherit'}"` : ''}>${st.armor ? esc(st.armor.name) : 'None'}</b>${st.armor ? `<em>+${st.armor.hp} HP · +${st.armor.defense} def</em>` : ''}</div>
+        </div>
+        <div class="ss-btns">
+          <button class="link-btn" data-act="slot-pick" data-id="${i}">Swap</button>
+          <button class="link-btn" data-act="ss-gear" data-id="${s.id}">Gear</button>
+          <button class="link-btn" data-act="slot-clear" data-id="${i}">Remove</button>
+        </div>
+      </div>`;
+    }).join('');
+    let picker = '';
+    if (this.slotPick !== null) {
+      const bench = c.soldiers.filter((x) => !this.squad.has(x.id));
+      picker = `<aside class="ss-picker">
+        <h3>Slot ${this.slotPick + 1}</h3>
+        ${bench.length ? '' : '<p class="muted">Everyone fit to fight is already in the squad. Hire more in Recruits.</p>'}
+        ${bench
+          .map((x) => {
+            const hurt = x.injured > 0;
+            const cls = primaryClass(x);
+            return `<button class="ss-bench${hurt ? ' hurt' : ''}" data-act="slot-set" data-id="${x.id}" ${hurt ? 'disabled' : ''}>
+              <span class="glyph sm" style="background:${hex(cls.color)}">${cls.glyph}</span>
+              <span><b>${esc(x.name)}</b><small>Level ${totalLevel(x)} · ${esc(classSummary(x))}${hurt ? ` · wounded (${x.injured})` : ''}</small></span></button>`;
+          })
+          .join('')}
+        <button class="link-btn" data-act="slot-cancel">Close</button>
+      </aside>`;
+    }
+    return `<div class="squad-screen" style="--fc:${f.color}">
+      <header class="ss-head">
+        <div class="ss-op"><small>${esc(f.name)}</small><h1>${esc(m.name)}</h1><span>${esc(map.name)} · ${esc(map.location)}</span></div>
+        <div class="ss-meta"><span>${'◆'.repeat(m.difficulty)}${'◇'.repeat(5 - m.difficulty)}</span><span>⚜ ${m.reward}</span><span>${this.squad.size}/${max} soldiers</span></div>
+      </header>
+      <div class="ss-row" style="--slots:${max}">${slots}</div>
+      ${picker}
+      <footer class="ss-foot">
+        <button class="link-btn" data-act="squad-close">Back to War Room</button>
+        <button class="link-btn" data-act="squad-auto">Auto-fill</button>
+        <button class="link-btn" data-act="squad-clear">Clear</button>
+        <button class="deco-btn launch" data-act="launch" ${this.squad.size ? '' : 'disabled'}>Board the airship</button>
+      </footer>
+    </div>`;
   }
 
   private barracksHtml(): string {
@@ -355,57 +451,127 @@ export class BaseView {
     return `<div class="muted">Veteran training: ${counts.map(([v, n]) => `${esc(v.name)} ×${n}`).join(', ')}</div>`;
   }
 
+  /** A full-screen promotion board: dossier on the left, the class's rank-by-rank tree on the right. */
   private levelUpHtml(): string {
     const lu = this.levelUp!;
     const s = this.c.soldiers.find((x) => x.id === lu.soldierId)!;
-    const cancel = `<button class="link-btn" data-act="lu-cancel">Cancel</button>`;
-    if (!lu.classId) {
-      const options = levelableClasses(s);
-      const current = s.classes.map((c) => c.classId);
-      const card = (id: string) => {
-        const def = CLASSES[id];
-        const lvl = s.classes.find((c) => c.classId === id)?.level ?? 0;
-        return `<button class="class-card" data-act="lu-class" data-id="${id}" style="--cc:${hex(def.color)}">
-          <span class="glyph" style="background:${hex(def.color)}">${def.glyph}</span>
-          <b>${esc(def.name)} ${lvl + 1}</b><small>${esc(def.blurb)}</small>
-          ${lvl === 0 ? `<small class="new">New: ${def.starters.map((a) => esc(ABILITIES[a].name)).join(', ')}, +${def.hpPerLevel} HP</small>` : `<small>+${def.hpPerLevel} HP</small>`}
-        </button>`;
-      };
-      return `<h2>Level up ${esc(s.name)} to level ${totalLevel(s) + 1}</h2>
-        <p class="muted">Advance a class you already have, or multiclass into a new one (up to ${MAX_CLASSES} classes).</p>
-        <div class="class-grid">${current.map(card).join('')}</div>
-        ${options.length > current.length ? `<h3>Multiclass</h3><div class="class-grid small">${options.filter((id) => !current.includes(id)).map(card).join('')}</div>` : ''}
-        ${cancel}`;
-    }
-    const def = CLASSES[lu.classId];
-    if (needsSubclass(s, lu.classId) && !lu.subclass) {
-      return `<h2>Choose a subclass for ${esc(def.name)}</h2>
-        <div class="class-grid">${def.subclasses
-          .map(
-            (sc) => `<button class="class-card" data-act="lu-sub" data-id="${sc.id}" style="--cc:${hex(def.color)}">
-              <b>${esc(sc.name)}</b><small>${esc(sc.blurb)}</small>
-              <small class="new">${def.talents
-                .filter((t) => t.subclass === sc.id)
-                .map((t) => `${esc(t.name)} (lv ${t.tier})`)
-                .join(' · ')}</small></button>`,
-          )
-          .join('')}</div>${cancel}`;
-    }
-    const entry = s.classes.find((c) => c.classId === lu.classId);
-    const after = (entry?.level ?? 0) + 1;
+    const classId = lu.classId ?? s.classes[0].classId;
+    const def = CLASSES[classId];
+    const entry = s.classes.find((c) => c.classId === classId);
+    const now = entry?.level ?? 0;
+    const after = now + 1;
+    const lvl = totalLevel(s);
+    const chooseSub = needsSubclass(s, classId);
     const sub = entry?.subclass ?? lu.subclass ?? undefined;
-    const talents = availableTalents(s, lu.classId, after, sub);
-    return `<h2>Choose a talent · ${esc(def.name)} ${after}</h2>
-      <div class="talent-grid">${talents
-        .map((t) => {
-          const isVet = t.id.startsWith('veteran.');
-          return `<button class="talent${isVet ? ' vet' : ''}" data-act="lu-talent" data-id="${t.id}">
-            <i>${t.ability ? ABILITIES[t.ability]?.icon ?? '◆' : '✧'}</i>
-            <b>${esc(t.name)}</b>
-            <small>${t.ability ? 'Ability' : isVet ? 'Veteran training' : 'Passive'}${t.subclass ? ` · ${esc(def.subclasses.find((x) => x.id === t.subclass)!.name)}` : ''}</small>
-            <span>${esc(t.description)}</span></button>`;
+    const taken = new Set(s.talents.map((t) => t.split('#')[0]));
+    // Talents open this level: with no path chosen yet, both paths' talents are offered (picking one picks its path).
+    const open = new Set<string>();
+    const paths = chooseSub && !sub ? def.subclasses.map((x) => x.id) : [sub];
+    for (const p of paths) for (const t of availableTalents(s, classId, after, p)) open.add(t.id);
+    const st = computeStats(s);
+
+    const cell = (t: Talent, closedPath: boolean) => {
+      const learned = taken.has(t.id);
+      const avail = !learned && !closedPath && open.has(t.id);
+      const state = learned ? 'learned' : avail ? 'avail' : t.tier > after ? 'locked' : 'closed';
+      const icon = t.ability ? ABILITIES[t.ability]?.icon ?? '◆' : '✧';
+      return `<button class="pr-ab ${state}${lu.pick === t.id ? ' picked' : ''}" ${avail ? `data-act="lu-pick" data-id="${t.id}"` : 'disabled'} title="${esc(t.name)}: ${esc(t.description)}">
+        <i>${icon}</i><span>${esc(t.name)}</span></button>`;
+    };
+    const cols: { id: string | null; name: string; blurb: string }[] = [
+      { id: null, name: def.name, blurb: 'Core training' },
+      ...def.subclasses.map((x) => ({ id: x.id, name: x.name, blurb: x.blurb })),
+    ];
+    const head = cols
+      .map((c) => {
+        if (!c.id) return `<div class="pr-col core"><b>${esc(c.name)}</b><small>${esc(c.blurb)}</small></div>`;
+        const chosen = sub === c.id;
+        const closed = !!sub && !chosen;
+        const canPick = chooseSub && !entry?.subclass;
+        return `<${canPick ? `button data-act="lu-sub" data-id="${c.id}"` : 'div'} class="pr-col path${chosen ? ' chosen' : ''}${closed ? ' closed' : ''}${canPick ? ' choose' : ''}">
+          <b>${esc(c.name)}</b><small>${canPick && !chosen ? 'Choose this path' : esc(c.blurb)}</small></${canPick ? 'button' : 'div'}>`;
+      })
+      .join('');
+    const rows = Array.from({ length: MAX_LEVEL }, (_, i) => {
+      const tier = i + 1;
+      const cells = cols
+        .map((c) => {
+          const closedPath = !!c.id && !!sub && sub !== c.id;
+          const list = def.talents.filter((t) => t.tier === tier && (t.subclass ?? null) === c.id);
+          const starters =
+            !c.id && tier === 1
+              ? def.starters.map(
+                  (a) => `<div class="pr-ab ${now > 0 ? 'learned' : 'starter'}" title="${esc(ABILITIES[a].name)}"><i>${ABILITIES[a].icon ?? '◆'}</i><span>${esc(ABILITIES[a].name)}</span></div>`,
+                )
+              : [];
+          return `<div class="pr-cell${closedPath ? ' closed' : ''}">${[...starters, ...list.map((t) => cell(t, closedPath))].join('')}</div>`;
         })
-        .join('')}</div>${cancel}`;
+        .join('');
+      const state = tier <= now ? 'done' : tier === after ? 'current' : 'future';
+      return `<div class="pr-row ${state}"><div class="pr-rank"><em>${ROMAN[i]}</em><span>${RANKS[i]}</span></div>${cells}</div>`;
+    }).join('');
+    const vets = VETERAN_TALENTS.map((t) => {
+      const count = s.talents.filter((x) => x.split('#')[0] === t.id).length;
+      return `<button class="pr-ab avail vet${lu.pick === t.id ? ' picked' : ''}" data-act="lu-pick" data-id="${t.id}" title="${esc(t.description)}">
+        <i>✦</i><span>${esc(t.name)}${count ? ` ×${count}` : ''}</span></button>`;
+    }).join('');
+
+    const pick = lu.pick ? (VETERAN_TALENTS.find((t) => t.id === lu.pick) ?? def.talents.find((t) => t.id === lu.pick)) : null;
+    const needPath = chooseSub && !sub;
+    const ready = !!pick && !needPath;
+    const pickPath = pick?.subclass ? def.subclasses.find((x) => x.id === pick.subclass)?.name : null;
+    const detail = pick
+      ? `<div class="pr-pick"><i>${pick.ability ? ABILITIES[pick.ability]?.icon ?? '◆' : pick.id.startsWith('veteran.') ? '✦' : '✧'}</i>
+          <div><b>${esc(pick.name)}</b><small>${pick.ability ? 'Ability' : pick.id.startsWith('veteran.') ? 'Veteran training' : 'Passive'}${pickPath ? ` · ${esc(pickPath)}` : ''}</small><p>${esc(pick.description)}</p></div></div>`
+      : `<div class="pr-pick empty">${needPath ? `Rank ${ROMAN[after - 1]} opens a path. Choose ${esc(def.subclasses[0].name)} or ${esc(def.subclasses[1].name)}, then pick a talent.` : 'Pick one lit talent from the board.'}</div>`;
+
+    const owned = s.classes.map((c) => c.classId);
+    const others = levelableClasses(s).filter((id) => !owned.includes(id));
+    const tab = (id: string) => {
+      const d = CLASSES[id];
+      const l = s.classes.find((c) => c.classId === id)?.level ?? 0;
+      return `<button class="pr-tab${id === classId ? ' on' : ''}" data-act="lu-class" data-id="${id}" style="--cc:${hex(d.color)}">
+        <span class="glyph sm" style="background:${hex(d.color)}">${d.glyph}</span><b>${esc(d.name)}</b><small>${l ? `${l} → ${l + 1}` : 'New class'}</small></button>`;
+    };
+    const multi = others.length
+      ? `<button class="pr-multi${lu.multi ? ' open' : ''}" data-act="lu-multi">${lu.multi ? 'Hide classes' : `Multiclass (${s.classes.length}/${MAX_CLASSES})`}</button>
+         ${lu.multi ? `<div class="pr-tabs others">${others.map(tab).join('')}</div>` : ''}`
+      : '';
+    const gainHp = def.hpPerLevel;
+    const newClass = now === 0;
+
+    return `<div class="promo" style="--cc:${hex(def.color)}">
+      <div class="promo-slash"></div>
+      <aside class="promo-left">
+        <div class="pr-eyebrow">Promotion</div>
+        <h1 class="pr-name">${esc(s.name)}</h1>
+        <div class="pr-level"><span>Level ${lvl}</span><em>▶</em><b>Level ${lvl + 1}</b></div>
+        <div class="pr-summary">${esc(classSummary(s))}</div>
+        <div class="pr-emblem"><span>${def.glyph}</span></div>
+        <div class="pr-stats">
+          <div><small>HP</small><b>${st.hp}</b><em>+${gainHp}</em></div>
+          <div><small>Aim</small><b>${st.aim}</b></div>
+          <div><small>Defense</small><b>${st.defense}</b></div>
+          <div><small>Move</small><b>${st.mobility}</b></div>
+        </div>
+        ${newClass ? `<div class="pr-new">Joining ${esc(def.name)} grants ${def.starters.map((a) => esc(ABILITIES[a].name)).join(', ')}.</div>` : ''}
+        <h3>Advance</h3>
+        <div class="pr-tabs">${owned.map(tab).join('')}${others.includes(classId) ? tab(classId) : ''}</div>
+        ${multi}
+      </aside>
+      <section class="promo-board">
+        <header class="pr-head"><div class="pr-corner">Rank</div>${head}</header>
+        <div class="pr-rows">${rows}</div>
+        <div class="pr-vet"><div class="pr-rank"><em>✦</em><span>Veteran</span></div><div class="pr-vets">${vets}</div></div>
+      </section>
+      <footer class="promo-foot">
+        ${detail}
+        <div class="pr-actions">
+          <button class="link-btn" data-act="lu-cancel">Back</button>
+          <button class="deco-btn promote" data-act="lu-confirm" ${ready ? '' : 'disabled'}>Promote</button>
+        </div>
+      </footer>
+    </div>`;
   }
 
   private armoryHtml(): string {
@@ -538,15 +704,68 @@ export class BaseView {
         for (const sid of [...this.squad]) if (c.soldiers.find((s) => s.id === sid)?.injured) this.squad.delete(sid);
         for (const s of c.soldiers) if (this.squad.size < squadSize(c) && !s.injured) this.squad.add(s.id);
         break;
+      case 'squad-open':
+        this.squadScreen = true;
+        this.slotPick = null;
+        break;
+      case 'squad-close':
+        this.squadScreen = false;
+        this.slotPick = null;
+        break;
+      case 'squad-auto':
+        for (const s of c.soldiers) if (this.squad.size < squadSize(c) && !s.injured) this.squad.add(s.id);
+        break;
+      case 'squad-clear':
+        this.squad.clear();
+        this.slotPick = null;
+        break;
+      case 'slot-pick':
+        this.slotPick = this.slotPick === Number(id) ? null : Number(id);
+        break;
+      case 'slot-cancel':
+        this.slotPick = null;
+        break;
+      case 'slot-clear': {
+        const order = [...this.squad];
+        order.splice(Number(id), 1);
+        this.squad = new Set(order);
+        this.slotPick = null;
+        break;
+      }
+      case 'slot-set': {
+        const order = [...this.squad];
+        const i = this.slotPick ?? order.length;
+        if (i < order.length) order[i] = id;
+        else order.push(id);
+        this.squad = new Set(order.slice(0, squadSize(c)));
+        this.slotPick = null;
+        break;
+      }
+      case 'ss-promote':
+        this.selectedSoldier = id;
+        {
+          const sol = c.soldiers.find((x) => x.id === id);
+          const main = sol ? [...sol.classes].sort((a, b) => b.level - a.level)[0]?.classId ?? null : null;
+          this.levelUp = { soldierId: id, classId: main, subclass: null, pick: null };
+        }
+        break;
+      case 'ss-gear':
+        this.squadScreen = false;
+        this.selectedSoldier = id;
+        this.room = 'barracks';
+        this.panelOpen = true;
+        break;
       case 'toggle-squad':
         if (this.squad.has(id)) this.squad.delete(id);
         else if (this.squad.size < squadSize(c)) this.squad.add(id);
         break;
       case 'launch': {
         const m = c.missions.find((x) => x.id === this.selectedMission);
-        const soldiers = c.soldiers.filter((s) => this.squad.has(s.id) && !s.injured);
+        const soldiers = [...this.squad].map((sid) => c.soldiers.find((s) => s.id === sid)).filter((s): s is Soldier => !!s && !s.injured);
         if (m && soldiers.length) {
           this.selectedMission = null;
+          this.squadScreen = false;
+          this.slotPick = null;
           this.cb.onLaunch(m, soldiers);
         }
         return;
@@ -569,22 +788,42 @@ export class BaseView {
         this.save();
         break;
       case 'level-up':
-        if (this.selectedSoldier) this.levelUp = { soldierId: this.selectedSoldier, classId: null, subclass: null };
+        if (this.selectedSoldier) {
+          const sol = c.soldiers.find((x) => x.id === this.selectedSoldier);
+          const main = sol ? [...sol.classes].sort((a, b) => b.level - a.level)[0]?.classId ?? null : null;
+          this.levelUp = { soldierId: this.selectedSoldier, classId: main, subclass: null, pick: null };
+        }
         break;
       case 'lu-cancel':
         this.levelUp = null;
         break;
       case 'lu-class':
-        if (this.levelUp) this.levelUp.classId = id;
+        if (this.levelUp) Object.assign(this.levelUp, { classId: id, subclass: null, pick: null });
+        break;
+      case 'lu-multi':
+        if (this.levelUp) this.levelUp.multi = !this.levelUp.multi;
         break;
       case 'lu-sub':
-        if (this.levelUp) this.levelUp.subclass = id;
+        if (this.levelUp) {
+          this.levelUp.subclass = id;
+          // A talent from the other path no longer fits.
+          const t = this.levelUp.classId ? CLASSES[this.levelUp.classId].talents.find((x) => x.id === this.levelUp!.pick) : null;
+          if (t?.subclass && t.subclass !== id) this.levelUp.pick = null;
+        }
         break;
-      case 'lu-talent': {
+      case 'lu-pick':
+        if (this.levelUp?.classId) {
+          this.levelUp.pick = id;
+          const t = CLASSES[this.levelUp.classId].talents.find((x) => x.id === id);
+          if (t?.subclass) this.levelUp.subclass = t.subclass;
+        }
+        break;
+      case 'lu-confirm': {
         const lu = this.levelUp;
         const s = lu && c.soldiers.find((x) => x.id === lu.soldierId);
-        if (lu && s && lu.classId) {
-          applyLevelUp(s, lu.classId, id, lu.subclass ?? undefined);
+        if (lu && s && lu.classId && lu.pick) {
+          const entry = s.classes.find((x) => x.classId === lu.classId);
+          applyLevelUp(s, lu.classId, lu.pick, entry?.subclass ? undefined : (lu.subclass ?? undefined));
           this.flash = `${s.name} reached level ${totalLevel(s)}.`;
           this.levelUp = null;
           this.save();
