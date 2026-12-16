@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sharn Tactics</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="shell">
+      <header id="topbar">
+        <div class="brand"><span class="brand-mark">◆</span><span id="title">Sharn Tactics</span></div>
+        <div id="mission"></div>
+        <div id="turn"></div>
+      </header>
+      <aside id="roster"></aside>
+      <main id="game"></main>
+      <aside id="side">
+        <h2>Field Log</h2>
+        <ol id="log"></ol>
+      </aside>
+      <footer id="actionbar">
+        <div id="unitcard"></div>
+        <div id="actions"></div>
+        <div id="info"></div>
+        <button id="endturn" class="deco-btn">End Turn <kbd>Enter</kbd></button>
+      </footer>
+    </div>
+    <div id="banner"></div>
+    <div id="overlay"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

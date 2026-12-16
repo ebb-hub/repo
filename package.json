@@ -1,0 +1,25 @@
+{
+  "name": "sharn-tactics",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource/josefin-sans": "^5.3.1",
+    "@fontsource/limelight": "^5.3.1",
+    "@fontsource/poiret-one": "^5.3.1",
+    "phaser": "^4.3.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
