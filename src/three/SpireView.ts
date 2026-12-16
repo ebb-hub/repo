@@ -564,7 +564,7 @@ export class SpireView implements StageView {
     let look: THREE.Vector3;
     let dist: number;
     if (r) {
-      const visibleW = this.anchor < 0.5 ? 0.38 : 0.7;
+      const visibleW = this.anchor < 0.5 ? 0.3 : 0.7;
       dist = Math.max((r.w + 1.2) / (2 * tanH * aspect * visibleW), (H + 1.2) / (2 * tanH * 0.8));
       look = new THREE.Vector3(r.x, r.y + H / 2, 0);
     } else {

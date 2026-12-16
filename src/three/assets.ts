@@ -39,12 +39,16 @@ export function loadAssets(onProgress?: (done: number, total: number) => void): 
   loader.setMeshoptDecoder(MeshoptDecoder);
   let done = 0;
   loading = Promise.all(
-    MODEL_IDS.map((id) =>
-      loader.loadAsync(`./models/${id}.glb`).then((gltf: GLTF) => {
-        register(id, gltf);
-        onProgress?.(++done, MODEL_IDS.length);
-      }),
-    ),
+    MODEL_IDS.map(async (id) => {
+      // Models ship as base64 GLB inside JSON so any static host (and the hosted play link) serves them.
+      const res = await fetch(`./models/${id}.json`);
+      if (!res.ok) throw new Error(`Could not load model ${id}`);
+      const { glb } = (await res.json()) as { glb: string };
+      const bytes = Uint8Array.from(atob(glb), (ch) => ch.charCodeAt(0));
+      const gltf: GLTF = await loader.parseAsync(bytes.buffer, './models/');
+      register(id, gltf);
+      onProgress?.(++done, MODEL_IDS.length);
+    }),
   ).then(() => undefined);
   return loading;
 }
