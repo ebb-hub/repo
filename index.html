@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sharn Tactics</title>
-    <meta name="claude:search" content="A turn-based squad tactics campaign in the style of XCOM, set in an Art Deco fantasy city of towers. Run a secret cell from a tower penthouse, level and multiclass soldiers across fourteen fantasy classes, equip looted gear, research upgrades, and fly by airship into isometric battles against cultists, zealots, necromancers and plutocrats. Gold-on-navy Art Deco interface." />
+    <meta name="claude:search" content="A turn-based squad tactics campaign in the style of XCOM, fully in 3D, set in an Art Deco fantasy city of towers. Run a secret cell from a 3D cutaway tower with clickable rooms, level and multiclass soldiers across fourteen fantasy classes, equip looted gear, and ride an elemental airship into 3D battles against cultists, zealots, necromancers and plutocrats. Brass, teal and amber noir Art Deco look." />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   </head>
   <body>
@@ -27,10 +27,12 @@
         <button id="endturn" class="deco-btn">End Turn <kbd>Enter</kbd></button>
       </footer>
     </div>
+    <div id="stage3d"></div>
     <div id="base"></div>
     <div id="transit"></div>
     <div id="banner"></div>
     <div id="overlay"></div>
+    <div id="loader"><div class="transit-text"><div class="eyebrow">Sharn, City of Towers</div><h1>The Ninth Spire</h1><div class="transit-bar"><i></i></div><div class="hint">Loading the city…</div></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

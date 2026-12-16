@@ -1,11 +1,13 @@
 # Sharn Tactics
 
-A turn-based squad tactics game in the spirit of XCOM, set in the Art Deco towers of Sharn (Eberron), seen from an angled isometric camera.
+A turn-based squad tactics game in the spirit of XCOM, set in the Art Deco towers of Sharn (Eberron), fully in 3D with a 2D interface on top.
+The look borrows from undersea Art Deco (BioShock) and noir deco (Grim Fandango): brass, teal, amber light, and neon in the dark.
 It runs in a web browser and can be packaged as a desktop app for Windows, macOS, and Linux.
 
 ## How a campaign works
 
-You start in **the Ninth Spire**, your cell's tower in Sharn:
+You start in **the Ninth Spire**, your cell's tower in Sharn, shown as a 3D cutaway with every room open to the camera.
+Click a room in the tower (or pick it from the list) to open it; **Tower view** shows the whole Spire and its airship dock.
 
 - **War Room**: pick one of three missions against the Emerald Claw, the Cults of the Dragon Below, the Pure Flame,
   or the Aurum, choose up to four soldiers, and board the airship.
@@ -35,7 +37,7 @@ npm run dev        # open http://localhost:5173
 | Attack | Click an enemy to preview the hit chance, click again to fire |
 | Abilities | Buttons in the bottom bar, or keys **1–9** |
 | Cancel | **Esc** or right-click |
-| Camera | Scroll wheel to zoom, **WASD**/arrow keys or right-drag to pan |
+| Camera | Scroll wheel to zoom, **WASD**/arrow keys or right-drag to pan, **Q**/**E** to rotate 90° |
 | End turn | **Enter** or the End Turn button |
 
 ### Rules in brief
@@ -66,13 +68,19 @@ to get Windows, macOS, and Linux installers on a draft GitHub release.
 ```
 src/game/      Rules: grid, line of sight, cover, combat, turns, enemy AI, soldiers, campaign (no rendering)
 src/data/      Classes, enemies, abilities, maps, and all setting names
-src/scenes/    Phaser scene that draws the battlefield and plays animations
+src/three/     Three.js views: 3D battlefield, the tower base, the airship flight, and the Art Deco kit
 src/ui/        HTML/CSS interface (Art Deco styling): battle HUD, tower base, airship loading screen
 tests/         Vitest tests for the rules
 src-tauri/     Desktop app wrapper
 ```
 
 `npm test` runs the rules tests. `npm run build` type-checks and builds the web version into `dist/`.
+
+## Art credits
+
+Character models and animations: **KayKit Adventurers** and **KayKit Skeletons** by Kay Lousberg
+(kaylousberg.com), released under CC0. The license files are in `public/models/`. Everything else
+(towers, rooms, airship, props, textures) is drawn in code.
 
 ## About the setting
 
@@ -86,4 +94,5 @@ for an original setting before any public release.
 2. ✅ All D&D base classes plus Artificer and Blood Hunter, with talent trees and multiclassing; enemies from the
    Emerald Claw, the Cults of the Dragon Below, the Pure Flame, and the Aurum, with gear drops
 3. ✅ The Sharn tower base: missions, roster, research, recruits, gear, injuries, and the airship flight to battle
-4. Visual-novel story layer with branching choices and multiple endings
+4. ✅ Move to real 3D: battles, the tower base, and the airship flight
+5. Visual-novel story layer with branching choices and multiple endings

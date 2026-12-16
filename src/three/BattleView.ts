@@ -1,0 +1,1239 @@
+import * as THREE from 'three';
+import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { ABILITIES } from '../data/abilities';
+import { ITEMS, RARITY_COLOR } from '../data/items';
+import { MAPS } from '../data/maps';
+import { takeEnemyTurn } from '../game/ai';
+import { Battle } from '../game/battle';
+import type { BattleResult, Mission } from '../game/campaign';
+import { key, samePos } from '../game/grid';
+import { buildTemplate, type Soldier } from '../game/soldier';
+import type { AbilityId, BattleEvent, HitChance, Pos, Unit } from '../game/types';
+import { Hud } from '../ui/hud';
+import { COLORS, hex } from '../ui/theme';
+import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
+import { PALETTE, box, brass, clouds, darkBrass, environment, floorTexture, glowMat, makeRenderer, pillar, planter, railing, searchlight, sky, skyline, stone } from './deco';
+import { Post } from './post';
+
+export interface BattleData {
+  mission: Mission;
+  soldiers: Soldier[];
+  onEnd(result: BattleResult): void;
+}
+
+interface Token {
+  root: THREE.Group;
+  fig: Figure | null;
+  label: HTMLDivElement;
+  bar: HTMLDivElement;
+  tag: HTMLDivElement;
+  hit: THREE.Mesh;
+  hp: number;
+  shield: number;
+  dead: boolean;
+}
+
+const WALL_H = 1.7;
+const EDGE_H = 0.75;
+const UP = new THREE.Vector3(0, 1, 0);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Runs `fn(t)` from 0 to 1 over `ms`, eased. */
+function tween(ms: number, fn: (t: number) => void, ease: (t: number) => number = (t) => t): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const step = () => {
+      const t = Math.min(1, (performance.now() - start) / ms);
+      fn(ease(t));
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+const easeInOut = (t: number) => t * t * (3 - 2 * t);
+const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
+
+/** Instanced flat markers on the floor, rebuilt each time the overlay changes. */
+class Pool {
+  readonly mesh: THREE.InstancedMesh;
+  private n = 0;
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+  private c = new THREE.Color();
+  constructor(geo: THREE.BufferGeometry, max: number, additive = true, private y = 0.02) {
+    const mat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      opacity: additive ? 1 : 0.6,
+      color: additive ? 0xffffff : 0x000000,
+    });
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+  }
+  clear(): void {
+    this.n = 0;
+  }
+  add(p: { x: number; y: number }, color: number, strength = 1, scale = 1, lift = 0): void {
+    if (this.n >= this.mesh.instanceMatrix.count) return;
+    this.m.compose(new THREE.Vector3(p.x, this.y + lift, p.y), this.q, new THREE.Vector3(scale, scale, scale));
+    this.mesh.setMatrixAt(this.n, this.m);
+    this.mesh.setColorAt(this.n, this.c.set(color).multiplyScalar(strength));
+    this.n++;
+  }
+  commit(): void {
+    this.mesh.count = this.n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+/**
+ * The 3D battlefield: a skybridge high above Sharn, with animated figures, an orbiting
+ * RTS camera (rotate in 90° steps), and the 2D HUD laid over it.
+ */
+export class BattleView {
+  private renderer: THREE.WebGLRenderer;
+  private labels: CSS2DRenderer;
+  private post: Post;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 900);
+  private clock = new THREE.Clock();
+  private raf = 0;
+  private running = false;
+
+  private battle!: Battle;
+  private cfg!: BattleData;
+  private hud: Hud;
+  private tokens = new Map<string, Token>();
+  private props = new Map<string, THREE.Group>();
+  private propLayer = new THREE.Group();
+  private floorLayer = new THREE.Group();
+  private fxLabels: CSS2DObject[] = [];
+  private fill!: Pool;
+  private frames!: Pool;
+  private dots!: Pool;
+  private rings!: Pool;
+  private fog!: Pool;
+  private selectRing!: THREE.Group;
+  private beams: THREE.Mesh[] = [];
+  private faded = new WeakMap<THREE.Material, THREE.Material>();
+
+  private selected: Unit | null = null;
+  private mode: AbilityId | null = null;
+  private preview: { target: Unit; hc: HitChance; ability: AbilityId } | null = null;
+  private hover: Pos | null = null;
+  private vision = new Set<string>();
+  private busy = true;
+  private danger: string | null = null;
+
+  // Camera rig.
+  private target = new THREE.Vector3();
+  private goal = new THREE.Vector3();
+  private yaw = Math.PI / 4;
+  private yawGoal = Math.PI / 4;
+  private dist = 17;
+  private distGoal = 17;
+  private readonly pitch = 0.92;
+  private shake = 0;
+  private keys = new Set<string>();
+  private dragging: { x: number; y: number } | null = null;
+  private pointer = new THREE.Vector2();
+  private raycaster = new THREE.Raycaster();
+  private groundPlane = new THREE.Plane(UP, 0);
+  private listeners: [EventTarget, string, EventListener][] = [];
+
+  constructor(private container: HTMLElement) {
+    this.renderer = makeRenderer();
+    this.renderer.domElement.className = 'stage';
+    container.appendChild(this.renderer.domElement);
+    this.labels = new CSS2DRenderer();
+    this.labels.domElement.className = 'labels';
+    container.appendChild(this.labels.domElement);
+    this.post = new Post(this.renderer, this.scene, this.camera, 0.5);
+    this.hud = new Hud({
+      onAbility: (id) => this.chooseAbility(id),
+      onEndTurn: () => void this.endPlayerTurn(),
+      onSelect: (id) => this.select(this.battle.unit(id) ?? null),
+      onStart: () => this.beginPlay(),
+    });
+    new ResizeObserver(() => this.resize()).observe(container);
+  }
+
+  // ------------------------------------------------------------ lifecycle
+
+  start(data: BattleData): void {
+    this.cfg = data;
+    const { mission, soldiers } = data;
+    const squad = soldiers.map((s) => ({ template: buildTemplate(s), name: s.name, soldierId: s.id }));
+    this.battle = new Battle(MAPS[mission.mapId], squad, Math.random, mission.pods);
+    this.selected = null;
+    this.mode = null;
+    this.preview = null;
+    this.hover = null;
+    this.danger = null;
+    this.busy = true;
+    this.tokens.clear();
+    this.props.clear();
+    this.buildScene();
+    for (const u of this.battle.units) this.makeToken(u);
+    const squadUnits = this.battle.living('player');
+    const c = squadUnits.reduce((a, u) => a.add(new THREE.Vector3(u.pos.x, 0, u.pos.y)), new THREE.Vector3()).divideScalar(Math.max(1, squadUnits.length));
+    this.goal.copy(c);
+    this.target.copy(c).add(new THREE.Vector3(4, 0, 4));
+    this.yaw = this.yawGoal = Math.PI / 4 + Math.PI;
+    this.dist = 26;
+    this.distGoal = 18;
+    this.bindInput();
+    document.getElementById('log')!.innerHTML = '';
+    this.resize();
+    this.refresh();
+    this.hud.showBriefing(mission);
+    this.running = true;
+    this.clock.getDelta();
+    this.loop();
+  }
+
+  stop(): void {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+    for (const [t, n, f] of this.listeners) t.removeEventListener(n, f);
+    this.listeners = [];
+    this.disposeScene();
+  }
+
+  private on<K extends string>(t: EventTarget, name: K, f: (e: never) => void): void {
+    t.addEventListener(name, f as EventListener);
+    this.listeners.push([t, name, f as EventListener]);
+  }
+
+  private resize(): void {
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.post.setSize(w, h);
+    this.labels.setSize(w, h);
+  }
+
+  private disposeScene(): void {
+    for (const l of this.fxLabels) l.removeFromParent();
+    this.fxLabels = [];
+    this.scene.traverse((o) => {
+      if (o instanceof CSS2DObject) o.element.remove();
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry?.dispose();
+    });
+    this.scene.clear();
+  }
+
+  // ------------------------------------------------------------ scene
+
+  private buildScene(): void {
+    this.disposeScene();
+    const s = this.scene;
+    s.environment = environment(this.renderer);
+    s.environmentIntensity = 0.35;
+    s.background = new THREE.Color(PALETTE.night);
+    s.fog = new THREE.Fog(0x1a1530, 40, 170);
+    const grid = this.battle.grid;
+    const centre = new THREE.Vector3(grid.width / 2, 0, grid.height / 2);
+
+    s.add(sky(0x0a0c1e, 0x6a2e3e, 0x120a18));
+    const city = skyline(centre, 26, 100, 70, 7);
+    s.add(city);
+    const cl = clouds(26, 160, -14, 4);
+    cl.position.copy(centre);
+    s.add(cl);
+    this.beams = [];
+    for (let i = 0; i < 5; i++) {
+      const b = searchlight(i % 2 ? 0xbfe8ff : 0xffe0b0);
+      const a = (i / 5) * Math.PI * 2;
+      b.position.set(centre.x + Math.cos(a) * 40, -25, centre.z + Math.sin(a) * 40);
+      b.rotation.set(Math.PI + 0.3, 0, 0.3);
+      s.add(b);
+      this.beams.push(b);
+    }
+
+    s.add(new THREE.HemisphereLight(0x7a92c0, 0x2a160c, 0.9));
+    const sun = new THREE.DirectionalLight(0xffc48a, 2.6);
+    sun.position.set(centre.x - 14, 22, centre.z + 10);
+    sun.target.position.copy(centre);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = sc.bottom = -17;
+    sc.right = sc.top = 17;
+    sc.near = 1;
+    sc.far = 70;
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.02;
+    s.add(sun, sun.target);
+    const rim = new THREE.DirectionalLight(0x4fd0c0, 0.7);
+    rim.position.set(centre.x + 16, 10, centre.z - 14);
+    s.add(rim);
+
+    this.floorLayer = new THREE.Group();
+    this.propLayer = new THREE.Group();
+    s.add(this.floorLayer, this.propLayer);
+    this.buildFloor();
+    this.buildProps();
+    // A handful of warm lamps over the field.
+    const lampSpots = [
+      { x: grid.width * 0.25, y: grid.height * 0.3 },
+      { x: grid.width * 0.75, y: grid.height * 0.3 },
+      { x: grid.width * 0.3, y: grid.height * 0.75 },
+      { x: grid.width * 0.72, y: grid.height * 0.72 },
+    ];
+    for (const [i, p] of lampSpots.entries()) {
+      const l = new THREE.PointLight(i === 3 ? 0x5fd8c8 : 0xffb066, 9, 9, 1.4);
+      l.position.set(p.x, 2.6, p.y);
+      s.add(l);
+    }
+
+    const tileGeo = new THREE.PlaneGeometry(0.9, 0.9);
+    const max = grid.width * grid.height;
+    this.fog = new Pool(new THREE.PlaneGeometry(1, 1), max, false, 0.012);
+    this.fill = new Pool(tileGeo, max * 2, true, 0.02);
+    this.frames = new Pool(new THREE.RingGeometry(0.4, 0.46, 4, 1, Math.PI / 4), max * 2, true, 0.025);
+    this.dots = new Pool(new THREE.CircleGeometry(0.07, 12), 400, true, 0.03);
+    this.rings = new Pool(new THREE.RingGeometry(0.36, 0.44, 40), 200, true, 0.035);
+    s.add(this.fog.mesh, this.fill.mesh, this.frames.mesh, this.dots.mesh, this.rings.mesh);
+
+    this.selectRing = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: COLORS.gold, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.39, 48), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    this.selectRing.add(ring);
+    for (let i = 0; i < 16; i++) {
+      const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.03, i % 2 ? 0.12 : 0.2), ringMat);
+      const a = (i / 16) * Math.PI * 2;
+      ray.rotation.x = -Math.PI / 2;
+      ray.rotation.z = a;
+      ray.position.set(Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5);
+      ray.rotateOnWorldAxis(UP, 0);
+      this.selectRing.add(ray);
+    }
+    this.selectRing.position.y = 0.04;
+    s.add(this.selectRing);
+  }
+
+  private buildFloor(): void {
+    this.floorLayer.clear();
+    const grid = this.battle.grid;
+    const tiles: [Pos, boolean][] = [];
+    for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) if (grid.tile({ x, y }) !== 'void') tiles.push([{ x, y }, (x + y) % 2 === 0]);
+    for (const alt of [false, true]) {
+      const list = tiles.filter((t) => t[1] === alt);
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.3, 1), new THREE.MeshStandardMaterial({ map: floorTexture(alt), roughness: 0.35, metalness: 0.2 }), list.length);
+      const m = new THREE.Matrix4();
+      list.forEach(([p], i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, -0.15, p.y)));
+      mesh.receiveShadow = true;
+      this.floorLayer.add(mesh);
+    }
+    // The bridge's underside: girders dropping into the haze.
+    const under = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 3, 1), stone(), tiles.length);
+    const m = new THREE.Matrix4();
+    tiles.forEach(([p], i) => under.setMatrixAt(i, m.makeTranslation(p.x, -1.8, p.y)));
+    this.floorLayer.add(under);
+    const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const [p] of tiles) {
+      for (const [dx, dy] of dirs) {
+        if (grid.tile({ x: p.x + dx, y: p.y + dy }) !== 'void') continue;
+        const ex = p.x + dx * 0.47;
+        const ey = p.y + dy * 0.47;
+        const a = new THREE.Vector3(ex - dy * 0.5, 0, ey - dx * 0.5);
+        const b = new THREE.Vector3(ex + dy * 0.5, 0, ey + dx * 0.5);
+        this.floorLayer.add(railing(a, b));
+        const trim = box(dx ? 0.06 : 1, 0.06, dx ? 1 : 0.06, brass(), p.x + dx * 0.5, -0.03, p.y + dy * 0.5);
+        this.floorLayer.add(trim);
+      }
+    }
+  }
+
+  private buildProps(): void {
+    this.propLayer.clear();
+    this.props.clear();
+    const grid = this.battle.grid;
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const t = grid.tile({ x, y });
+        if (t !== 'wall' && t !== 'low') continue;
+        const edge = x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1;
+        const g = t === 'wall' ? pillar(edge ? EDGE_H : WALL_H) : planter(x * 31 + y * 17);
+        g.position.set(x, 0, y);
+        this.propLayer.add(g);
+        this.props.set(key({ x, y }), g);
+      }
+    }
+  }
+
+  private makeToken(u: Unit): Token {
+    const root = new THREE.Group();
+    root.position.set(u.pos.x, 0, u.pos.y);
+    const look = lookFor(u);
+    let fig: Figure | null = null;
+    if (look) {
+      fig = makeFigure(look);
+      root.add(fig.root);
+    } else {
+      root.add(this.construct(u));
+    }
+    const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshBasicMaterial({ color: u.team === 'player' ? COLORS.gold : 0xd0463b, transparent: true, opacity: 0.35, depthWrite: false }));
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = 0.015;
+    root.add(shadowDisc);
+    // Face the other side of the field.
+    root.rotation.y = u.team === 'player' ? Math.PI / 4 : (-3 * Math.PI) / 4;
+    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.1, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.y = 0.55;
+    hit.userData.unit = u.id;
+    root.add(hit);
+
+    const label = document.createElement('div');
+    label.className = `unit-label ${u.team}`;
+    const bar = document.createElement('div');
+    bar.className = 'hpbar';
+    const tag = document.createElement('div');
+    tag.className = 'tags';
+    label.append(tag, bar);
+    const obj = new CSS2DObject(label);
+    obj.position.y = 1.22;
+    root.add(obj);
+
+    this.scene.add(root);
+    const token: Token = { root, fig, label, bar, tag, hit, hp: u.hp, shield: u.shield, dead: false };
+    this.tokens.set(u.id, token);
+    this.drawBar(u, token);
+    return token;
+  }
+
+  /** Artificer constructs, built from brass and glass. */
+  private construct(u: Unit): THREE.Group {
+    const g = new THREE.Group();
+    const shell = new THREE.MeshStandardMaterial({ color: u.template.color, metalness: 0.7, roughness: 0.35 });
+    if (u.template.mobility === 0) {
+      g.add(box(0.6, 0.12, 0.6, darkBrass()));
+      for (const a of [0, 2.1, 4.2]) {
+        const leg = box(0.06, 0.4, 0.06, brass(), Math.cos(a) * 0.22, 0.05, Math.sin(a) * 0.22);
+        g.add(leg);
+      }
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), shell);
+      body.position.y = 0.5;
+      g.add(body);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.6, 10), brass());
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.55, 0.3);
+      g.add(barrel);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), glowMat(0x9cf0ff, 4));
+      core.position.set(0, 0.62, 0.12);
+      g.add(core);
+    } else {
+      const body = box(0.42, 0.3, 0.6, shell, 0, 0.25, 0);
+      g.add(body);
+      g.add(box(0.3, 0.24, 0.26, shell, 0, 0.45, 0.32));
+      for (const [x, z] of [[-0.16, -0.2], [0.16, -0.2], [-0.16, 0.2], [0.16, 0.2]]) g.add(box(0.08, 0.26, 0.08, brass(), x, 0, z));
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glowMat(0x9cf0ff, 4));
+      eye.position.set(0, 0.6, 0.46);
+      g.add(eye);
+    }
+    g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+    return g;
+  }
+
+  private drawBar(u: Unit, t: Token): void {
+    const total = u.maxHp + t.shield;
+    const pips: string[] = [];
+    for (let i = 0; i < total; i++) pips.push(`<i class="${i < u.maxHp ? (i < t.hp ? 'on' : 'off') : 'ward'}"></i>`);
+    t.bar.innerHTML = pips.join('');
+    const tags: string[] = [];
+    if (u.overwatch) tags.push('◉ WATCH');
+    for (const s of u.statuses) {
+      if (s.id === 'hunkered') tags.push('⛉ HUNKER');
+      if (s.id === 'bound') tags.push('⛓ BOUND');
+      if (s.id === 'rite') tags.push('♦ RITE');
+      if (s.id === 'burning') tags.push('🔥 BURN');
+      if (s.id === 'stunned') tags.push('✶ STUN');
+    }
+    t.tag.textContent = tags.join(' ');
+  }
+
+  private place(t: Token, p: Pos): void {
+    t.root.position.set(p.x, 0, p.y);
+  }
+
+  private face(t: Token, p: Pos): void {
+    const dx = p.x - t.root.position.x;
+    const dz = p.y - t.root.position.z;
+    if (Math.abs(dx) + Math.abs(dz) > 0.01) t.root.rotation.y = Math.atan2(dx, dz);
+  }
+
+  // ------------------------------------------------------------ frame loop
+
+  private loop = (): void => {
+    if (!this.running) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const now = performance.now() / 1000;
+    for (const t of this.tokens.values()) t.fig?.mixer.update(dt);
+
+    // Camera: keyboard pan relative to view, then ease toward the goal.
+    const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const speed = dt * this.dist * 0.9;
+    if (this.keys.has('w') || this.keys.has('arrowup')) this.goal.addScaledVector(fwd, speed);
+    if (this.keys.has('s') || this.keys.has('arrowdown')) this.goal.addScaledVector(fwd, -speed);
+    if (this.keys.has('a') || this.keys.has('arrowleft')) this.goal.addScaledVector(right, -speed);
+    if (this.keys.has('d') || this.keys.has('arrowright')) this.goal.addScaledVector(right, speed);
+    const g = this.battle.grid;
+    this.goal.x = THREE.MathUtils.clamp(this.goal.x, -2, g.width + 1);
+    this.goal.z = THREE.MathUtils.clamp(this.goal.z, -2, g.height + 1);
+    const k = 1 - Math.exp(-dt * 6);
+    this.target.lerp(this.goal, k);
+    this.yaw += (this.yawGoal - this.yaw) * k;
+    this.dist += (this.distGoal - this.dist) * k;
+    const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)).multiplyScalar(this.dist);
+    this.camera.position.copy(this.target).add(off);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt);
+      const s = this.shake * 0.5;
+      this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
+    }
+    this.camera.lookAt(this.target);
+
+    // Selection ring.
+    const sel = this.selected && !this.busy ? this.tokens.get(this.selected.id) : undefined;
+    this.selectRing.visible = !!sel;
+    if (sel) {
+      this.selectRing.position.set(sel.root.position.x, 0.04, sel.root.position.z);
+      this.selectRing.rotation.y = now * 0.6;
+      const s = 1 + Math.sin(now * 3) * 0.04;
+      this.selectRing.scale.set(s, 1, s);
+    }
+    for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.25 + i * 1.7) * 0.45;
+    this.updateCutaways();
+
+    this.post.render();
+    this.labels.render(this.scene, this.camera);
+  };
+
+  /** Fades pillars that stand between the camera and a soldier, a visible enemy, or the cursor. */
+  private updateCutaways(): void {
+    const watch: { x: number; y: number }[] = [];
+    for (const u of this.battle.living()) {
+      if (u.team === 'player' || this.vision.has(key(u.pos))) {
+        const t = this.tokens.get(u.id);
+        if (t) watch.push({ x: t.root.position.x, y: t.root.position.z });
+      }
+    }
+    if (this.hover) watch.push(this.hover);
+    const cd = new THREE.Vector2(Math.sin(this.yaw), Math.cos(this.yaw));
+    for (const [k, g] of this.props) {
+      const [wx, wy] = k.split(',').map(Number);
+      const hides = watch.some((p) => {
+        const vx = wx - p.x;
+        const vy = wy - p.y;
+        const along = vx * cd.x + vy * cd.y;
+        const perp = Math.abs(vx * cd.y - vy * cd.x);
+        return along > 0.3 && along < 3.4 && perp < 0.95;
+      });
+      if (g.userData.hidden === hides) continue;
+      g.userData.hidden = hides;
+      g.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (!mesh.userData.solid) mesh.userData.solid = mesh.material;
+        mesh.material = hides ? this.fadedOf(mesh.userData.solid as THREE.Material) : (mesh.userData.solid as THREE.Material);
+        mesh.castShadow = !hides;
+      });
+    }
+  }
+
+  private fadedOf(m: THREE.Material): THREE.Material {
+    let f = this.faded.get(m);
+    if (!f) {
+      f = m.clone();
+      f.transparent = true;
+      f.opacity = 0.18;
+      f.depthWrite = false;
+      this.faded.set(m, f);
+    }
+    return f;
+  }
+
+  // ------------------------------------------------------------ overlay
+
+  private drawOverlay(): void {
+    for (const l of this.fxLabels) {
+      l.element.remove();
+      l.removeFromParent();
+    }
+    this.fxLabels = [];
+    for (const p of [this.fill, this.frames, this.dots, this.rings]) p.clear();
+    let dangerText: string | null = null;
+    const finish = () => {
+      for (const p of [this.fill, this.frames, this.dots, this.rings]) p.commit();
+      if (dangerText !== this.danger) {
+        this.danger = dangerText;
+        this.renderHud();
+      }
+    };
+    const u = this.selected;
+    if (!u || u.dead || this.busy || this.battle.phase !== 'player') return finish();
+
+    if (!this.mode) {
+      const opts = this.battle.moveOptions(u);
+      const watched = new Set<string>();
+      for (const o of opts.values()) {
+        const color = o.ap === 1 ? COLORS.move : COLORS.dash;
+        const threat = this.battle.overwatchThreats(u, o.pos, this.vision).length > 0;
+        if (threat) watched.add(key(o.pos));
+        this.fill.add(o.pos, threat ? COLORS.crimson : color, threat ? 0.22 : 0.13);
+        this.frames.add(o.pos, threat ? COLORS.crimson : color, 0.55);
+        if (threat) {
+          this.rings.add(o.pos, COLORS.crimson, 0.9, 0.4);
+          this.dots.add(o.pos, COLORS.crimson, 1.2, 0.8);
+        }
+      }
+      const h = this.hover;
+      const dest = h ? opts.get(key(h)) : undefined;
+      if (h && dest) {
+        const path = this.battle.pathTo(u, h, dest.ap * this.battle.mobility(u));
+        if (path) {
+          const color = dest.ap === 1 ? COLORS.move : COLORS.dash;
+          let threatened = false;
+          for (let i = 1; i < path.length; i++) {
+            if (watched.has(key(path[i]))) threatened = true;
+            const a = path[i - 1];
+            const b = path[i];
+            for (let s = 0; s < 4; s++) {
+              const f = s / 4;
+              this.dots.add({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }, threatened ? COLORS.crimson : color, 1.3);
+            }
+          }
+          this.fill.add(h, threatened ? COLORS.crimson : color, 0.55, 0.7);
+          if (threatened) {
+            const names = new Set(path.slice(1).flatMap((p) => this.battle.overwatchThreats(u, p, this.vision).map((w) => w.name)));
+            dangerText = [...names].join(' and ');
+            this.label(h, 0.2, '⚠ OVERWATCH', 'fx-warn');
+          }
+        }
+        this.coverShields(h);
+      } else {
+        this.coverShields(u.pos);
+      }
+      const primary = u.template.abilities.includes('strike') ? 'strike' : 'shoot';
+      if (!this.battle.cannotUse(u, primary)) {
+        for (const t of this.battle.abilityTargets(u, primary) as Unit[]) this.targetMarker(u, t, primary, false);
+      }
+      return finish();
+    }
+
+    const def = ABILITIES[this.mode];
+    const targets = this.battle.abilityTargets(u, this.mode);
+    if (def.target === 'tile') {
+      const color = this.mode === 'fireball' ? COLORS.crimson : COLORS.ward;
+      for (const p of targets as Pos[]) this.fill.add(p, color, 0.16);
+      const h = this.hover;
+      if (h && (targets as Pos[]).some((p) => samePos(p, h))) {
+        const aoe = def.effects.find((e) => e.kind === 'blast');
+        const r = aoe && 'radius' in aoe ? aoe.radius : 0;
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) this.fill.add({ x: h.x + dx, y: h.y + dy }, color, 0.5, 1);
+        if (!r) this.fill.add(h, color, 0.6);
+      }
+    } else if (def.target === 'enemy') {
+      for (const t of targets as Unit[]) this.targetMarker(u, t, this.mode, true);
+    } else if (def.target === 'ally') {
+      for (const t of targets as Unit[]) this.rings.add(t.pos, COLORS.heal, 1, 1.25);
+    }
+    finish();
+  }
+
+  private label(p: Pos, y: number, text: string, cls: string, color?: string): CSS2DObject {
+    const el = document.createElement('div');
+    el.className = `fx-label ${cls}`;
+    el.textContent = text;
+    if (color) el.style.color = color;
+    const obj = new CSS2DObject(el);
+    obj.position.set(p.x, y, p.y);
+    this.scene.add(obj);
+    this.fxLabels.push(obj);
+    return obj;
+  }
+
+  private targetMarker(u: Unit, t: Unit, ability: AbilityId, emphasise: boolean): void {
+    const isPreview = this.preview?.target === t;
+    this.rings.add(t.pos, COLORS.crimson, emphasise || isPreview ? 1.3 : 0.8, 1.3);
+    this.rings.add(t.pos, COLORS.crimson, emphasise || isPreview ? 0.8 : 0.4, 1.6);
+    const hc = ability === 'blood_curse' ? null : this.battle.hitChance(u, t, { melee: ability === 'strike' });
+    if (hc) this.label(t.pos, 1.55, `${hc.chance}%`, isPreview ? 'fx-chance active' : 'fx-chance');
+  }
+
+  private coverShields(p: Pos): void {
+    for (const side of this.battle.grid.coverSides(p)) {
+      const q = { x: p.x + side.dir.x * 0.42, y: p.y + side.dir.y * 0.42 };
+      this.label(q, 0.5, side.value === 2 ? '⛊' : '⛉', side.value === 2 ? 'fx-cover full' : 'fx-cover half');
+    }
+  }
+
+  private renderHud(): void {
+    this.hud.render({ battle: this.battle, selected: this.selected, mode: this.mode, preview: this.preview, busy: this.busy, danger: this.danger });
+  }
+
+  private drawFog(): void {
+    this.fog.clear();
+    const grid = this.battle.grid;
+    for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) if (grid.tile({ x, y }) !== 'void' && !this.vision.has(key({ x, y }))) this.fog.add({ x, y }, 0);
+    this.fog.commit();
+  }
+
+  private refresh(): void {
+    if (this.selected?.dead) this.selected = null;
+    this.vision = this.battle.playerVision();
+    this.drawFog();
+    for (const u of this.battle.units) {
+      const t = this.tokens.get(u.id);
+      if (!t || t.dead) continue;
+      this.place(t, u.pos);
+      t.hp = u.hp;
+      t.shield = u.shield;
+      t.root.visible = u.team === 'player' || this.vision.has(key(u.pos));
+      this.drawBar(u, t);
+    }
+    this.drawOverlay();
+    this.renderHud();
+  }
+
+  // ------------------------------------------------------------ input
+
+  private bindInput(): void {
+    const el = this.renderer.domElement;
+    this.on(el, 'pointermove', (e: PointerEvent) => {
+      if (this.dragging) {
+        const dx = e.clientX - this.dragging.x;
+        const dy = e.clientY - this.dragging.y;
+        this.dragging = { x: e.clientX, y: e.clientY };
+        const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+        const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+        const s = this.dist * 0.0022;
+        this.goal.addScaledVector(right, -dx * s).addScaledVector(fwd, dy * s * 1.4);
+        return;
+      }
+      this.onHover(e);
+    });
+    this.on(el, 'pointerdown', (e: PointerEvent) => {
+      if (e.button === 2 || e.button === 1) {
+        this.dragging = { x: e.clientX, y: e.clientY };
+        this.dragStart = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (e.button === 0) this.onClick(e);
+    });
+    this.on(window, 'pointerup', (e: PointerEvent) => {
+      if (this.dragging && this.dragStart && e.button === 2) {
+        const moved = Math.abs(e.clientX - this.dragStart.x) + Math.abs(e.clientY - this.dragStart.y);
+        if (moved < 6) this.cancel();
+      }
+      this.dragging = null;
+    });
+    this.on(el, 'contextmenu', (e: Event) => e.preventDefault());
+    this.on(el, 'wheel', (e: WheelEvent) => {
+      e.preventDefault();
+      this.distGoal = THREE.MathUtils.clamp(this.distGoal * (e.deltaY > 0 ? 1.12 : 0.89), 6.5, 32);
+    });
+    this.on(window, 'keydown', (e: KeyboardEvent) => this.onKey(e));
+    this.on(window, 'keyup', (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase()));
+    this.on(window, 'blur', () => this.keys.clear());
+  }
+  private dragStart: { x: number; y: number } | null = null;
+
+  /** The tile under the pointer, preferring a visible figure's body so tall figures are easy to click. */
+  private tileAt(e: PointerEvent): Pos | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = [...this.tokens.values()].filter((t) => t.root.visible && !t.dead).map((t) => t.hit);
+    const hit = this.raycaster.intersectObjects(hits, false)[0];
+    if (hit) {
+      const u = this.battle.unit(hit.object.userData.unit);
+      if (u && !u.dead) return u.pos;
+    }
+    const p = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, p)) return null;
+    const pos = { x: Math.round(p.x), y: Math.round(p.z) };
+    return this.battle.grid.inBounds(pos) ? pos : null;
+  }
+
+  private onHover(e: PointerEvent): void {
+    const t = this.tileAt(e);
+    if ((t && this.hover && samePos(t, this.hover)) || (!t && !this.hover)) return;
+    this.hover = t;
+    if (!this.busy) this.drawOverlay();
+  }
+
+  private onClick(e: PointerEvent): void {
+    if (this.busy || this.battle.phase !== 'player' || this.battle.outcome) return;
+    const tile = this.tileAt(e);
+    if (!tile) return;
+    const u = this.selected;
+    const clicked = this.battle.unitAt(tile);
+    const visibleEnemy = clicked && clicked.team === 'enemy' && this.vision.has(key(clicked.pos)) ? clicked : null;
+
+    if (clicked && clicked.team === 'player' && (!this.mode || ABILITIES[this.mode].target !== 'ally')) {
+      this.select(clicked);
+      return;
+    }
+    if (!u) return;
+
+    if (this.mode) {
+      const def = ABILITIES[this.mode];
+      if (def.target === 'enemy' && visibleEnemy) {
+        if (!(this.battle.abilityTargets(u, this.mode) as Unit[]).includes(visibleEnemy)) return;
+        if (this.preview?.target === visibleEnemy) return void this.act(this.mode, visibleEnemy);
+        this.setPreview(this.mode, visibleEnemy);
+        return;
+      }
+      if (def.target === 'ally' && clicked && clicked.team === 'player') {
+        if ((this.battle.abilityTargets(u, this.mode) as Unit[]).includes(clicked)) void this.act(this.mode, clicked);
+        return;
+      }
+      if (def.target === 'tile' && (this.battle.abilityTargets(u, this.mode) as Pos[]).some((t) => samePos(t, tile))) {
+        void this.act(this.mode, tile);
+      }
+      return;
+    }
+
+    if (visibleEnemy) {
+      const primary = u.template.abilities.includes('strike') ? 'strike' : 'shoot';
+      if (!this.battle.cannotUse(u, primary) && (this.battle.abilityTargets(u, primary) as Unit[]).includes(visibleEnemy)) {
+        this.mode = primary;
+        this.setPreview(primary, visibleEnemy);
+      }
+      return;
+    }
+    if (this.battle.moveOptions(u).has(key(tile))) void this.run(this.battle.move(u, tile));
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (document.getElementById('overlay')!.classList.contains('show')) return;
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      this.keys.add(k);
+      return;
+    }
+    if (k === 'q') this.yawGoal += Math.PI / 2;
+    if (k === 'e') this.yawGoal -= Math.PI / 2;
+    if (e.key === 'Escape') return this.cancel();
+    if (e.key === 'Enter') return void this.endPlayerTurn();
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      return this.cycle();
+    }
+    const n = Number(e.key);
+    if (n >= 1 && n <= 9 && this.selected) {
+      const id = this.selected.template.abilities[n - 1];
+      if (id) this.chooseAbility(id);
+    }
+  }
+
+  private cancel(): void {
+    this.mode = null;
+    this.preview = null;
+    this.refresh();
+  }
+
+  private cycle(): void {
+    const squad = this.battle.living('player');
+    const ready = squad.filter((u) => u.ap > 0);
+    const list = ready.length ? ready : squad;
+    if (!list.length) return;
+    const i = this.selected ? list.indexOf(this.selected) : -1;
+    this.select(list[(i + 1) % list.length]);
+  }
+
+  private select(u: Unit | null): void {
+    if (this.busy || (u && (u.dead || u.team !== 'player'))) return;
+    this.selected = u;
+    this.mode = null;
+    this.preview = null;
+    if (u) this.focus(u.pos);
+    this.refresh();
+  }
+
+  private focus(p: Pos): void {
+    this.goal.set(p.x, 0, p.y);
+  }
+
+  private chooseAbility(id: AbilityId): void {
+    const u = this.selected;
+    if (!u || this.busy || this.battle.cannotUse(u, id)) return;
+    const def = ABILITIES[id];
+    if (def.target === 'none') return void this.act(id);
+    if (this.mode === id) return this.cancel();
+    this.mode = id;
+    this.preview = null;
+    const targets = this.battle.abilityTargets(u, id);
+    if (def.target === 'enemy' && targets.length) this.setPreview(id, targets[0] as Unit);
+    else this.refresh();
+  }
+
+  private setPreview(ability: AbilityId, target: Unit): void {
+    const u = this.selected!;
+    const hc =
+      ability === 'blood_curse'
+        ? { chance: 100, crit: 0, cover: 0 as const, flanked: false, breakdown: [['Curse always lands', 100]] as [string, number][] }
+        : this.battle.hitChance(u, target, { melee: ability === 'strike' });
+    this.preview = { target, hc, ability };
+    const t = this.tokens.get(u.id);
+    if (t) this.face(t, target.pos);
+    this.refresh();
+  }
+
+  // ------------------------------------------------------------ actions
+
+  private async act(id: AbilityId, target?: Unit | Pos): Promise<void> {
+    const u = this.selected;
+    if (!u) return;
+    this.mode = null;
+    this.preview = null;
+    await this.run(this.battle.useAbility(u, id, target));
+  }
+
+  /** Plays out a player action, then hands over to the enemy if the squad is spent. */
+  private async run(events: BattleEvent[]): Promise<void> {
+    this.busy = true;
+    this.refresh();
+    const actor = this.selected;
+    await this.play(events);
+    this.busy = false;
+    if (this.battle.outcome) return this.finish();
+    if (this.selected?.dead) this.selected = null;
+    // A soldier who just acted but still holds a free action (Action Surge) stays selected and the turn waits.
+    if (actor && !actor.dead && actor.ap === 0 && this.battle.hasFreeActionLeft(actor)) {
+      this.selected = actor;
+      this.refresh();
+      return;
+    }
+    if (!this.selected || this.selected.ap === 0) {
+      const next = this.battle.living('player').find((s) => s.ap > 0);
+      if (next) {
+        this.selected = next;
+        this.focus(next.pos);
+      }
+    }
+    this.refresh();
+    if (this.battle.living('player').every((s) => s.ap === 0)) {
+      await sleep(400);
+      await this.endPlayerTurn();
+    }
+  }
+
+  private async endPlayerTurn(): Promise<void> {
+    if (this.busy || this.battle.phase !== 'player' || this.battle.outcome) return;
+    this.busy = true;
+    this.mode = null;
+    this.preview = null;
+    const enemyStart = this.battle.endPhase();
+    this.refresh();
+    this.hud.banner('Enemy Activity', true);
+    await sleep(900);
+    await this.play(enemyStart);
+    for (const e of [...this.battle.living('enemy')]) {
+      if (this.battle.outcome) break;
+      const events = takeEnemyTurn(this.battle, e);
+      if (!events.length) continue;
+      await this.play(events);
+      this.refresh();
+      await sleep(200);
+    }
+    if (this.battle.outcome) return this.finish();
+    const playerStart = this.battle.endPhase();
+    await this.play(playerStart);
+    if (this.battle.outcome) return this.finish();
+    this.busy = false;
+    this.hud.log(`Turn ${this.battle.turn}`, 'turn');
+    this.hud.banner('Your Turn');
+    this.select(this.battle.living('player')[0] ?? null);
+  }
+
+  private beginPlay(): void {
+    this.busy = false;
+    this.hud.log('Turn 1', 'turn');
+    this.hud.banner('Your Turn');
+    this.select(this.battle.living('player')[0] ?? null);
+  }
+
+  private finish(): void {
+    this.busy = true;
+    this.refresh();
+    const victory = this.battle.outcome === 'victory';
+    const result: BattleResult = {
+      victory,
+      mission: this.cfg.mission,
+      loot: victory ? [...this.battle.loot] : [],
+      squad: this.battle.units.filter((u) => u.soldierId).map((u) => ({ soldierId: u.soldierId!, kills: u.kills, downed: u.dead })),
+    };
+    if (victory) for (const u of this.battle.living('player')) void this.tokens.get(u.id)?.fig?.play('Cheer', { hold: true });
+    setTimeout(() => this.hud.showOutcome(victory, this.cfg.mission, result.loot, () => this.cfg.onEnd(result)), 900);
+  }
+
+  // ------------------------------------------------------------ animation
+
+  private shown(u: Unit, p: Pos): boolean {
+    return u.team === 'player' || this.vision.has(key(p));
+  }
+
+  private float(p: Pos, text: string, color: number, big = false): void {
+    const obj = this.label(p, 1.4, text, big ? 'fx-float big' : 'fx-float', hex(color));
+    this.fxLabels = this.fxLabels.filter((l) => l !== obj);
+    const y0 = obj.position.y;
+    void tween(1300, (t) => {
+      obj.position.y = y0 + t * 0.8;
+      obj.element.style.opacity = String(1 - t * t);
+    }, easeOut).then(() => {
+      obj.element.remove();
+      obj.removeFromParent();
+    });
+  }
+
+  private async play(events: BattleEvent[]): Promise<void> {
+    for (const ev of events) {
+      const unit = 'unit' in ev ? this.battle.unit(ev.unit) : undefined;
+      const tok = unit ? this.tokens.get(unit.id) : undefined;
+      switch (ev.type) {
+        case 'move': {
+          if (!unit || !tok) break;
+          const visible = ev.path.some((p) => this.shown(unit, p));
+          tok.root.visible = visible;
+          if (!visible) {
+            this.place(tok, ev.path[ev.path.length - 1]);
+            break;
+          }
+          if (unit.team === 'enemy') this.focus(ev.path[ev.path.length - 1]);
+          void tok.fig?.play('Running_A', { loop: true, fade: 0.12 });
+          for (let i = 1; i < ev.path.length; i++) {
+            const from = ev.path[i - 1];
+            const to = ev.path[i];
+            tok.root.visible = this.shown(unit, to) || this.shown(unit, from);
+            this.face(tok, to);
+            await tween(170, (t) => tok.root.position.set(from.x + (to.x - from.x) * t, 0, from.y + (to.y - from.y) * t));
+          }
+          void tok.fig?.play('Idle', { loop: true, fade: 0.2 });
+          if (unit.team === 'player') this.focus(unit.pos);
+          break;
+        }
+        case 'teleport': {
+          if (!tok) break;
+          const s0 = tok.root.scale.clone();
+          await tween(200, (t) => tok.root.scale.set(s0.x * (1 - t * 0.8), s0.y * (1 + t), s0.z * (1 - t * 0.8)));
+          this.place(tok, ev.to);
+          this.burst(ev.to, 0x9fd8ff, 0.6);
+          await tween(200, (t) => tok.root.scale.set(s0.x * (0.2 + t * 0.8), s0.y * (2 - t), s0.z * (0.2 + t * 0.8)));
+          tok.root.scale.copy(s0);
+          this.vision = this.battle.playerVision();
+          this.drawFog();
+          break;
+        }
+        case 'attack':
+          await this.animateAttack(ev);
+          break;
+        case 'damage':
+          if (!unit || !tok) break;
+          tok.hp = ev.hpAfter;
+          tok.shield = ev.shieldAfter;
+          this.drawBar(unit, tok);
+          this.float(unit.pos, `-${ev.damage}`, COLORS.crimson);
+          if (!unit.dead) void tok.fig?.play('Hit_A');
+          this.shake = 0.15;
+          await sleep(250);
+          break;
+        case 'heal':
+          if (!unit || !tok) break;
+          tok.hp = ev.hpAfter;
+          this.drawBar(unit, tok);
+          this.float(unit.pos, `+${ev.amount}`, COLORS.heal);
+          this.burst(unit.pos, COLORS.heal, 0.5);
+          await sleep(450);
+          break;
+        case 'shield':
+          if (!unit || !tok) break;
+          tok.shield = ev.shieldAfter;
+          this.drawBar(unit, tok);
+          this.float(unit.pos, `+${ev.amount} ward`, COLORS.ward);
+          this.burst(unit.pos, COLORS.ward, 0.5);
+          await sleep(450);
+          break;
+        case 'status':
+          if (!unit || !tok) break;
+          this.drawBar(unit, tok);
+          if (this.shown(unit, unit.pos)) {
+            this.float(unit.pos, ev.text, COLORS.gold);
+            if (unit.team === 'player' && unit === this.selected) void tok.fig?.play('Spellcast_Raise', { speed: 1.4 });
+            await sleep(400);
+          }
+          break;
+        case 'death': {
+          if (!tok) break;
+          tok.dead = true;
+          tok.label.style.display = 'none';
+          if (tok.fig) {
+            await tok.fig.play('Death_A', { hold: true });
+            await sleep(500);
+            await tween(600, (t) => tok.fig!.setOpacity(1 - t));
+          } else {
+            await tween(450, (t) => tok.root.scale.setScalar(1 - t * 0.8));
+          }
+          tok.root.visible = false;
+          break;
+        }
+        case 'aoe':
+          await this.explosion(ev.center, ev.color ?? 0xff8a3d);
+          break;
+        case 'tile':
+          this.buildProps();
+          break;
+        case 'spawn': {
+          if (!unit) break;
+          const t = this.makeToken(unit);
+          t.root.visible = this.shown(unit, unit.pos);
+          if (t.fig && /skeleton/.test(unit.template.id) && t.root.visible) {
+            await t.fig.play('Spawn_Ground');
+          } else {
+            t.fig?.setOpacity(0);
+            await tween(400, (k) => t.fig?.setOpacity(k));
+            t.fig?.setOpacity(1);
+          }
+          break;
+        }
+        case 'alert':
+          this.hud.banner('Contact!', true);
+          this.vision = this.battle.playerVision();
+          this.drawFog();
+          await sleep(600);
+          break;
+        case 'loot': {
+          const item = ITEMS[ev.item];
+          if (!unit || !item) break;
+          this.float(unit.pos, `⚜ ${item.name}`, parseInt(RARITY_COLOR[item.rarity].slice(1), 16));
+          this.hud.log(`${unit.name} dropped ${item.name}.`);
+          await sleep(400);
+          break;
+        }
+        case 'log':
+          this.hud.log(ev.text);
+          break;
+      }
+    }
+  }
+
+  private async animateAttack(ev: Extract<BattleEvent, { type: 'attack' }>): Promise<void> {
+    const att = this.battle.unit(ev.attacker);
+    const tgt = this.battle.unit(ev.target);
+    if (!att || !tgt) return;
+    const at = this.tokens.get(att.id)!;
+    const tt = this.tokens.get(tgt.id)!;
+    tt.root.visible = true;
+    at.root.visible = true;
+    this.face(at, tgt.pos);
+    if (!tgt.dead) this.face(tt, att.pos);
+    if (att.team === 'enemy') this.focus({ x: (att.pos.x + tgt.pos.x) / 2, y: (att.pos.y + tgt.pos.y) / 2 });
+    const clip = attackClip(att, ev.melee);
+    if (ev.melee) {
+      const o = at.root.position.clone();
+      const toward = new THREE.Vector3(tgt.pos.x, 0, tgt.pos.y).sub(o).multiplyScalar(0.35);
+      const swing = at.fig?.play(clip, { speed: 1.3 }) ?? sleep(300);
+      await tween(180, (t) => at.root.position.copy(o).addScaledVector(toward, t), easeOut);
+      await sleep(160);
+      void tween(220, (t) => at.root.position.copy(o).addScaledVector(toward, 1 - t), easeInOut);
+      await Promise.race([swing, sleep(250)]);
+    } else {
+      void at.fig?.play(clip, { speed: 1.2 });
+      await sleep(at.fig ? 380 : 120);
+      const caster = isCaster(att);
+      const color = att.team === 'player' ? (caster ? 0xff8a3d : 0xffd27a) : att.template.id.startsWith('claw') ? 0x3ee08f : att.template.id.startsWith('pf') ? 0xfff0c0 : 0xc56bff;
+      const from = at.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)).add(new THREE.Vector3(Math.sin(at.root.rotation.y), 0, Math.cos(at.root.rotation.y)).multiplyScalar(0.3));
+      const to = tt.root.position.clone().add(new THREE.Vector3(0, 0.55, 0));
+      if (!ev.hit) to.add(new THREE.Vector3((Math.random() - 0.5) * 1.4, Math.random() * 0.6, (Math.random() - 0.5) * 1.4));
+      await this.bolt(from, to, color, caster);
+    }
+    tt.hp = ev.hpAfter;
+    tt.shield = ev.shieldAfter;
+    this.drawBar(tgt, tt);
+    if (ev.hit) {
+      this.float(tgt.pos, ev.crit ? `CRIT -${ev.damage}` : `-${ev.damage}`, ev.crit ? COLORS.gold : COLORS.crimson, ev.crit);
+      this.shake = ev.crit ? 0.3 : 0.15;
+      if (!tgt.dead) void tt.fig?.play('Hit_A');
+    } else {
+      this.float(tgt.pos, 'MISS', COLORS.cream);
+      if (!tgt.dead) void tt.fig?.play('Dodge_Backward', { speed: 1.5 });
+    }
+    await sleep(380);
+  }
+
+  /** A glowing projectile with a short trail and a light that travels with it. */
+  private async bolt(from: THREE.Vector3, to: THREE.Vector3, color: number, big: boolean): Promise<void> {
+    const head = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.09 : 0.05, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const trailGeo = new THREE.CylinderGeometry(big ? 0.06 : 0.025, 0.005, 1, 8, 1, true);
+    trailGeo.translate(0, -0.5, 0);
+    trailGeo.rotateX(-Math.PI / 2);
+    const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const light = new THREE.PointLight(color, 6, 4, 1.5);
+    const g = new THREE.Group();
+    g.add(head, trail, light);
+    this.scene.add(g);
+    const dist = from.distanceTo(to);
+    const ms = Math.max(150, dist * 45);
+    await tween(ms, (t) => {
+      g.position.copy(from).lerp(to, t);
+      g.lookAt(to);
+      trail.scale.z = Math.min(1.2, dist * t);
+    });
+    this.scene.remove(g);
+    this.burst({ x: to.x, y: to.z }, color, big ? 0.5 : 0.25, to.y);
+  }
+
+  /** A quick flash of light and an expanding glow. */
+  private burst(p: Pos, color: number, size: number, y = 0.5): void {
+    const m = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const s = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), m);
+    const light = new THREE.PointLight(color, 10, 4, 1.5);
+    s.position.set(p.x, y, p.y);
+    light.position.copy(s.position);
+    this.scene.add(s, light);
+    void tween(350, (t) => {
+      s.scale.setScalar(size * (0.3 + t));
+      m.opacity = 1 - t;
+      light.intensity = 10 * (1 - t);
+    }, easeOut).then(() => this.scene.remove(s, light));
+  }
+
+  private async explosion(c: Pos, color: number): Promise<void> {
+    const core = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48), new THREE.MeshBasicMaterial({ color: COLORS.gold, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    const light = new THREE.PointLight(color, 40, 10, 1.4);
+    const g = new THREE.Group();
+    g.position.set(c.x, 0.4, c.y);
+    ring.position.y = -0.35;
+    light.position.y = 0.6;
+    g.add(core, shell, ring, light);
+    this.scene.add(g);
+    this.shake = 0.4;
+    await tween(520, (t) => {
+      core.scale.setScalar(0.2 + t * 0.9);
+      shell.scale.setScalar(0.3 + t * 1.6);
+      ring.scale.setScalar(0.3 + t * 1.8);
+      (core.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      (shell.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - t);
+      (ring.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      light.intensity = 40 * (1 - t);
+    }, easeOut);
+    this.scene.remove(g);
+  }
+}

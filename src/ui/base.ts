@@ -37,11 +37,15 @@ import {
 import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
 
-type Room = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
+export type Room = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
 
 export interface BaseCallbacks {
   onLaunch(mission: Mission, soldiers: Soldier[]): void;
   onNewCampaign(): void;
+  /** The 3D tower frames this room (or the whole tower when null). */
+  onView?(room: Room | null, panelOpen: boolean): void;
+  /** The roster changed (hires, renames), so the tower's figures should be rebuilt. */
+  onChange?(): void;
 }
 
 const esc = (s: string): string =>
@@ -72,6 +76,7 @@ export class BaseView {
   private c: Campaign;
   private cb: BaseCallbacks;
   private room: Room = 'war';
+  private panelOpen = true;
   private selectedSoldier: string | null = null;
   private selectedMission: string | null = null;
   private squad = new Set<string>();
@@ -103,6 +108,14 @@ export class BaseView {
     this.render();
   }
 
+  /** Opens a room's panel, as when it is clicked in the 3D tower. */
+  setRoom(room: Room): void {
+    this.room = room;
+    this.panelOpen = true;
+    this.slotPicker = null;
+    this.render();
+  }
+
   hide(): void {
     this.root.style.display = 'none';
   }
@@ -131,7 +144,10 @@ export class BaseView {
           <span><b>${c.missionsWon}</b> victories</span>
           <span><b>${c.soldiers.length}</b> soldiers</span>
         </div>
-        <button class="link-btn" data-act="new-campaign">New campaign</button>
+        <div class="top-btns">
+          <button class="link-btn" data-act="toggle-panel">${this.panelOpen ? 'Tower view' : 'Open panel'}</button>
+          <button class="link-btn" data-act="new-campaign">New campaign</button>
+        </div>
       </header>
       <nav class="rooms">
         ${nav
@@ -142,12 +158,13 @@ export class BaseView {
               }</button>`,
           )
           .join('')}
-        <div class="rooms-art"></div>
+        <div class="rooms-hint">Click a room in the tower to open it. Use Tower view to see the whole Spire.</div>
       </nav>
-      <main class="room">${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}${this.roomHtml()}</main>
+      <main class="room${this.panelOpen ? '' : ' closed'}"><button class="panel-close" data-act="toggle-panel" aria-label="Close panel">✕</button>${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}${this.roomHtml()}</main>
       ${this.modal ? `<div class="modal-back"><div class="modal">${this.modal}</div></div>` : ''}
       ${this.levelUp ? `<div class="modal-back"><div class="modal wide">${this.levelUpHtml()}</div></div>` : ''}`;
     this.flash = '';
+    this.cb.onView?.(this.panelOpen ? this.room : null, this.panelOpen);
   }
 
   private roomHtml(): string {
@@ -476,7 +493,11 @@ export class BaseView {
     switch (el.dataset.act) {
       case 'room':
         this.room = id as Room;
+        this.panelOpen = true;
         this.slotPicker = null;
+        break;
+      case 'toggle-panel':
+        this.panelOpen = !this.panelOpen;
         break;
       case 'new-campaign':
         this.modal = `<h2>Start a new campaign?</h2><p>This replaces your current progress.</p>
@@ -519,6 +540,7 @@ export class BaseView {
         if (this.selectedSoldier) equip(c, this.selectedSoldier, Number(id));
         this.slotPicker = null;
         this.save();
+        this.cb.onChange?.();
         break;
       case 'unequip':
         if (this.selectedSoldier) unequip(c, this.selectedSoldier, 'armor');
@@ -562,6 +584,7 @@ export class BaseView {
       case 'hire':
         err(recruit(c, Number(id)));
         this.save();
+        this.cb.onChange?.();
         break;
       default:
         return;

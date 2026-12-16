@@ -37,6 +37,9 @@ body {
 }
 
 #shell {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
   display: grid;
   grid-template-columns: 230px 1fr 270px;
   grid-template-rows: 56px 1fr 128px;
@@ -128,19 +131,135 @@ body {
 }
 
 /* ---------- Game canvas ---------- */
+/* The battlefield fills the window behind the HUD panels. */
 #game {
-  grid-area: game;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--gold-dim);
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: auto;
   background: #070b16;
 }
 
-#game canvas {
-  display: block;
+#roster,
+#side,
+#actionbar,
+#topbar,
+#shell > * {
+  pointer-events: auto;
+}
+
+#shell > #game {
+  pointer-events: auto;
+}
+
+/* Panels let the 3D world show through. */
+#roster,
+#side,
+#actionbar,
+#topbar {
+  background: linear-gradient(180deg, rgba(21, 29, 51, 0.86), rgba(13, 19, 36, 0.9)) !important;
+  backdrop-filter: blur(3px);
+}
+
+#side {
+  align-self: start;
+  max-height: 100%;
+}
+
+#roster {
+  align-self: start;
+  max-height: 100%;
+}
+
+/* ---------- 3D labels ---------- */
+.unit-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.unit-label .hpbar {
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  background: rgba(5, 7, 13, 0.8);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+}
+
+.unit-label .hpbar i {
+  width: 5px;
+  height: 6px;
+  background: var(--gold);
+}
+
+.unit-label.enemy .hpbar i.on {
+  background: var(--emerald);
+}
+
+.unit-label .hpbar i.off {
+  background: #333;
+}
+
+.unit-label .hpbar i.ward {
+  background: var(--ward);
+}
+
+.unit-label .tags {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gold);
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.fx-label {
+  pointer-events: none;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.fx-chance {
+  font-family: var(--display);
+  font-size: 16px;
+  padding: 1px 6px;
+  color: var(--cream);
+  background: rgba(11, 16, 32, 0.9);
+  border: 1px solid var(--crimson);
+}
+
+.fx-chance.active {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.fx-warn {
+  font-size: 12px;
+  padding: 2px 6px;
+  color: var(--cream);
+  background: #7a1d17;
+}
+
+.fx-cover {
+  font-size: 18px;
+  color: var(--ward);
+  text-shadow: 0 0 4px #000;
+}
+
+.fx-cover.half {
+  opacity: 0.75;
+}
+
+.fx-float {
+  font-family: var(--display);
+  font-size: 20px;
+  text-shadow: 0 0 4px #05070d, 0 0 4px #05070d, 0 2px 0 #05070d;
+}
+
+.fx-float.big {
+  font-size: 28px;
 }
 
 /* ---------- Roster ---------- */

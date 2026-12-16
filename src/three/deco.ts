@@ -1,0 +1,437 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+/**
+ * Procedural Art Deco kit: materials, canvas textures, towers, a skyline, lamps, and an airship.
+ * The palette leans on undersea teal and brass (BioShock) and warm noir amber (Grim Fandango).
+ */
+export const PALETTE = {
+  night: 0x070b16,
+  deep: 0x0a1a24,
+  teal: 0x2bb3a3,
+  tealDeep: 0x0f3a40,
+  brass: 0xb8892f,
+  gold: 0xd4af37,
+  amber: 0xffb45a,
+  cream: 0xf2e6c9,
+  stone: 0x1c2436,
+  stoneLight: 0x2a344c,
+  crimson: 0xd0463b,
+  neonPink: 0xff5d8f,
+};
+
+let envTex: THREE.Texture | null = null;
+/** A soft studio reflection map so brass actually reads as metal. */
+export function environment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  if (envTex) return envTex;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  return envTex;
+}
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(...repeat);
+  }
+  return t;
+}
+
+const css = (c: number, a = 1) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
+
+function rng(seed: number): () => number {
+  let s = seed % 2147483647 || 1;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+// ------------------------------------------------------------ textures
+
+const cache = new Map<string, THREE.Texture>();
+function cached(key: string, make: () => THREE.Texture): THREE.Texture {
+  let t = cache.get(key);
+  if (!t) cache.set(key, (t = make()));
+  return t;
+}
+
+/** Terrazzo floor tile with a brass inlay border and a quarter sunburst in one corner. */
+export function floorTexture(alt: boolean): THREE.Texture {
+  return cached(`floor${alt}`, () =>
+    canvasTexture(256, 256, (g) => {
+      g.fillStyle = alt ? '#13232c' : '#172b33';
+      g.fillRect(0, 0, 256, 256);
+      const r = rng(alt ? 11 : 23);
+      for (let i = 0; i < 900; i++) {
+        g.fillStyle = css([0x2c4a52, 0x0c1a20, 0x3a5a5e, 0x5a4a2a][Math.floor(r() * 4)], 0.6);
+        g.fillRect(r() * 256, r() * 256, 1 + r() * 3, 1 + r() * 3);
+      }
+      g.strokeStyle = css(PALETTE.gold, 0.55);
+      g.lineWidth = 4;
+      g.strokeRect(4, 4, 248, 248);
+      g.lineWidth = 1.5;
+      g.strokeStyle = css(PALETTE.gold, 0.35);
+      g.strokeRect(14, 14, 228, 228);
+      if (alt) {
+        g.strokeStyle = css(PALETTE.gold, 0.3);
+        for (let i = 0; i <= 8; i++) {
+          const a = (i / 8) * (Math.PI / 2);
+          g.beginPath();
+          g.moveTo(14, 14);
+          g.lineTo(14 + Math.cos(a) * 70, 14 + Math.sin(a) * 70);
+          g.stroke();
+        }
+        g.beginPath();
+        g.arc(14, 14, 70, 0, Math.PI / 2);
+        g.stroke();
+      }
+    }),
+  );
+}
+
+/** A tower face: dark stone with fluted columns and lit windows. Returns colour and glow maps. */
+export function facadeTextures(seed: number): { map: THREE.Texture; glow: THREE.Texture } {
+  const r1 = rng(seed);
+  const lit: [number, number, number][] = [];
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 6; x++) {
+      const v = r1();
+      if (v > 0.55) lit.push([x, y, v > 0.92 ? PALETTE.teal : PALETTE.amber]);
+    }
+  const draw = (glow: boolean) => (g: CanvasRenderingContext2D) => {
+    g.fillStyle = glow ? '#000' : '#1a2234';
+    g.fillRect(0, 0, 128, 256);
+    if (!glow) {
+      for (let x = 0; x < 128; x += 21) {
+        g.fillStyle = '#232d44';
+        g.fillRect(x + 2, 0, 3, 256);
+      }
+    }
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 6; x++) {
+        const l = lit.find((p) => p[0] === x && p[1] === y);
+        g.fillStyle = l ? css(l[2], glow ? 1 : 0.9) : glow ? '#000' : '#0b1020';
+        g.fillRect(6 + x * 21, 6 + y * 16, 12, 9);
+      }
+  };
+  return {
+    map: cached(`facade${seed}`, () => canvasTexture(128, 256, draw(false))),
+    glow: cached(`facadeGlow${seed}`, () => canvasTexture(128, 256, draw(true))),
+  };
+}
+
+/** Relief panel for battlefield pillars: chevrons and a sunburst over a vertical flute. */
+export function panelTexture(): THREE.Texture {
+  return cached('panel', () =>
+    canvasTexture(128, 256, (g) => {
+      const grad = g.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#2a3550');
+      grad.addColorStop(1, '#151c2c');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 256);
+      g.strokeStyle = css(PALETTE.gold, 0.7);
+      g.lineWidth = 3;
+      g.strokeRect(6, 6, 116, 244);
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 4; i++) {
+        g.beginPath();
+        g.moveTo(16, 40 + i * 12);
+        g.lineTo(64, 20 + i * 12);
+        g.lineTo(112, 40 + i * 12);
+        g.stroke();
+      }
+      for (let i = 0; i <= 10; i++) {
+        const a = Math.PI + (i / 10) * Math.PI;
+        g.beginPath();
+        g.moveTo(64, 236);
+        g.lineTo(64 + Math.cos(a) * 46, 236 + Math.sin(a) * 46);
+        g.stroke();
+      }
+      g.fillStyle = css(PALETTE.gold, 0.18);
+      for (let x = 24; x < 110; x += 16) g.fillRect(x, 96, 4, 110);
+    }),
+  );
+}
+
+// ------------------------------------------------------------ materials
+
+const mats = new Map<string, THREE.Material>();
+function mat<T extends THREE.Material>(key: string, make: () => T): T {
+  let m = mats.get(key) as T | undefined;
+  if (!m) mats.set(key, (m = make()));
+  return m;
+}
+
+export const brass = () => mat('brass', () => new THREE.MeshStandardMaterial({ color: PALETTE.brass, metalness: 0.95, roughness: 0.32 }));
+export const darkBrass = () => mat('darkBrass', () => new THREE.MeshStandardMaterial({ color: 0x6a4e1e, metalness: 0.9, roughness: 0.45 }));
+export const stone = () => mat('stone', () => new THREE.MeshStandardMaterial({ color: PALETTE.stone, roughness: 0.85, metalness: 0.1 }));
+export const stoneLight = () => mat('stoneLight', () => new THREE.MeshStandardMaterial({ color: PALETTE.stoneLight, roughness: 0.8, metalness: 0.15 }));
+export const panel = () => mat('panel', () => new THREE.MeshStandardMaterial({ map: panelTexture(), roughness: 0.7, metalness: 0.25 }));
+export const glowMat = (color: number, intensity = 2.2) =>
+  mat(`glow${color}${intensity}`, () => new THREE.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: intensity, roughness: 1 }));
+export const leaf = () => mat('leaf', () => new THREE.MeshStandardMaterial({ color: 0x2f6b4a, roughness: 0.9, flatShading: true }));
+export const velvet = (color: number) => mat(`velvet${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
+
+// ------------------------------------------------------------ builders
+
+const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh => {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  mesh.position.set(x, y + h / 2, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+};
+export { box };
+
+/** A battlefield pillar: relief panels, a brass cap, and a stepped crown. Origin at the floor centre. */
+export function pillar(h: number): THREE.Group {
+  const g = new THREE.Group();
+  g.add(box(0.96, h, 0.96, panel()));
+  g.add(box(1.0, 0.08, 1.0, brass(), 0, h - 0.02, 0));
+  g.add(box(1.0, 0.12, 1.0, darkBrass(), 0, 0, 0));
+  if (h > 1) {
+    g.add(box(0.62, 0.22, 0.62, stoneLight(), 0, h + 0.06, 0));
+    g.add(box(0.66, 0.04, 0.66, brass(), 0, h + 0.28, 0));
+    g.add(box(0.3, 0.18, 0.3, stoneLight(), 0, h + 0.32, 0));
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), glowMat(PALETTE.amber, 3));
+    orb.position.set(0, h + 0.58, 0);
+    g.add(orb);
+  }
+  // Brass fins down each corner.
+  for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g.add(box(0.05, h - 0.1, 0.05, brass(), x * 0.48, 0.05, z * 0.48));
+  return g;
+}
+
+/** Low cover: a brass planter with a clipped hedge, or a deco bench. */
+export function planter(seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const r = rng(seed + 3);
+  if (r() > 0.4) {
+    g.add(box(0.84, 0.42, 0.84, darkBrass()));
+    g.add(box(0.88, 0.05, 0.88, brass(), 0, 0.42, 0));
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22 + r() * 0.08, 0), leaf());
+      b.position.set((r() - 0.5) * 0.4, 0.58 + r() * 0.08, (r() - 0.5) * 0.4);
+      b.castShadow = true;
+      g.add(b);
+    }
+  } else {
+    g.add(box(0.9, 0.3, 0.6, velvet(0x6a1e2a)));
+    g.add(box(0.9, 0.3, 0.14, velvet(0x5a1822), 0, 0.3, -0.23));
+    g.add(box(0.94, 0.05, 0.64, brass(), 0, 0.3, 0));
+    g.add(box(0.06, 0.55, 0.6, brass(), -0.45, 0, 0));
+    g.add(box(0.06, 0.55, 0.6, brass(), 0.45, 0, 0));
+    g.rotation.y = Math.floor(r() * 4) * (Math.PI / 2);
+  }
+  return g;
+}
+
+/** A deco street lamp with a glowing globe. Lights are added by the caller to keep the count down. */
+export function lamp(h = 1.5): THREE.Group {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, h, 8), brass());
+  pole.position.y = h / 2;
+  pole.castShadow = true;
+  g.add(pole);
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), glowMat(PALETTE.amber, 3.5));
+  globe.position.y = h + 0.08;
+  g.add(globe);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.12, 8), brass());
+  cap.position.y = h + 0.22;
+  g.add(cap);
+  return g;
+}
+
+/** A brass railing between two points, along the edge of a drop. */
+export function railing(a: THREE.Vector3, b: THREE.Vector3): THREE.Group {
+  const g = new THREE.Group();
+  const len = a.distanceTo(b);
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 6), brass());
+  top.position.copy(mid).setY(0.42);
+  top.lookAt(b.x, 0.42, b.z);
+  top.rotateX(Math.PI / 2);
+  g.add(top);
+  for (let i = 0; i <= 2; i++) {
+    const p = a.clone().lerp(b, i / 2);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6), brass());
+    post.position.set(p.x, 0.21, p.z);
+    g.add(post);
+  }
+  return g;
+}
+
+/** A distant tower with a stepped crown and a spire. */
+export function tower(seed: number, height: number, width: number): THREE.Group {
+  const g = new THREE.Group();
+  const r = rng(seed);
+  const tex = facadeTextures(1 + Math.floor(r() * 6));
+  const map = tex.map.clone();
+  const glow = tex.glow.clone();
+  for (const t of [map, glow]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(Math.max(1, Math.round(width / 3)), Math.max(1, Math.round(height / 9)));
+  }
+  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.85 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, width), m);
+  body.position.y = height / 2;
+  g.add(body);
+  let y = height;
+  let w = width;
+  const steps = 1 + Math.floor(r() * 3);
+  for (let i = 0; i < steps; i++) {
+    w *= 0.72;
+    const h = height * (0.06 + r() * 0.06);
+    const s = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m);
+    s.position.y = y + h / 2;
+    g.add(s);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, h * 0.08, w * 1.04), brass());
+    trim.position.y = y;
+    g.add(trim);
+    y += h;
+  }
+  if (r() > 0.35) {
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(w * 0.3, height * 0.18, 4), brass());
+    spire.position.y = y + height * 0.09;
+    spire.rotation.y = Math.PI / 4;
+    g.add(spire);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.15, w * 0.05), 8, 6), glowMat(r() > 0.5 ? PALETTE.crimson : PALETTE.teal, 4));
+    tip.position.y = y + height * 0.18;
+    g.add(tip);
+  }
+  return g;
+}
+
+/** A ring of towers around a centre, rising from the haze below. */
+export function skyline(center: THREE.Vector3, inner: number, outer: number, count: number, seed = 5, arc: [number, number] = [0, Math.PI * 2]): THREE.Group {
+  const g = new THREE.Group();
+  const r = rng(seed);
+  for (let i = 0; i < count; i++) {
+    const a = arc[0] + r() * (arc[1] - arc[0]);
+    const d = inner + r() * (outer - inner);
+    const h = 18 + r() * 40;
+    const w = 2.5 + r() * 4;
+    const t = tower(seed * 100 + i, h, w);
+    t.position.set(center.x + Math.cos(a) * d, -30 + r() * 10, center.z + Math.sin(a) * d);
+    t.rotation.y = Math.floor(r() * 4) * (Math.PI / 2);
+    g.add(t);
+  }
+  return g;
+}
+
+/** Searchlight beams sweeping the clouds, a staple of deco city skylines. */
+export function searchlight(color = 0xfff0c0): THREE.Mesh {
+  const geo = new THREE.ConeGeometry(2.2, 40, 16, 1, true);
+  geo.translate(0, -20, 0);
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  return new THREE.Mesh(geo, m);
+}
+
+/** An elemental-bound airship: a brass-trimmed hull, a deck cabin, and a ring of fire around it. */
+export function airship(): { group: THREE.Group; ring: THREE.Mesh; deckY: number } {
+  const g = new THREE.Group();
+  const hullPts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    hullPts.push(new THREE.Vector2(Math.sin(t * Math.PI) * 1.1 + 0.05, t * 7 - 3.5));
+  }
+  const hull = new THREE.Mesh(new THREE.LatheGeometry(hullPts, 20), new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.7, metalness: 0.2 }));
+  hull.rotation.z = Math.PI / 2;
+  hull.scale.set(1, 1, 0.75);
+  hull.position.y = -0.35;
+  hull.castShadow = true;
+  g.add(hull);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.12, 1.5), new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.8 }));
+  deck.position.y = 0.3;
+  deck.receiveShadow = true;
+  g.add(deck);
+  for (const z of [-0.75, 0.75]) g.add(box(6.2, 0.06, 0.06, brass(), 0, 0.62, z));
+  const cabin = box(1.6, 0.8, 1.1, stoneLight(), 1.6, 0.36, 0);
+  g.add(cabin);
+  g.add(box(1.7, 0.08, 1.2, brass(), 1.6, 1.16, 0));
+  for (let i = 0; i < 3; i++) g.add(box(0.22, 0.2, 0.02, glowMat(PALETTE.amber, 2.5), 1.1 + i * 0.5, 0.7, 0.56));
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 8), brass());
+  mast.position.set(-1.8, 1.2, 0);
+  g.add(mast);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.35), new THREE.MeshStandardMaterial({ color: PALETTE.gold, side: THREE.DoubleSide, emissive: 0x3a2a00 }));
+  flag.position.set(-1.5, 1.9, 0);
+  g.add(flag);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.08, 10, 64),
+    new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff6a1a, emissiveIntensity: 2.2, roughness: 1 }),
+  );
+  ring.scale.set(4.1, 1.7, 1);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.05;
+  g.add(ring);
+  const fireLight = new THREE.PointLight(0xff7a2a, 10, 10, 1.6);
+  fireLight.position.y = 0.4;
+  g.add(fireLight);
+  return { group: g, ring, deckY: 0.36 };
+}
+
+/** A soft cloud billboard. */
+export function cloudTexture(): THREE.Texture {
+  return cached('cloud', () =>
+    canvasTexture(256, 128, (g) => {
+      const r = rng(9);
+      for (let i = 0; i < 18; i++) {
+        const x = 40 + r() * 176;
+        const y = 50 + r() * 40;
+        const rad = 20 + r() * 34;
+        const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+        grad.addColorStop(0, 'rgba(200,190,220,0.35)');
+        grad.addColorStop(1, 'rgba(200,190,220,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 256, 128);
+      }
+    }),
+  );
+}
+
+export function clouds(count: number, spread: number, y: number, seed = 3): THREE.Group {
+  const g = new THREE.Group();
+  const r = rng(seed);
+  const m = new THREE.SpriteMaterial({ map: cloudTexture(), color: 0x6a6090, transparent: true, depthWrite: false, opacity: 0.8 });
+  for (let i = 0; i < count; i++) {
+    const s = new THREE.Sprite(m);
+    s.position.set((r() - 0.5) * spread, y + (r() - 0.5) * 6, (r() - 0.5) * spread);
+    s.scale.set(14 + r() * 16, 6 + r() * 6, 1);
+    g.add(s);
+  }
+  return g;
+}
+
+/** Vertical gradient sky on a big inverted sphere. */
+export function sky(top: number, horizon: number, bottom: number): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(400, 32, 16);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { top: { value: new THREE.Color(top) }, horizon: { value: new THREE.Color(horizon) }, bottom: { value: new THREE.Color(bottom) } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader:
+      'uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; varying vec3 vP; void main(){ float h = vP.y; vec3 c = h > 0.0 ? mix(horizon, top, pow(h, 0.6)) : mix(horizon, bottom, pow(-h, 0.5)); gl_FragColor = vec4(c, 1.0); }',
+  });
+  const mesh = new THREE.Mesh(geo, m);
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
+/** Renderer with the colour pipeline every view shares. */
+export function makeRenderer(canvas?: HTMLCanvasElement): THREE.WebGLRenderer {
+  const r = new THREE.WebGLRenderer({ antialias: true, canvas, powerPreference: 'high-performance' });
+  r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = 0.95;
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = THREE.PCFSoftShadowMap;
+  return r;
+}
