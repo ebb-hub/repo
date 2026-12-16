@@ -7,7 +7,10 @@ import './ui/style.css';
 import Phaser from 'phaser';
 import { SKYBRIDGE } from './data/maps';
 import { BattleScene } from './scenes/BattleScene';
-import { COLORS, TILE } from './ui/theme';
+import { isoLayout } from './ui/iso';
+import { COLORS } from './ui/theme';
+
+const LAYOUT = isoLayout(SKYBRIDGE.layout[0].length, SKYBRIDGE.layout.length);
 
 async function boot(): Promise<void> {
   // Phaser draws text onto the canvas, so the fonts must be ready first.
@@ -17,8 +20,8 @@ async function boot(): Promise<void> {
   new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
-    width: SKYBRIDGE.layout[0].length * TILE,
-    height: SKYBRIDGE.layout.length * TILE,
+    width: LAYOUT.width,
+    height: LAYOUT.height,
     backgroundColor: COLORS.night,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     disableContextMenu: true,

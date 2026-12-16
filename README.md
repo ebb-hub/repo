@@ -1,6 +1,6 @@
 # Sharn Tactics
 
-A turn-based squad tactics game in the spirit of XCOM, set in the Art Deco towers of Sharn (Eberron).
+A turn-based squad tactics game in the spirit of XCOM, set in the Art Deco towers of Sharn (Eberron), seen from an angled isometric camera.
 It runs in a web browser and can be packaged as a desktop app for Windows, macOS, and Linux.
 
 ## Play it
@@ -19,6 +19,7 @@ npm run dev        # open http://localhost:5173
 | Attack | Click an enemy to preview the hit chance, click again to fire |
 | Abilities | Buttons in the bottom bar, or keys **1–9** |
 | Cancel | **Esc** or right-click |
+| Camera | Scroll wheel to zoom, **WASD**/arrow keys or right-drag to pan |
 | End turn | **Enter** or the End Turn button |
 
 ### Rules in brief

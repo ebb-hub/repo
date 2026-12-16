@@ -149,7 +149,7 @@ export class Hud {
       el.innerHTML = '<h3>Enemy activity</h3><div>The Emerald Claw is moving…</div>';
       return;
     }
-    el.innerHTML = `<h3>Orders</h3><div>Click a lit tile to move: <span style="color:var(--teal)">teal</span> costs one action, <span style="color:#e8a33d">amber</span> is a dash that uses both. Click an enemy to attack. <b>Tab</b> cycles soldiers.</div>`;
+    el.innerHTML = `<h3>Orders</h3><div>Click a lit tile to move: <span style="color:var(--teal)">teal</span> costs one action, <span style="color:#e8a33d">amber</span> is a dash that uses both. Click an enemy to attack. <b>Tab</b> cycles soldiers. Scroll to zoom; <b>WASD</b> or right-drag to pan.</div>`;
   }
 
   log(text: string, cls = ''): void {

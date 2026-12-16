@@ -1,5 +1,3 @@
-export const TILE = 48;
-
 export const COLORS = {
   night: 0x0b1020,
   floor: 0x131a2c,

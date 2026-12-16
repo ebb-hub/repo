@@ -7,35 +7,46 @@ import { Battle } from '../game/battle';
 import { key, samePos } from '../game/grid';
 import type { AbilityId, BattleEvent, HitChance, Pos, Unit } from '../game/types';
 import { Hud } from '../ui/hud';
-import { COLORS, FONTS, TILE, hex } from '../ui/theme';
+import { LOW_H, TH, TW, WALL_H, depthOf, diamond, isoLayout, toScreen, toTile, type IsoLayout } from '../ui/iso';
+import { COLORS, FONTS, hex } from '../ui/theme';
 
 interface Token {
   root: Phaser.GameObjects.Container;
-  body: Phaser.GameObjects.Graphics;
   bar: Phaser.GameObjects.Graphics;
   tag: Phaser.GameObjects.Text;
   hp: number;
   shield: number;
 }
 
-const center = (p: Pos) => ({ x: p.x * TILE + TILE / 2, y: p.y * TILE + TILE / 2 });
+type Pt = { x: number; y: number };
+const V = (pts: Pt[]) => pts as Phaser.Math.Vector2[];
+const FIGURE_H = 44;
 
-function polygon(sides: number, r: number, rotation = 0): Phaser.Math.Vector2[] {
-  const pts: Phaser.Math.Vector2[] = [];
-  for (let i = 0; i < sides; i++) {
-    const a = rotation + (i / sides) * Math.PI * 2;
-    pts.push(new Phaser.Math.Vector2(Math.cos(a) * r, Math.sin(a) * r));
-  }
-  return pts;
+/** Shades a colour toward black (f < 1) or white (f > 1). */
+function shade(c: number, f: number): number {
+  const ch = (s: number) => {
+    const v = (c >> s) & 0xff;
+    return Math.max(0, Math.min(255, Math.round(f <= 1 ? v * f : v + (255 - v) * (f - 1))));
+  };
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
+const EDGES: [Pos, number, number][] = [
+  [{ x: 1, y: 0 }, 1, 2],
+  [{ x: 0, y: 1 }, 2, 3],
+  [{ x: -1, y: 0 }, 3, 0],
+  [{ x: 0, y: -1 }, 0, 1],
+];
+
 export class BattleScene extends Phaser.Scene {
+  readonly layout: IsoLayout;
   private battle!: Battle;
   private hud: Hud;
-  private tilesG!: Phaser.GameObjects.Graphics;
+  private floorG!: Phaser.GameObjects.Graphics;
   private fogG!: Phaser.GameObjects.Graphics;
   private overlayG!: Phaser.GameObjects.Graphics;
   private selectG!: Phaser.GameObjects.Graphics;
+  private props = new Map<string, Phaser.GameObjects.Graphics>();
   private targetLabels: Phaser.GameObjects.Text[] = [];
   private tokens = new Map<string, Token>();
   private selected: Unit | null = null;
@@ -44,9 +55,11 @@ export class BattleScene extends Phaser.Scene {
   private hover: Pos | null = null;
   private vision = new Set<string>();
   private busy = true;
+  private panKeys?: Record<string, Phaser.Input.Keyboard.Key>;
 
   constructor() {
     super('battle');
+    this.layout = isoLayout(SKYBRIDGE.layout[0].length, SKYBRIDGE.layout.length);
     this.hud = new Hud({
       onAbility: (id) => this.chooseAbility(id),
       onEndTurn: () => void this.endPlayerTurn(),
@@ -56,31 +69,71 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  private at(p: Pos): Pt {
+    return toScreen(this.layout, p);
+  }
+
   create(): void {
     const squad = STARTING_SQUAD.map((m) => ({ template: CLASSES[m.classId], name: m.name }));
     this.battle = new Battle(SKYBRIDGE, squad);
     this.tokens.clear();
+    this.props.clear();
     this.targetLabels = [];
     this.selected = null;
     this.mode = null;
     this.preview = null;
     this.busy = true;
 
-    this.tilesG = this.add.graphics();
-    this.overlayG = this.add.graphics();
-    this.selectG = this.add.graphics();
-    this.fogG = this.add.graphics().setDepth(5);
-    this.drawTiles();
+    this.drawBackdrop();
+    this.floorG = this.add.graphics().setDepth(1);
+    this.fogG = this.add.graphics().setDepth(2);
+    this.overlayG = this.add.graphics().setDepth(3);
+    this.selectG = this.add.graphics().setDepth(4);
+    this.drawFloor();
+    this.drawProps();
     for (const u of this.battle.units) this.makeToken(u);
 
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onHover(p));
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onClick(p));
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => this.onKey(e));
+    this.setupCamera();
     this.time.addEvent({ delay: 50, loop: true, callback: () => this.drawSelection() });
 
     document.getElementById('log')!.innerHTML = '';
     this.refresh();
     this.hud.showBriefing();
+  }
+
+  /** RTS-style camera: scroll to zoom toward the cursor, WASD/arrow keys or right-drag to pan. */
+  private setupCamera(): void {
+    const cam = this.cameras.main;
+    cam.setZoom(1).setScroll(0, 0);
+    cam.setBounds(0, 0, this.layout.width, this.layout.height);
+    this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      const before = cam.getWorldPoint(p.x, p.y);
+      cam.setZoom(Phaser.Math.Clamp(cam.zoom * (dy > 0 ? 0.88 : 1.14), 1, 2.4));
+      cam.preRender();
+      const after = cam.getWorldPoint(p.x, p.y);
+      cam.scrollX += before.x - after.x;
+      cam.scrollY += before.y - after.y;
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!p.rightButtonDown()) return;
+      cam.scrollX -= (p.x - p.prevPosition.x) / cam.zoom;
+      cam.scrollY -= (p.y - p.prevPosition.y) / cam.zoom;
+    });
+    this.panKeys = this.input.keyboard?.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT') as Record<string, Phaser.Input.Keyboard.Key>;
+  }
+
+  update(_time: number, delta: number): void {
+    const k = this.panKeys;
+    if (!k) return;
+    const cam = this.cameras.main;
+    const step = (delta * 0.6) / cam.zoom;
+    if (k.W.isDown || k.UP.isDown) cam.scrollY -= step;
+    if (k.S.isDown || k.DOWN.isDown) cam.scrollY += step;
+    if (k.A.isDown || k.LEFT.isDown) cam.scrollX -= step;
+    if (k.D.isDown || k.RIGHT.isDown) cam.scrollX += step;
   }
 
   private beginPlay(): void {
@@ -92,63 +145,132 @@ export class BattleScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ drawing
 
-  private drawTiles(): void {
-    const g = this.tilesG;
+  /** Distant Sharn skyline and a sunburst, drawn once behind the battlefield. */
+  private drawBackdrop(): void {
+    const g = this.add.graphics().setDepth(0);
+    const { width, height } = this.layout;
+    const cx = width / 2;
+    g.lineStyle(2, COLORS.gold, 0.05);
+    for (let i = 0; i < 40; i++) {
+      const a = Math.PI + (i / 39) * Math.PI;
+      g.lineBetween(cx, height * 0.95, cx + Math.cos(a) * width, height * 0.95 + Math.sin(a) * width);
+    }
+    let x = 0;
+    let seed = 7;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    while (x < width) {
+      const w = 18 + rand() * 40;
+      const h = 60 + rand() * 220;
+      const top = height - h;
+      g.fillStyle(0x0d1428, 1).fillRect(x, top, w, h);
+      g.fillRect(x + w * 0.2, top - h * 0.08, w * 0.6, h * 0.08);
+      g.fillRect(x + w * 0.4, top - h * 0.16, w * 0.2, h * 0.08);
+      g.fillStyle(COLORS.gold, 0.12);
+      for (let wy = top + 8; wy < height - 6; wy += 11) if (rand() > 0.6) g.fillRect(x + 4 + rand() * (w - 10), wy, 2, 3);
+      x += w + 4 + rand() * 18;
+    }
+  }
+
+  private drawFloor(): void {
+    const g = this.floorG;
     const grid = this.battle.grid;
     g.clear();
     for (let y = 0; y < grid.height; y++) {
       for (let x = 0; x < grid.width; x++) {
-        const t = grid.tile({ x, y });
-        const px = x * TILE;
-        const py = y * TILE;
+        const p = { x, y };
+        const t = grid.tile(p);
+        const d = diamond(this.layout, p);
         if (t === 'void') {
-          g.fillStyle(COLORS.void, 1).fillRect(px, py, TILE, TILE);
-          g.lineStyle(1, COLORS.mist, 0.07);
-          for (let i = 0; i < 3; i++) {
-            const ly = py + 10 + i * 14 + ((x * 7 + y * 3) % 6);
-            g.lineBetween(px + 4 + ((x + i) % 3) * 4, ly, px + TILE - 6, ly);
-          }
-          // Brass railing along the edge of the drop.
-          g.lineStyle(2, COLORS.gold, 0.55);
-          if (grid.tile({ x, y: y - 1 }) === 'floor') g.lineBetween(px, py + 1, px + TILE, py + 1);
-          if (grid.tile({ x, y: y + 1 }) === 'floor') g.lineBetween(px, py + TILE - 1, px + TILE, py + TILE - 1);
-          if (grid.tile({ x: x - 1, y }) === 'floor') g.lineBetween(px + 1, py, px + 1, py + TILE);
-          if (grid.tile({ x: x + 1, y }) === 'floor') g.lineBetween(px + TILE - 1, py, px + TILE - 1, py + TILE);
+          g.fillStyle(COLORS.void, 0.85).fillPoints(V(d), true);
+          const c = this.at(p);
+          const wob = ((x * 5 + y * 3) % 7) - 3;
+          g.lineStyle(1, COLORS.mist, 0.08).lineBetween(c.x - 14, c.y + wob, c.x + 10, c.y + wob);
           continue;
         }
         const alt = (x + y) % 2 === 0;
-        g.fillStyle(alt ? COLORS.floorAlt : COLORS.floor, 1).fillRect(px, py, TILE, TILE);
-        g.lineStyle(1, COLORS.gold, 0.07).strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
-        if (alt && t === 'floor') {
-          g.fillStyle(COLORS.gold, 0.06);
-          g.fillTriangle(px + TILE / 2, py + 14, px + TILE - 14, py + TILE / 2, px + TILE / 2, py + TILE - 14);
-          g.fillTriangle(px + TILE / 2, py + 14, px + 14, py + TILE / 2, px + TILE / 2, py + TILE - 14);
-        }
-        if (t === 'wall') {
-          // A stepped ziggurat tower top, seen from above.
-          g.fillStyle(COLORS.wall, 1).fillRect(px, py, TILE, TILE);
-          g.fillStyle(COLORS.wallMid, 1).fillRect(px + 5, py + 5, TILE - 10, TILE - 10);
-          g.fillStyle(COLORS.wallTop, 1).fillRect(px + 11, py + 11, TILE - 22, TILE - 22);
-          g.lineStyle(1, COLORS.gold, 0.45).strokeRect(px + 5.5, py + 5.5, TILE - 11, TILE - 11);
-          g.lineStyle(1, COLORS.gold, 0.3).strokeRect(px + 11.5, py + 11.5, TILE - 23, TILE - 23);
-          g.lineStyle(1, COLORS.gold, 0.2);
-          for (let i = 1; i < 4; i++) g.lineBetween(px + 11 + i * 6.5, py + 12, px + 11 + i * 6.5, py + TILE - 12);
-        }
-        if (t === 'low') {
-          // A planter with a sunburst fan.
-          const cx = px + TILE / 2;
-          const by = py + TILE - 10;
-          g.fillStyle(COLORS.brass, 1).fillRect(px + 7, py + 12, TILE - 14, TILE - 20);
-          g.lineStyle(1, COLORS.gold, 0.9).strokeRect(px + 7.5, py + 12.5, TILE - 15, TILE - 21);
-          g.lineStyle(1, COLORS.gold, 0.75);
-          for (let i = 0; i <= 6; i++) {
-            const a = Math.PI + (i / 6) * Math.PI;
-            g.lineBetween(cx, by, cx + Math.cos(a) * 16, by + Math.sin(a) * 16);
+        g.fillStyle(alt ? COLORS.floorAlt : COLORS.floor, 1).fillPoints(V(d), true);
+        g.lineStyle(1, COLORS.gold, 0.1).strokePoints(V(d), true);
+        if (alt && t === 'floor') g.fillStyle(COLORS.gold, 0.07).fillPoints(V(diamond(this.layout, p, 0.62)), true);
+        // A brass railing and a sheer drop along any edge that meets the void.
+        for (const [dir, a, b] of EDGES) {
+          if (grid.tile({ x: x + dir.x, y: y + dir.y }) !== 'void') continue;
+          if (dir.x === 1 || dir.y === 1) {
+            g.fillStyle(0x0a0f1e, 1).fillPoints(V([d[a], d[b], { x: d[b].x, y: d[b].y + 26 }, { x: d[a].x, y: d[a].y + 26 }]), true);
           }
-          g.fillStyle(COLORS.gold, 1).fillCircle(cx, by, 3);
+          g.lineStyle(2, COLORS.gold, 0.8).lineBetween(d[a].x, d[a].y, d[b].x, d[b].y);
         }
       }
     }
+  }
+
+  /** Towers and cover are separate objects so they can be depth-sorted and faded when in the way. */
+  private drawProps(): void {
+    for (const g of this.props.values()) g.destroy();
+    this.props.clear();
+    const grid = this.battle.grid;
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const p = { x, y };
+        const t = grid.tile(p);
+        if (t !== 'wall' && t !== 'low') continue;
+        const g = this.add.graphics().setDepth(depthOf(p, 1));
+        const front = x === grid.width - 1 || y === grid.height - 1;
+        const edge = front || x === 0 || y === 0;
+        if (t === 'wall') this.drawTower(g, p, front ? 10 : edge ? WALL_H * 0.75 : WALL_H);
+        else this.drawPlanter(g, p);
+        this.props.set(key(p), g);
+      }
+    }
+  }
+
+  private drawBlock(g: Phaser.GameObjects.Graphics, p: Pos, inset: number, base: number, h: number, colors: [number, number, number]): Pt[][] {
+    const b = diamond(this.layout, p, inset, base);
+    const t = diamond(this.layout, p, inset, base + h);
+    const left = [b[3], b[2], t[2], t[3]];
+    const right = [b[2], b[1], t[1], t[2]];
+    g.fillStyle(colors[0], 1).fillPoints(V(left), true);
+    g.fillStyle(colors[1], 1).fillPoints(V(right), true);
+    g.fillStyle(colors[2], 1).fillPoints(V(t), true);
+    return [left, right, t];
+  }
+
+  /** A stepped Art Deco tower with fluted faces and gold trim. */
+  private drawTower(g: Phaser.GameObjects.Graphics, p: Pos, h: number): void {
+    const [left, right, top] = this.drawBlock(g, p, 0.04, 0, h, [0x1a2033, 0x262d45, 0x323a58]);
+    g.lineStyle(1, COLORS.gold, 0.22);
+    for (const face of [left, right]) {
+      for (let i = 1; i < 4; i++) {
+        const f = i / 4;
+        const bx = face[0].x + (face[1].x - face[0].x) * f;
+        const by = face[0].y + (face[1].y - face[0].y) * f;
+        g.lineBetween(bx, by - 3, bx, by - h + 6);
+      }
+    }
+    g.lineStyle(1.5, COLORS.gold, 0.65).strokePoints(V(top), true);
+    if (h >= WALL_H * 0.7) {
+      const [, , step] = this.drawBlock(g, p, 0.38, h, 7, [0x1f263c, 0x2c3450, 0x3b4466]);
+      g.lineStyle(1, COLORS.gold, 0.8).strokePoints(V(step), true);
+      const c = this.at(p);
+      g.fillStyle(COLORS.gold, 0.9).fillCircle(c.x, c.y - h - 7, 2);
+    }
+  }
+
+  /** A brass planter with a sunburst fan on each face. */
+  private drawPlanter(g: Phaser.GameObjects.Graphics, p: Pos): void {
+    const [left, right, top] = this.drawBlock(g, p, 0.18, 0, LOW_H, [0x5e4b28, 0x7a6338, 0x8f7845]);
+    g.lineStyle(1, COLORS.gold, 0.85).strokePoints(V(top), true);
+    for (const face of [left, right]) {
+      const mx = (face[0].x + face[1].x) / 2;
+      const my = (face[0].y + face[1].y) / 2 - 1;
+      g.lineStyle(1, COLORS.gold, 0.75);
+      for (let i = 0; i <= 4; i++) {
+        const a = Math.PI + (i / 4) * Math.PI;
+        g.lineBetween(mx, my, mx + Math.cos(a) * 9, my + Math.sin(a) * 8);
+      }
+    }
+    const c = this.at(p);
+    g.fillStyle(0x2f6b4a, 1).fillEllipse(c.x, c.y - LOW_H - 3, 22, 9);
+    g.fillStyle(0x3e8a5f, 1).fillEllipse(c.x - 3, c.y - LOW_H - 5, 12, 6);
   }
 
   private drawFog(): void {
@@ -157,36 +279,61 @@ export class BattleScene extends Phaser.Scene {
     const grid = this.battle.grid;
     for (let y = 0; y < grid.height; y++) {
       for (let x = 0; x < grid.width; x++) {
-        if (!this.vision.has(key({ x, y }))) g.fillStyle(0x02040a, 0.55).fillRect(x * TILE, y * TILE, TILE, TILE);
+        const p = { x, y };
+        if (!this.vision.has(key(p))) g.fillStyle(0x02040a, 0.5).fillPoints(V(diamond(this.layout, p)), true);
       }
     }
   }
 
+  /** Stylised standing figures: squad members in tailored coats, the Claw in hooded emerald cloaks. */
   private makeToken(u: Unit): Token {
-    const { x, y } = center(u.pos);
+    const s = this.at(u.pos);
     const body = this.add.graphics();
-    const r = 17;
+    const col = u.template.color;
+    body.fillStyle(0x000000, 0.35).fillEllipse(0, 0, 30, 12);
     if (u.team === 'player') {
-      body.fillStyle(0x000000, 0.35).fillPoints(polygon(8, r + 3, Math.PI / 8).map((p) => p.add({ x: 2, y: 3 } as Phaser.Math.Vector2)), true);
-      body.fillStyle(u.template.color, 1).fillPoints(polygon(8, r, Math.PI / 8), true);
-      body.lineStyle(2, COLORS.gold, 1).strokePoints(polygon(8, r, Math.PI / 8), true);
-      body.lineStyle(1, COLORS.cream, 0.45).strokePoints(polygon(8, r - 5, Math.PI / 8), true);
+      body.lineStyle(2, COLORS.gold, 0.9).strokeEllipse(0, 0, 30, 13);
+      body.fillStyle(0x161b29, 1).fillRect(-5, -12, 4, 12).fillRect(1, -12, 4, 12);
+      body.fillStyle(shade(col, 0.75), 1).fillPoints(V([{ x: -10, y: -10 }, { x: -7, y: -32 }, { x: 0, y: -34 }, { x: 0, y: -10 }]), true);
+      body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -10 }, { x: 0, y: -34 }, { x: 7, y: -32 }, { x: 10, y: -10 }]), true);
+      body.lineStyle(1.5, COLORS.gold, 1).lineBetween(-10, -10, 10, -10);
+      body.lineStyle(1, COLORS.gold, 0.8).lineBetween(0, -33, 0, -11);
+      body.fillStyle(shade(col, 1.2), 1).fillRect(-9, -34, 18, 4);
+      body.fillStyle(0xe2c7a3, 1).fillCircle(0, -39, 5);
+      body.fillStyle(0x1a1410, 1).fillRect(-5, -45, 10, 3);
+      body.lineStyle(1, COLORS.gold, 0.9).strokeCircle(0, -39, 5.5);
+    } else if (u.template.id === 'skeleton') {
+      body.lineStyle(2, COLORS.bone, 0.7).strokeEllipse(0, 0, 28, 12);
+      body.lineStyle(2.5, COLORS.bone, 1);
+      body.lineBetween(-4, 0, -2, -14).lineBetween(4, 0, 2, -14);
+      body.lineBetween(0, -14, 0, -32).lineBetween(-8, -28, 8, -28).lineBetween(-8, -28, -10, -16).lineBetween(8, -28, 12, -18);
+      body.lineStyle(1.5, COLORS.bone, 0.8);
+      for (let i = 0; i < 3; i++) body.lineBetween(-5, -24 + i * 3, 5, -24 + i * 3);
+      body.fillStyle(COLORS.bone, 1).fillCircle(0, -37, 5);
+      body.fillStyle(0x000000, 1).fillCircle(-2, -37, 1.2).fillCircle(2, -37, 1.2);
+      body.lineStyle(2, 0x8a8a8a, 1).lineBetween(12, -18, 18, -30);
     } else {
-      const rim = u.template.id === 'skeleton' ? COLORS.bone : COLORS.emerald;
-      body.fillStyle(0x000000, 0.35).fillPoints(polygon(4, r + 4).map((p) => p.add({ x: 2, y: 3 } as Phaser.Math.Vector2)), true);
-      body.fillStyle(u.template.color, 1).fillPoints(polygon(4, r + 2), true);
-      body.lineStyle(2, rim, 1).strokePoints(polygon(4, r + 2), true);
-      body.lineStyle(1, rim, 0.4).strokePoints(polygon(4, r - 4), true);
+      body.lineStyle(2, COLORS.emerald, 0.8).strokeEllipse(0, 0, 30, 13);
+      body.fillStyle(shade(col, 0.7), 1).fillPoints(V([{ x: -11, y: -2 }, { x: -5, y: -40 }, { x: 0, y: -46 }, { x: 0, y: -2 }]), true);
+      body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -2 }, { x: 0, y: -46 }, { x: 5, y: -40 }, { x: 11, y: -2 }]), true);
+      body.fillStyle(0x05080a, 1).fillEllipse(0, -36, 7, 8);
+      body.fillStyle(COLORS.emerald, 1).fillCircle(-1.5, -36, 1).fillCircle(1.5, -36, 1);
+      body.lineStyle(1.5, COLORS.emerald, 0.9).lineBetween(-11, -2, 11, -2);
+      body.fillStyle(COLORS.emerald, 1).fillPoints(V([{ x: 0, y: -26 }, { x: 4, y: -21 }, { x: 0, y: -16 }, { x: -4, y: -21 }]), true);
+      if (u.template.id === 'claw_necromancer') {
+        body.lineStyle(2, 0x6b5a3a, 1).lineBetween(-14, 2, -14, -46);
+        body.fillStyle(0x9cf0c0, 0.9).fillCircle(-14, -48, 3.5);
+      } else {
+        body.lineStyle(3, 0x4a3a28, 1).lineBetween(6, -20, 18, -26);
+        body.lineStyle(1.5, 0x9a9a9a, 1).lineBetween(14, -30, 16, -20);
+      }
     }
-    const glyph = this.add
-      .text(0, 1, u.template.glyph, { fontFamily: FONTS.display, fontSize: '18px', color: hex(COLORS.cream) })
-      .setOrigin(0.5);
     const bar = this.add.graphics();
     const tag = this.add
-      .text(0, 20, '', { fontFamily: FONTS.body, fontSize: '10px', color: hex(COLORS.gold), fontStyle: 'bold' })
+      .text(0, 8, '', { fontFamily: FONTS.body, fontSize: '10px', color: hex(COLORS.gold), fontStyle: 'bold', stroke: '#05070d', strokeThickness: 3 })
       .setOrigin(0.5, 0);
-    const root = this.add.container(x, y, [body, glyph, bar, tag]).setDepth(10);
-    const token: Token = { root, body, bar, tag, hp: u.hp, shield: u.shield };
+    const root = this.add.container(s.x, s.y, [body, bar, tag]).setDepth(depthOf(u.pos, 2));
+    const token: Token = { root, bar, tag, hp: u.hp, shield: u.shield };
     this.tokens.set(u.id, token);
     this.drawBar(u, token);
     return token;
@@ -196,19 +343,25 @@ export class BattleScene extends Phaser.Scene {
     const g = t.bar;
     g.clear();
     const total = u.maxHp + t.shield;
-    const w = Math.min(4, 40 / total);
+    const w = Math.min(4, 44 / total);
     const startX = -(total * (w + 1)) / 2;
     const fill = u.team === 'player' ? COLORS.gold : COLORS.emerald;
+    g.fillStyle(0x05070d, 0.8).fillRect(startX - 2, -FIGURE_H - 12, total * (w + 1) + 3, 8);
     for (let i = 0; i < total; i++) {
       const color = i < u.maxHp ? (i < t.hp ? fill : 0x333333) : COLORS.ward;
-      g.fillStyle(color, 1).fillRect(startX + i * (w + 1), -27, w, 4);
+      g.fillStyle(color, 1).fillRect(startX + i * (w + 1), -FIGURE_H - 10, w, 4);
     }
     const tags: string[] = [];
     if (u.overwatch) tags.push('◉ WATCH');
-    if (u.statuses.some((s) => s.id === 'hunkered')) tags.push('⛉');
+    if (u.statuses.some((s) => s.id === 'hunkered')) tags.push('⛉ HUNKER');
     if (u.statuses.some((s) => s.id === 'bound')) tags.push('⛓ BOUND');
     if (u.statuses.some((s) => s.id === 'rite')) tags.push('♦ RITE');
     t.tag.setText(tags.join(' '));
+  }
+
+  private placeToken(t: Token, p: Pos): void {
+    const s = this.at(p);
+    t.root.setPosition(s.x, s.y).setDepth(depthOf(p, 2));
   }
 
   private drawSelection(): void {
@@ -220,47 +373,56 @@ export class BattleScene extends Phaser.Scene {
     if (!tok) return;
     const { x, y } = tok.root;
     const spin = this.time.now / 3000;
-    g.lineStyle(1.5, COLORS.gold, 0.8);
-    for (let i = 0; i < 16; i++) {
-      const a = spin + (i / 16) * Math.PI * 2;
-      g.lineBetween(x + Math.cos(a) * 23, y + Math.sin(a) * 23, x + Math.cos(a) * (i % 2 ? 27 : 31), y + Math.sin(a) * (i % 2 ? 27 : 31));
+    g.lineStyle(1.5, COLORS.gold, 0.9);
+    for (let i = 0; i < 20; i++) {
+      const a = spin + (i / 20) * Math.PI * 2;
+      const r2 = i % 2 ? 25 : 30;
+      g.lineBetween(x + Math.cos(a) * 20, y + Math.sin(a) * 10, x + Math.cos(a) * r2, y + Math.sin(a) * r2 * 0.5);
     }
   }
 
-  /** Move range, path preview, cover shields, and target markers. */
+  /** Fades towers that stand between the camera and a soldier, a visible enemy, or the cursor. */
+  private updateCutaways(): void {
+    const watch: Pos[] = this.battle
+      .living()
+      .filter((u) => u.team === 'player' || this.vision.has(key(u.pos)))
+      .map((u) => u.pos);
+    if (this.hover) watch.push(this.hover);
+    for (const [k, g] of this.props) {
+      const [wx, wy] = k.split(',').map(Number);
+      const hides = watch.some((p) => {
+        const ahead = wx + wy - (p.x + p.y);
+        return ahead > 0 && ahead <= 3 && Math.abs(wx - wy - (p.x - p.y)) <= 1;
+      });
+      g.setAlpha(hides ? 0.3 : 1);
+    }
+  }
+
+  private fillTile(g: Phaser.GameObjects.Graphics, p: Pos, color: number, alpha: number, inset = 0.06): void {
+    g.fillStyle(color, alpha).fillPoints(V(diamond(this.layout, p, inset)), true);
+  }
+
+  /** Move range, path preview, cover shields, and target markers on the floor. */
   private drawOverlay(): void {
     const g = this.overlayG;
     g.clear();
     for (const l of this.targetLabels) l.destroy();
     this.targetLabels = [];
+    this.updateCutaways();
     const u = this.selected;
     if (!u || u.dead || this.busy || this.battle.phase !== 'player') return;
 
     if (!this.mode) {
       const opts = this.battle.moveOptions(u);
+      for (const o of opts.values()) this.fillTile(g, o.pos, o.ap === 1 ? COLORS.move : COLORS.dash, 0.16);
       for (const o of opts.values()) {
-        const color = o.ap === 1 ? COLORS.move : COLORS.dash;
-        g.fillStyle(color, 0.13).fillRect(o.pos.x * TILE + 2, o.pos.y * TILE + 2, TILE - 4, TILE - 4);
-      }
-      // Outline the edge of each range band.
-      for (const o of opts.values()) {
-        const color = o.ap === 1 ? COLORS.move : COLORS.dash;
-        g.lineStyle(2, color, 0.75);
-        for (const d of [
-          { x: 0, y: -1 },
-          { x: 0, y: 1 },
-          { x: -1, y: 0 },
-          { x: 1, y: 0 },
-        ]) {
-          const n = opts.get(key({ x: o.pos.x + d.x, y: o.pos.y + d.y }));
-          const isSelf = samePos({ x: o.pos.x + d.x, y: o.pos.y + d.y }, u.pos);
-          if ((n && n.ap <= o.ap) || (isSelf && o.ap === 1)) continue;
-          const px = o.pos.x * TILE;
-          const py = o.pos.y * TILE;
-          if (d.y === -1) g.lineBetween(px, py + 1, px + TILE, py + 1);
-          if (d.y === 1) g.lineBetween(px, py + TILE - 1, px + TILE, py + TILE - 1);
-          if (d.x === -1) g.lineBetween(px + 1, py, px + 1, py + TILE);
-          if (d.x === 1) g.lineBetween(px + TILE - 1, py, px + TILE - 1, py + TILE);
+        const d = diamond(this.layout, o.pos);
+        g.lineStyle(2, o.ap === 1 ? COLORS.move : COLORS.dash, 0.85);
+        for (const [dir, a, b] of EDGES) {
+          const np = { x: o.pos.x + dir.x, y: o.pos.y + dir.y };
+          const n = opts.get(key(np));
+          if ((n && n.ap <= o.ap) || (samePos(np, u.pos) && o.ap === 1)) continue;
+          g.lineBetween(d[a].x, d[a].y, d[b].x, d[b].y);
         }
       }
       const h = this.hover;
@@ -269,20 +431,18 @@ export class BattleScene extends Phaser.Scene {
         const path = this.battle.pathTo(u, h, dest.ap * this.battle.mobility(u));
         if (path) {
           const color = dest.ap === 1 ? COLORS.move : COLORS.dash;
-          g.lineStyle(3, color, 0.9);
+          g.lineStyle(3, color, 0.95);
           for (let i = 1; i < path.length; i++) {
-            const a = center(path[i - 1]);
-            const b = center(path[i]);
+            const a = this.at(path[i - 1]);
+            const b = this.at(path[i]);
             g.lineBetween(a.x, a.y, b.x, b.y);
           }
-          const end = center(h);
-          g.fillStyle(color, 1).fillPoints(polygon(4, 6).map((p) => p.add(end as Phaser.Math.Vector2)), true);
+          this.fillTile(g, h, color, 0.6, 0.45);
         }
         this.drawCoverShields(g, h);
       } else {
         this.drawCoverShields(g, u.pos);
       }
-      // Mark enemies the primary attack can hit.
       const primary = u.template.abilities.includes('strike') ? 'strike' : 'shoot';
       if (!this.battle.cannotUse(u, primary)) {
         for (const t of this.battle.abilityTargets(u, primary) as Unit[]) this.drawTargetMarker(g, u, t, primary, false);
@@ -293,78 +453,71 @@ export class BattleScene extends Phaser.Scene {
     const def = ABILITIES[this.mode];
     const targets = this.battle.abilityTargets(u, this.mode);
     if (def.target === 'tile') {
-      for (const p of targets as Pos[]) {
-        g.fillStyle(this.mode === 'fireball' ? COLORS.crimson : COLORS.ward, 0.12).fillRect(p.x * TILE + 3, p.y * TILE + 3, TILE - 6, TILE - 6);
-      }
-      if (this.hover && (targets as Pos[]).some((p) => samePos(p, this.hover!))) {
-        const h = this.hover;
+      const color = this.mode === 'fireball' ? COLORS.crimson : COLORS.ward;
+      for (const p of targets as Pos[]) this.fillTile(g, p, color, 0.14);
+      const h = this.hover;
+      if (h && (targets as Pos[]).some((p) => samePos(p, h))) {
         if (this.mode === 'fireball') {
-          g.lineStyle(2, COLORS.crimson, 1).strokeRect((h.x - 1) * TILE + 2, (h.y - 1) * TILE + 2, TILE * 3 - 4, TILE * 3 - 4);
-          g.fillStyle(COLORS.crimson, 0.25).fillRect((h.x - 1) * TILE + 2, (h.y - 1) * TILE + 2, TILE * 3 - 4, TILE * 3 - 4);
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.fillTile(g, { x: h.x + dx, y: h.y + dy }, color, 0.45, 0.02);
         } else {
-          g.lineStyle(2, COLORS.ward, 1).strokeRect(h.x * TILE + 2, h.y * TILE + 2, TILE - 4, TILE - 4);
+          this.fillTile(g, h, color, 0.6);
         }
       }
     } else if (def.target === 'enemy') {
       for (const t of targets as Unit[]) this.drawTargetMarker(g, u, t, this.mode, true);
     } else if (def.target === 'ally') {
       for (const t of targets as Unit[]) {
-        const c = center(t.pos);
-        g.lineStyle(2, COLORS.heal, 0.9).strokeCircle(c.x, c.y, 24);
+        const c = this.at(t.pos);
+        g.lineStyle(2, COLORS.heal, 0.9).strokeEllipse(c.x, c.y, 40, 20);
       }
     }
   }
 
   private drawTargetMarker(g: Phaser.GameObjects.Graphics, u: Unit, t: Unit, ability: AbilityId, emphasise: boolean): void {
-    const c = center(t.pos);
-    const melee = ability === 'strike';
-    const hc = ability === 'blood_curse' ? null : this.battle.hitChance(u, t, { melee });
+    const c = this.at(t.pos);
+    const hc = ability === 'blood_curse' ? null : this.battle.hitChance(u, t, { melee: ability === 'strike' });
     const isPreview = this.preview?.target === t;
-    g.lineStyle(isPreview ? 3 : 2, COLORS.crimson, emphasise || isPreview ? 1 : 0.6);
-    const r = 25;
-    for (const [sx, sy] of [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ]) {
-      g.lineBetween(c.x + sx * r, c.y + sy * r, c.x + sx * (r - 8), c.y + sy * r);
-      g.lineBetween(c.x + sx * r, c.y + sy * r, c.x + sx * r, c.y + sy * (r - 8));
+    g.lineStyle(isPreview ? 3 : 2, COLORS.crimson, emphasise || isPreview ? 1 : 0.7);
+    g.strokeEllipse(c.x, c.y, 44, 22);
+    for (const a of [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]) {
+      g.lineBetween(c.x + Math.cos(a) * 18, c.y + Math.sin(a) * 9, c.x + Math.cos(a) * 28, c.y + Math.sin(a) * 14);
     }
     if (hc) {
       const label = this.add
-        .text(c.x, c.y - 38, `${hc.chance}%`, {
+        .text(c.x, c.y - FIGURE_H - 24, `${hc.chance}%`, {
           fontFamily: FONTS.display,
           fontSize: '15px',
-          color: hex(COLORS.cream),
+          color: hex(isPreview ? COLORS.gold : COLORS.cream),
           backgroundColor: '#0b1020',
           padding: { x: 4, y: 1 },
         })
         .setOrigin(0.5)
-        .setDepth(15);
+        .setDepth(1000);
       this.targetLabels.push(label);
     }
   }
 
+  /** Small shields on the edges of a tile that has cover: filled for full, hollow for half. */
   private drawCoverShields(g: Phaser.GameObjects.Graphics, p: Pos): void {
-    const c = center(p);
+    const c = this.at(p);
     for (const side of this.battle.grid.coverSides(p)) {
-      const sx = c.x + side.dir.x * (TILE / 2 - 7);
-      const sy = c.y + side.dir.y * (TILE / 2 - 7);
+      const sx = c.x + (side.dir.x - side.dir.y) * (TW / 2) * 0.55;
+      const sy = c.y + (side.dir.x + side.dir.y) * (TH / 2) * 0.55 - 10;
       const shield = [
-        new Phaser.Math.Vector2(sx - 6, sy - 7),
-        new Phaser.Math.Vector2(sx + 6, sy - 7),
-        new Phaser.Math.Vector2(sx + 6, sy + 1),
-        new Phaser.Math.Vector2(sx, sy + 7),
-        new Phaser.Math.Vector2(sx - 6, sy + 1),
+        { x: sx - 6, y: sy - 7 },
+        { x: sx + 6, y: sy - 7 },
+        { x: sx + 6, y: sy + 1 },
+        { x: sx, y: sy + 7 },
+        { x: sx - 6, y: sy + 1 },
       ];
-      if (side.value === 2) g.fillStyle(COLORS.ward, 1).fillPoints(shield, true);
-      else g.fillStyle(COLORS.night, 0.9).fillPoints(shield, true);
-      g.lineStyle(1.5, COLORS.ward, 1).strokePoints(shield, true);
+      if (side.value === 2) g.fillStyle(COLORS.ward, 1).fillPoints(V(shield), true);
+      else g.fillStyle(COLORS.night, 0.9).fillPoints(V(shield), true);
+      g.lineStyle(1.5, COLORS.ward, 1).strokePoints(V(shield), true);
     }
   }
 
   private refresh(): void {
+    if (this.selected?.dead) this.selected = null;
     this.vision = this.battle.playerVision();
     this.drawFog();
     for (const u of this.battle.units) {
@@ -374,8 +527,7 @@ export class BattleScene extends Phaser.Scene {
         t.root.setVisible(false);
         continue;
       }
-      const c = center(u.pos);
-      t.root.setPosition(c.x, c.y);
+      this.placeToken(t, u.pos);
       t.hp = u.hp;
       t.shield = u.shield;
       t.root.setVisible(u.team === 'player' || this.vision.has(key(u.pos)));
@@ -387,23 +539,32 @@ export class BattleScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ input
 
+  /** Prefer a unit whose figure is under the pointer, so tall figures are easy to click. */
   private tileAt(p: Phaser.Input.Pointer): Pos | null {
-    const pos = { x: Math.floor(p.worldX / TILE), y: Math.floor(p.worldY / TILE) };
+    let best: Unit | null = null;
+    for (const u of this.battle.living()) {
+      if (u.team === 'enemy' && !this.vision.has(key(u.pos))) continue;
+      const s = this.at(u.pos);
+      if (Math.abs(p.worldX - s.x) > 14 || p.worldY < s.y - FIGURE_H - 4 || p.worldY > s.y + 8) continue;
+      if (!best || u.pos.x + u.pos.y > best.pos.x + best.pos.y) best = u;
+    }
+    if (best) return best.pos;
+    const pos = toTile(this.layout, p.worldX, p.worldY);
     return this.battle.grid.inBounds(pos) ? pos : null;
   }
 
   private onHover(p: Phaser.Input.Pointer): void {
     const t = this.tileAt(p);
-    if (t && this.hover && samePos(t, this.hover)) return;
+    if ((t && this.hover && samePos(t, this.hover)) || (!t && !this.hover)) return;
     this.hover = t;
     if (!this.busy) this.drawOverlay();
   }
 
   private onClick(p: Phaser.Input.Pointer): void {
     if (this.busy || this.battle.phase !== 'player' || this.battle.outcome) return;
+    if (p.rightButtonDown()) return this.cancel();
     const tile = this.tileAt(p);
     if (!tile) return;
-    if (p.rightButtonDown()) return this.cancel();
     const u = this.selected;
     const clicked = this.battle.unitAt(tile);
     const visibleEnemy = clicked && clicked.team === 'enemy' && this.vision.has(key(clicked.pos)) ? clicked : null;
@@ -417,8 +578,7 @@ export class BattleScene extends Phaser.Scene {
     if (this.mode) {
       const def = ABILITIES[this.mode];
       if (def.target === 'enemy' && visibleEnemy) {
-        const valid = (this.battle.abilityTargets(u, this.mode) as Unit[]).includes(visibleEnemy);
-        if (!valid) return;
+        if (!(this.battle.abilityTargets(u, this.mode) as Unit[]).includes(visibleEnemy)) return;
         if (this.preview?.target === visibleEnemy) return void this.act(this.mode, visibleEnemy);
         this.setPreview(this.mode, visibleEnemy);
         return;
@@ -427,9 +587,8 @@ export class BattleScene extends Phaser.Scene {
         if ((this.battle.abilityTargets(u, this.mode) as Unit[]).includes(clicked)) void this.act(this.mode, clicked);
         return;
       }
-      if (def.target === 'tile') {
-        if ((this.battle.abilityTargets(u, this.mode) as Pos[]).some((t) => samePos(t, tile))) void this.act(this.mode, tile);
-        return;
+      if (def.target === 'tile' && (this.battle.abilityTargets(u, this.mode) as Pos[]).some((t) => samePos(t, tile))) {
+        void this.act(this.mode, tile);
       }
       return;
     }
@@ -442,7 +601,7 @@ export class BattleScene extends Phaser.Scene {
       }
       return;
     }
-    if (this.battle.moveOptions(u).has(key(tile))) void this.doMove(u, tile);
+    if (this.battle.moveOptions(u).has(key(tile))) void this.run(this.battle.move(u, tile));
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -480,6 +639,10 @@ export class BattleScene extends Phaser.Scene {
     this.selected = u;
     this.mode = null;
     this.preview = null;
+    if (u && this.cameras.main.zoom > 1.05) {
+      const s = this.at(u.pos);
+      this.cameras.main.pan(s.x, s.y, 300, 'Sine.easeInOut');
+    }
     this.refresh();
   }
 
@@ -507,10 +670,6 @@ export class BattleScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------ actions
-
-  private async doMove(u: Unit, dest: Pos): Promise<void> {
-    await this.run(this.battle.move(u, dest));
-  }
 
   private async act(id: AbilityId, target?: Unit | Pos): Promise<void> {
     const u = this.selected;
@@ -585,12 +744,12 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private float(p: Pos, text: string, color: number, big = false): void {
-    const c = center(p);
+    const c = this.at(p);
     const t = this.add
-      .text(c.x, c.y - 20, text, { fontFamily: FONTS.display, fontSize: big ? '24px' : '17px', color: hex(color), stroke: '#05070d', strokeThickness: 4 })
+      .text(c.x, c.y - FIGURE_H - 8, text, { fontFamily: FONTS.display, fontSize: big ? '24px' : '17px', color: hex(color), stroke: '#05070d', strokeThickness: 4 })
       .setOrigin(0.5)
-      .setDepth(30);
-    this.tweens.add({ targets: t, y: c.y - 58, alpha: 0, duration: 1300, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
+      .setDepth(1001);
+    this.tweens.add({ targets: t, y: c.y - FIGURE_H - 46, alpha: 0, duration: 1300, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
   }
 
   private async play(events: BattleEvent[]): Promise<void> {
@@ -603,23 +762,26 @@ export class BattleScene extends Phaser.Scene {
           const visible = ev.path.some((p) => this.shown(unit, p));
           tok.root.setVisible(visible);
           if (!visible) {
-            const end = center(ev.path[ev.path.length - 1]);
-            tok.root.setPosition(end.x, end.y);
+            this.placeToken(tok, ev.path[ev.path.length - 1]);
             break;
           }
-          for (const p of ev.path.slice(1)) {
-            const c = center(p);
-            tok.root.setVisible(this.shown(unit, p));
-            await this.tween({ targets: tok.root, x: c.x, y: c.y, duration: 90 });
+          for (let i = 1; i < ev.path.length; i++) {
+            const from = ev.path[i - 1];
+            const to = ev.path[i];
+            const c = this.at(to);
+            tok.root.setVisible(this.shown(unit, to));
+            // Stay in front of anything in front of either tile while crossing between them.
+            tok.root.setDepth(Math.max(depthOf(from, 2), depthOf(to, 2)));
+            await this.tween({ targets: tok.root, x: c.x, y: c.y, duration: 110 });
           }
+          tok.root.setDepth(depthOf(ev.path[ev.path.length - 1], 2));
           break;
         }
         case 'teleport': {
           if (!tok) break;
-          await this.tween({ targets: tok.root, alpha: 0, scale: 0.4, duration: 180 });
-          const c = center(ev.to);
-          tok.root.setPosition(c.x, c.y);
-          await this.tween({ targets: tok.root, alpha: 1, scale: 1, duration: 180 });
+          await this.tween({ targets: tok.root, alpha: 0, scaleY: 1.6, scaleX: 0.3, duration: 180 });
+          this.placeToken(tok, ev.to);
+          await this.tween({ targets: tok.root, alpha: 1, scaleY: 1, scaleX: 1, duration: 180 });
           this.vision = this.battle.playerVision();
           this.drawFog();
           break;
@@ -660,24 +822,26 @@ export class BattleScene extends Phaser.Scene {
           break;
         case 'death':
           if (!tok) break;
-          await this.tween({ targets: tok.root, alpha: 0, scale: 1.5, duration: 400 });
+          await this.tween({ targets: tok.root, alpha: 0, scaleY: 0.2, duration: 450 });
           tok.root.setVisible(false);
           break;
         case 'aoe': {
-          const c = center(ev.center);
-          const fx = this.add.graphics().setDepth(25);
+          const c = this.at(ev.center);
+          const fx = this.add.graphics().setDepth(999);
           const state = { r: 4 };
           await this.tween({
             targets: state,
-            r: TILE * 1.7,
+            r: TW * 1.6,
             duration: 380,
             onUpdate: () => {
               fx.clear();
-              fx.fillStyle(0xff8a3d, 0.45).fillCircle(c.x, c.y, state.r);
-              fx.lineStyle(3, COLORS.gold, 0.9).strokeCircle(c.x, c.y, state.r);
+              fx.fillStyle(0xff8a3d, 0.45).fillEllipse(c.x, c.y, state.r * 2, state.r);
+              fx.lineStyle(3, COLORS.gold, 0.9).strokeEllipse(c.x, c.y, state.r * 2, state.r);
+              fx.fillStyle(0xffc26b, 0.35).fillEllipse(c.x, c.y - state.r * 0.4, state.r * 0.9, state.r * 1.1);
+              fx.lineStyle(1.5, COLORS.gold, 0.7);
               for (let i = 0; i < 12; i++) {
                 const a = (i / 12) * Math.PI * 2;
-                fx.lineBetween(c.x, c.y, c.x + Math.cos(a) * state.r, c.y + Math.sin(a) * state.r);
+                fx.lineBetween(c.x, c.y, c.x + Math.cos(a) * state.r, c.y + Math.sin(a) * state.r * 0.5);
               }
             },
           });
@@ -687,7 +851,8 @@ export class BattleScene extends Phaser.Scene {
           break;
         }
         case 'tile':
-          this.drawTiles();
+          this.drawFloor();
+          this.drawProps();
           break;
         case 'spawn': {
           if (!unit) break;
@@ -717,19 +882,21 @@ export class BattleScene extends Phaser.Scene {
     const tt = this.tokens.get(tgt.id)!;
     tt.root.setVisible(true);
     at.root.setVisible(true);
-    const a = { x: at.root.x, y: at.root.y };
-    const b = { x: tt.root.x, y: tt.root.y };
+    const a = { x: at.root.x, y: at.root.y - 26 };
+    const b = { x: tt.root.x, y: tt.root.y - 24 };
     if (ev.melee) {
-      await this.tween({ targets: at.root, x: a.x + (b.x - a.x) * 0.45, y: a.y + (b.y - a.y) * 0.45, duration: 110, yoyo: true });
+      const ox = at.root.x;
+      const oy = at.root.y;
+      await this.tween({ targets: at.root, x: ox + (tt.root.x - ox) * 0.45, y: oy + (tt.root.y - oy) * 0.45, duration: 110, yoyo: true });
     } else {
       const color = att.team === 'player' ? (att.template.id === 'wizard' ? 0xff8a3d : COLORS.gold) : COLORS.emerald;
-      const miss = ev.hit ? { x: 0, y: 0 } : { x: (Math.random() - 0.5) * 40, y: (Math.random() - 0.5) * 40 };
-      const bolt = this.add.graphics().setDepth(25);
+      const miss = ev.hit ? { x: 0, y: 0 } : { x: (Math.random() - 0.5) * 50, y: (Math.random() - 0.5) * 30 };
+      const bolt = this.add.graphics().setDepth(999);
       const s = { t: 0 };
       await this.tween({
         targets: s,
         t: 1,
-        duration: 220,
+        duration: 240,
         onUpdate: () => {
           bolt.clear();
           const hx = a.x + (b.x + miss.x - a.x) * s.t;
