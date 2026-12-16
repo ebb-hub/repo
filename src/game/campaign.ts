@@ -1,5 +1,6 @@
 import { CLASS_LIST } from '../data/classes';
 import { FACTIONS, factionPods, type Faction } from '../data/enemies';
+import { story, type StoryState } from './story';
 import { ITEMS } from '../data/items';
 import { FACTION_MAPS, MAPS } from '../data/maps';
 import { newSoldier, type Soldier } from './soldier';
@@ -13,6 +14,8 @@ export interface Mission {
   reward: number;
   briefing: string;
   pods: string[][];
+  /** Set on story operations: the tag the story waits for. Story operations stay on the board until won. */
+  story?: string;
 }
 
 export interface ResearchDef {
@@ -38,6 +41,8 @@ export interface Campaign {
   recruits: { name: string; classId: string }[];
   log: string[];
   nextId: number;
+  /** Visual-novel progress. Missing in saves from before the story existed. */
+  story?: StoryState;
 }
 
 export interface BattleResult {
@@ -157,7 +162,8 @@ export function makeMission(c: Campaign, faction: Faction): Mission {
 export function refreshMissions(c: Campaign): void {
   const factions = Object.keys(FACTIONS) as Faction[];
   const chosen = factions.sort(() => rng() - 0.5).slice(0, 3);
-  c.missions = chosen.map((f) => makeMission(c, f));
+  const kept = (c.missions ?? []).filter((m) => m.story);
+  c.missions = [...kept, ...chosen.map((f) => makeMission(c, f))];
 }
 
 export function refreshRecruits(c: Campaign): void {
@@ -253,6 +259,11 @@ export function applyResult(c: Campaign, r: BattleResult): string[] {
   if (r.victory) {
     c.missionsWon++;
     c.crowns += r.mission.reward;
+    if (r.mission.story) {
+      const st = story(c);
+      if (!st.completed.includes(r.mission.story)) st.completed.push(r.mission.story);
+      c.missions = c.missions.filter((m) => m.story !== r.mission.story);
+    }
     c.inventory.push(...r.loot);
     notes.unshift(`Victory! +${r.mission.reward} crowns.`);
     for (const id of r.loot) notes.push(`Recovered: ${ITEMS[id]?.name ?? id}.`);

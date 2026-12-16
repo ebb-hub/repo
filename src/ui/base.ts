@@ -37,6 +37,7 @@ import {
 import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
 import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
+import { chapterLabel } from '../game/story';
 
 export type Room = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
 
@@ -159,6 +160,7 @@ export class BaseView {
     this.root.innerHTML = `
       <header class="base-top">
         <div class="brand"><span class="brand-mark">◆</span>The Ninth Spire</div>
+        <div class="chapter-chip" title="Story progress">${esc(chapterLabel(c))}</div>
         <div class="base-stats">
           <span title="Crowns"><b>⚜ ${c.crowns}</b> crowns</span>
           <span><b>${c.missionsWon}</b> victories</span>
@@ -222,8 +224,8 @@ export class BaseView {
         const map = MAPS[m.mapId];
         const counts = new Map<string, number>();
         for (const id of m.pods.flat()) counts.set(ENEMIES[id].className, (counts.get(ENEMIES[id].className) ?? 0) + 1);
-        return `<button class="mission${m.id === this.selectedMission ? ' selected' : ''}" data-act="mission" data-id="${m.id}" style="--fc:${f.color}">
-          <div class="faction">${esc(f.name)}</div>
+        return `<button class="mission${m.id === this.selectedMission ? ' selected' : ''}${m.story ? ' story' : ''}" data-act="mission" data-id="${m.id}" style="--fc:${f.color}">
+          ${m.story ? '<div class="story-tag">Story operation</div>' : ''}<div class="faction">${esc(f.name)}</div>
           <h3>${esc(m.name)}</h3>
           <div class="where">${esc(map.name)} · ${esc(map.location)}</div>
           <p>${esc(m.briefing)}</p>

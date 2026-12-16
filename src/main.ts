@@ -14,12 +14,15 @@ import { Stage } from './three/stage';
 import { gpuInfo } from './three/quality';
 import { playTransit } from './three/TransitView';
 import { BaseView } from './ui/base';
+import { playScene } from './ui/vn';
+import { pendingScene } from './game/story';
 
 const shell = document.getElementById('shell')!;
 const baseRoot = document.getElementById('base')!;
 const transitRoot = document.getElementById('transit')!;
 const stageRoot = document.getElementById('stage3d')!;
 const loader = document.getElementById('loader')!;
+const storyRoot = document.getElementById('story')!;
 
 let campaign: Campaign;
 let base: BaseView;
@@ -27,9 +30,14 @@ let stage: Stage;
 let spire: SpireView;
 let battle: BattleView | null = null;
 
-function showBase(report?: string[], intro = false): void {
+async function showBase(report?: string[], intro = false): Promise<void> {
   spire.populate(campaign);
   stage.show(spire);
+  // Story scenes play over the tower before the base opens; several can queue up after a big win.
+  for (let scene = pendingScene(campaign); scene; scene = pendingScene(campaign)) {
+    await playScene(storyRoot, campaign, scene);
+    saveCampaign(campaign);
+  }
   base.show(report, intro);
 }
 
@@ -48,7 +56,7 @@ async function launch(mission: Mission, soldiers: Soldier[]): Promise<void> {
       saveCampaign(campaign);
       battle?.stop();
       shell.style.display = 'none';
-      showBase(notes);
+      void showBase(notes);
     },
   });
   if (import.meta.env.DEV) (window as unknown as { __battle: BattleView }).__battle = battle;
@@ -76,13 +84,13 @@ async function boot(): Promise<void> {
       campaign = newCampaign();
       saveCampaign(campaign);
       base.setCampaign(campaign);
-      showBase(undefined, true);
+      void showBase(undefined, true);
     },
     onView: (room, panelOpen) => spire.setFocus(room, panelOpen),
     onChange: () => spire.populate(campaign),
     onBadges: (b) => spire.setBadges(b),
   });
-  showBase(undefined, !saved);
+  void showBase(undefined, !saved);
 }
 
 void boot();

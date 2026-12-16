@@ -96,4 +96,5 @@ for an original setting before any public release.
    Emerald Claw, the Cults of the Dragon Below, the Pure Flame, and the Aurum, with gear drops
 3. ✅ The Sharn tower base: missions, roster, research, recruits, gear, injuries, and the airship flight to battle
 4. ✅ Move to real 3D: battles, the tower base, and the airship flight
-5. Visual-novel story layer with branching choices and multiple endings
+5. ✅ Visual-novel story, "The Ninth Gate": a prologue and four chapters that play between missions as you win,
+   a final story operation, and six endings decided by your choices (story data in `src/data/story.ts`)
