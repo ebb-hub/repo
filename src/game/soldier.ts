@@ -212,13 +212,41 @@ export function prestigeSpent(s: Soldier): number {
   }).length;
 }
 
-/** Talents from the paths a soldier was locked out of, up to their level in that class. */
+/** Talents from the offered paths a soldier turned down, up to their level in that class. */
 export function prestigeOptions(s: Soldier): Talent[] {
   const taken = new Set(s.talents);
   return s.classes.flatMap((c) => {
     if (!c.subclass) return [];
-    return CLASSES[c.classId].talents.filter((t) => t.subclass && t.subclass !== c.subclass && t.tier <= c.level && !taken.has(t.id));
+    const others = new Set(offeredSubclasses(s, c.classId).filter((x) => x !== c.subclass));
+    return CLASSES[c.classId].talents.filter((t) => t.subclass && others.has(t.subclass) && t.tier <= c.level && !taken.has(t.id));
   });
+}
+
+/** How many paths a soldier is offered when a class reaches level 3. */
+export const PATH_CHOICES = 3;
+
+/**
+ * The paths offered to this soldier in this class: three drawn from every published path,
+ * fixed per soldier so reopening the screen never rerolls. A path already chosen is always among them.
+ */
+export function offeredSubclasses(s: Pick<Soldier, 'id' | 'classes'>, classId: string): string[] {
+  const all = CLASSES[classId].subclasses.map((x) => x.id);
+  let h = 2166136261;
+  for (const ch of `${s.id}:${classId}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const rng = () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+  const pool = [...all];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const picks = pool.slice(0, PATH_CHOICES);
+  const chosen = s.classes.find((c) => c.classId === classId)?.subclass;
+  if (chosen && !picks.includes(chosen)) picks[PATH_CHOICES - 1] = chosen;
+  return all.filter((id) => picks.includes(id));
 }
 
 export function learnPrestige(s: Soldier, talentId: string): string | null {

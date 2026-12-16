@@ -7,12 +7,13 @@ import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game
 import { applyLevelUp, availableTalents, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
 
 describe('class data', () => {
-  it('has 14 classes, each with 2 subclasses and 14 talents (to level 12) that point at real abilities', () => {
+  it('has 14 classes, each with every published path (5 features each) on top of 4 core talents', () => {
     expect(CLASS_LIST).toHaveLength(14);
     for (const c of CLASS_LIST) {
-      expect(c.subclasses).toHaveLength(2);
-      expect(c.talents).toHaveLength(14);
-      expect(new Set(c.talents.map((t) => t.id)).size, `${c.id} talent ids are unique`).toBe(14);
+      expect(c.subclasses.length).toBeGreaterThanOrEqual(4);
+      expect(c.talents).toHaveLength(4 + 5 * c.subclasses.length);
+      expect(new Set(c.talents.map((t) => t.id)).size, `${c.id} talent ids are unique`).toBe(c.talents.length);
+      expect(new Set(c.subclasses.map((x) => x.id)).size).toBe(c.subclasses.length);
       expect(Math.max(...c.talents.map((t) => t.tier))).toBe(11);
       expect(ITEMS[c.weapon]).toBeDefined();
       expect(ITEMS[c.armor]).toBeDefined();
@@ -203,10 +204,30 @@ describe('hybrid progression', () => {
     s.xp = XP_TABLE[11] + 10;
     expect(prestigeEarned(s)).toBe(2);
     const opts = prestigeOptions(s);
-    expect(opts.every((t) => t.subclass === 'battlemaster')).toBe(true);
+    const { offeredSubclasses } = await import('../src/game/soldier');
+    const others = offeredSubclasses(s, 'fighter').filter((x) => x !== 'champion');
+    expect(others).toHaveLength(2);
+    expect(opts.every((t) => others.includes(t.subclass!))).toBe(true);
+    expect(opts).toHaveLength(10);
     expect(learnPrestige(s, opts[0].id)).toBeNull();
     expect(learnPrestige(s, opts[1].id)).toBeNull();
     expect(learnPrestige(s, opts[2].id)).toBe('No prestige points');
     expect(prestigeSpent(s)).toBe(2);
+  });
+});
+
+describe('path offers', () => {
+  it('offers three stable paths per class and always keeps the chosen one', async () => {
+    const { offeredSubclasses } = await import('../src/game/soldier');
+    const { CLASSES } = await import('../src/data/classes');
+    const s = newSoldier('z9', 'Z', 'wizard');
+    const a = offeredSubclasses(s, 'wizard');
+    expect(a).toHaveLength(3);
+    expect(offeredSubclasses(s, 'wizard')).toEqual(a);
+    const other = CLASSES.wizard.subclasses.map((x) => x.id).find((id) => !a.includes(id))!;
+    s.classes[0].subclass = other;
+    expect(offeredSubclasses(s, 'wizard')).toContain(other);
+    const total = Object.values(CLASSES).reduce((n, c) => n + c.subclasses.length, 0);
+    expect(total).toBeGreaterThanOrEqual(120);
   });
 });

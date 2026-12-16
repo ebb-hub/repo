@@ -1468,7 +1468,7 @@ button.class-card:hover {
 .pr-row,
 .pr-vet {
   display: grid;
-  grid-template-columns: 150px repeat(3, 1fr);
+  grid-template-columns: 130px repeat(var(--paths, 2), minmax(0, 1fr)) minmax(0, 1fr);
 }
 .pr-vet { grid-template-columns: 150px 1fr; }
 .pr-head {

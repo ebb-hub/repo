@@ -1,5 +1,6 @@
 import type { PassiveFlag, Stats } from '../game/types';
 import { ABILITIES } from './abilities';
+import { FEATURE_TIERS, MORE_SUBCLASSES, parseEffect } from './subclasses';
 
 export interface Passive {
   stats?: Partial<Stats>;
@@ -41,7 +42,8 @@ export interface ClassDef {
   /** Abilities gained on taking the first level in this class. */
   starters: string[];
   starterFlags?: PassiveFlag[];
-  subclasses: [SubclassDef, SubclassDef];
+  /** Every path for the class. A soldier is offered three of them at class level 3. */
+  subclasses: SubclassDef[];
   talents: Talent[];
 }
 
@@ -403,6 +405,26 @@ for (const t of HIGH_LEVEL) {
   const cls = LIST.find((c) => t.id.startsWith(`${c.id}.`));
   if (!cls) throw new Error(`No class for talent ${t.id}`);
   cls.talents.push(t);
+}
+
+// Every other published path, each with features at 3, 5, 7, 8, and 11.
+for (const spec of MORE_SUBCLASSES) {
+  const cls = LIST.find((c) => c.id === spec.cls);
+  if (!cls) throw new Error(`No class ${spec.cls}`);
+  cls.subclasses.push({ id: spec.id, name: spec.name, blurb: spec.blurb, title: spec.title, domain: spec.domain, adj: spec.adj });
+  spec.features.forEach(([name, effect], i) => {
+    const slug = name.toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '');
+    const e = parseEffect(effect);
+    cls.talents.push({
+      id: `${cls.id}.${spec.id}.${slug}`,
+      name,
+      description: e.ability ? (ABILITIES[e.ability]?.description ?? '') : e.text,
+      tier: FEATURE_TIERS[i],
+      subclass: spec.id,
+      ability: e.ability,
+      passive: e.ability ? undefined : { stats: e.stats, flag: e.flag },
+    });
+  });
 }
 
 /** Classes that gain Extra Attack at class level 5, as in Baldur's Gate 3. */

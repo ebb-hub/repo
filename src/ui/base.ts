@@ -27,6 +27,7 @@ import {
   MAX_LEVEL,
   applyLevelUp,
   comboTitle,
+  offeredSubclasses,
   FEAT_LEVELS,
   learnPrestige,
   prestigeEarned,
@@ -529,6 +530,7 @@ export class BaseView {
       .join('')}</div>
       ${row('Core', core)}
       ${def.subclasses
+        .filter((sc) => offeredSubclasses(s, def.id).includes(sc.id))
         .map((sc) => row(sc.name, def.talents.filter((t) => t.subclass === sc.id), subclass && subclass !== sc.id ? 'dim' : subclass === sc.id ? 'chosen' : ''))
         .join('')}
     </div>`;
@@ -581,7 +583,8 @@ export class BaseView {
     const taken = new Set(s.talents.map((t) => t.split('#')[0]));
     // Talents open this level: with no path chosen yet, both paths' talents are offered (picking one picks its path).
     const open = new Set<string>();
-    const paths = chooseSub && !sub ? def.subclasses.map((x) => x.id) : [sub];
+    const offered = offeredSubclasses(s, classId);
+    const paths = chooseSub && !sub ? offered : [sub];
     for (const p of paths) for (const t of availableTalents(s, classId, after, p)) open.add(t.id);
     const st = computeStats(s);
 
@@ -595,7 +598,7 @@ export class BaseView {
     };
     const cols: { id: string | null; name: string; blurb: string }[] = [
       { id: null, name: def.name, blurb: 'Core training' },
-      ...def.subclasses.map((x) => ({ id: x.id, name: x.name, blurb: x.blurb })),
+      ...def.subclasses.filter((x) => offered.includes(x.id)).map((x) => ({ id: x.id, name: x.name, blurb: x.blurb })),
     ];
     const head = cols
       .map((c) => {
@@ -641,7 +644,7 @@ export class BaseView {
     const detail = pick
       ? `<div class="pr-pick"><i>${pick.ability ? ABILITIES[pick.ability]?.icon ?? '◆' : pick.id.startsWith('veteran.') ? '✦' : '✧'}</i>
           <div><b>${esc(pick.name)}</b><small>${pick.ability ? 'Ability' : pick.id.startsWith('veteran.') ? 'Veteran training' : 'Passive'}${pickPath ? ` · ${esc(pickPath)}` : ''}</small><p>${esc(pick.description)}</p></div></div>`
-      : `<div class="pr-pick empty">${needPath ? `Rank ${ROMAN[after - 1]} opens a path. Choose ${esc(def.subclasses[0].name)} or ${esc(def.subclasses[1].name)}, then pick a talent. The choice is permanent; only prestige at level ${MAX_LEVEL} reaches the other path.` : 'Pick one lit talent from the board.'}</div>`;
+      : `<div class="pr-pick empty">${needPath ? `Rank ${ROMAN[after - 1]} opens a path. ${esc(def.name)} has ${def.subclasses.length} paths; ${esc(s.name)} is offered these ${offered.length}. Choose one, then pick a talent. The choice is permanent; only prestige at level ${MAX_LEVEL} reaches the others.` : 'Pick one lit talent from the board.'}</div>`;
 
     // Preview the combo title the chosen path would give.
     const previewTitle = (() => {
@@ -707,7 +710,7 @@ export class BaseView {
         <div class="pr-tabs">${owned.map(tab).join('')}${others.includes(classId) ? tab(classId) : ''}</div>
         ${multi}
       </aside>
-      <section class="promo-board">
+      <section class="promo-board" style="--paths:${cols.length - 1}">
         <header class="pr-head"><div class="pr-corner">Rank</div>${head}</header>
         <div class="pr-rows">${rows}</div>
         <div class="pr-vet"><div class="pr-rank"><em>✦</em><span>Veteran</span></div><div class="pr-vets">${vets}</div></div>
