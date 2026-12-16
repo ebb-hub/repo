@@ -12,11 +12,18 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export const PROPS = [
   '1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Rapier', 'Badge_Shield', 'Round_Shield', 'Spike_Shield', 'Rectangle_Shield',
   '1H_Axe', '2H_Axe', '1H_Axe_Offhand', 'Barbarian_Round_Shield', 'Mace', 'Warhammer', 'Glaive', 'Mug',
-  'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife', 'Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Longbow', 'Throwable',
+  'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife', 'Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Pistol', 'Rifle', 'Longbow', 'Throwable',
 ] as const;
 export type PropId = (typeof PROPS)[number];
 
-export type GearId = 'helm' | 'cuirass' | 'warforged' | 'mask' | 'circlet' | 'mantle' | 'horns';
+export type GearId =
+  | 'helm' | 'cuirass' | 'warforged' | 'mask' | 'circlet' | 'mantle' | 'horns'
+  // Class signatures, so every class reads at a glance.
+  | 'wizard_hat' | 'wide_hat' | 'cowboy_hat' | 'tricorn' | 'kasa' | 'antlers' | 'goggles' | 'fur'
+  | 'halo' | 'plume' | 'quiver' | 'bandana' | 'orbs' | 'pact_eye';
+
+/** Hats sit over the hair: only short styles show under them, and hoods come off. */
+export const HATS = new Set<GearId>(['wizard_hat', 'wide_hat', 'cowboy_hat', 'tricorn', 'kasa']);
 
 // ------------------------------------------------------------ materials
 
@@ -34,6 +41,7 @@ const wood = () => mat('wood', () => new THREE.MeshStandardMaterial({ color: 0x5
 const darkWood = () => mat('darkWood', () => new THREE.MeshStandardMaterial({ color: 0x2e1d12, roughness: 0.6 }));
 const parchment = () => mat('parchment', () => new THREE.MeshStandardMaterial({ color: 0xe6d6b0, roughness: 0.9 }));
 const string = () => mat('string', () => new THREE.MeshStandardMaterial({ color: 0xd8d0c0, roughness: 0.9 }));
+const cloth = (color: number) => mat(`cloth${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
 /** Dragonshard: the glowing crystal that powers Khorvaire's magewright trade. */
 const shard = (color = 0x6fd8ff) => mat(`shard${color}`, () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2, roughness: 0.2 }));
 
@@ -147,6 +155,28 @@ function shield(kind: 'round' | 'badge' | 'kite' | 'spike' | 'barbarian'): Part[
   return parts;
 }
 
+/** Firearms ride the hand like crossbows: barrels run along +Y. A pepperbox has a cluster of barrels. */
+function firearm(rifle: boolean): Part[] {
+  const L = rifle ? 0.7 : 0.26;
+  const parts: Part[] = [
+    [box(0.035, 0.13, 0.04, 0, -0.03, -0.02).rotateX(0.35), rifle ? darkWood() : wood()],
+    [box(0.04, 0.09, 0.05, 0, 0.04, 0.02), darkSteel()],
+    [new THREE.TorusGeometry(0.02, 0.005, 4, 10).rotateY(Math.PI / 2).translate(0, 0.0, 0.0), brass()],
+  ];
+  if (rifle) {
+    parts.push([box(0.04, L * 0.55, 0.045, 0, 0.18, 0.0), darkWood()], [box(0.05, 0.2, 0.06, 0, -0.14, -0.04).rotateX(0.2), darkWood()]);
+    parts.push([new THREE.CylinderGeometry(0.014, 0.016, L, 10).translate(0, L / 2 + 0.03, 0.04), steel()]);
+    parts.push([new THREE.CylinderGeometry(0.022, 0.022, 0.12, 10).translate(0, 0.12, 0.08), brass()]);
+  } else {
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      parts.push([new THREE.CylinderGeometry(0.009, 0.009, L, 6).translate(Math.cos(a) * 0.016, L / 2 + 0.06, 0.04 + Math.sin(a) * 0.016), steel()]);
+    }
+    parts.push([new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12).translate(0, 0.09, 0.04), brass()]);
+  }
+  return parts;
+}
+
 function crossbow(big: boolean): Part[] {
   // Crossbows sit in a pistol grip: the stock runs along the fingers (+Y) rather than out of the thumb.
   const L = big ? 0.62 : 0.4;
@@ -193,6 +223,8 @@ const builders: Record<PropId, () => Part[]> = {
   '2H_Staff': () => [[rod(0.019, 1.75, 0.3, 8, 0.015), darkWood()], [new THREE.TorusGeometry(0.06, 0.009, 6, 16).rotateY(Math.PI / 2).translate(1.2, 0, 0), brass()], [new THREE.OctahedronGeometry(0.05).scale(1.6, 1, 1).translate(1.24, 0, 0), shard()]],
   '1H_Crossbow': () => crossbow(false),
   '2H_Crossbow': () => crossbow(true),
+  Pistol: () => firearm(false),
+  Rifle: () => firearm(true),
   Longbow: longbow,
   Throwable: () => [[new THREE.SphereGeometry(0.045, 10, 8).translate(0.04, 0, 0), darkSteel()], [box(0.02, 0.02, 0.03, 0.09), brass()]],
   Badge_Shield: () => shield('badge'),
@@ -217,7 +249,7 @@ export function buildProp(id: PropId): THREE.Group {
 export function propMount(id: PropId): { bone: string; pos: [number, number, number]; rot: [number, number, number] } {
   const off = /Offhand|Shield|Spellbook/.test(id);
   if (/Shield/.test(id)) return { bone: 'lowerarm_l', pos: [0.0, 0.16, -0.08], rot: [Math.PI / 2, 0, 0] };
-  if (/Crossbow/.test(id)) return { bone: 'hand_r', pos: [0, 0.05, -0.04], rot: [0, 0, 0] };
+  if (/Crossbow|Pistol|Rifle/.test(id)) return { bone: 'hand_r', pos: [0, 0.05, -0.04], rot: [0, 0, 0] };
   if (id === 'Longbow') return { bone: 'hand_l', pos: [0, 0.08, 0], rot: [0, Math.PI, 0] };
   if (/Spellbook/.test(id)) return { bone: 'hand_l', pos: [0, 0.1, -0.03], rot: [0, Math.PI, 0] };
   // Staves and polearms stand upright through the fist, like a walking staff, rather than out of the thumb.
@@ -294,6 +326,127 @@ export function buildGear(id: GearId, color = 0xb9bec6, glow = 0x6fd8ff): { bone
       g.position.set(0, 0.085, 0.015);
       return { bone: 'Head', mesh: g };
     }
+    case 'wizard_hat': {
+      const felt = cloth(0x23285a);
+      const brim = new THREE.CylinderGeometry(0.2, 0.2, 0.012, 28);
+      const cone = new THREE.ConeGeometry(0.105, 0.34, 20).translate(0, 0.17, 0).rotateX(-0.28).translate(0, 0.0, 0);
+      const band = new THREE.CylinderGeometry(0.108, 0.11, 0.03, 20, 1, true).translate(0, 0.02, 0);
+      const star = new THREE.OctahedronGeometry(0.022).translate(0, 0.08, 0.1);
+      const g = build([[brim, felt], [cone, felt], [band, trim], [star, shard(0xffd166)]]);
+      g.position.set(0, 0.15, 0.0);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'wide_hat': {
+      const felt = cloth(0x5a1e2e);
+      const brim = new THREE.CylinderGeometry(0.2, 0.2, 0.012, 28).rotateX(0.12);
+      const crown = new THREE.CylinderGeometry(0.09, 0.105, 0.1, 20).translate(0, 0.05, 0);
+      const feather = new THREE.SphereGeometry(0.05, 10, 6).scale(0.35, 2.6, 0.15).rotateZ(-0.6).translate(0.11, 0.13, -0.03);
+      const g = build([[brim, felt], [crown, felt], [new THREE.CylinderGeometry(0.106, 0.106, 0.022, 20, 1, true).translate(0, 0.015, 0), trim], [feather, cloth(0xe8d8b0)]]);
+      g.position.set(0, 0.15, 0.0);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'cowboy_hat': {
+      // A drover's hat: a brim that curls up at the sides and a pinched crown.
+      const hide = cloth(0x7a5232);
+      const brim = new THREE.CylinderGeometry(0.21, 0.21, 0.012, 32, 1);
+      const pos = brim.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        pos.setY(i, pos.getY(i) + Math.max(0, Math.abs(x) - 0.1) * 0.55);
+      }
+      const crown = new THREE.CylinderGeometry(0.085, 0.105, 0.12, 20).scale(1, 1, 1.2).translate(0, 0.06, 0);
+      const dent = box(0.012, 0.03, 0.16, 0, 0.12, 0);
+      const band = new THREE.CylinderGeometry(0.107, 0.107, 0.025, 20, 1, true).scale(1, 1, 1.2).translate(0, 0.015, 0);
+      const g = build([[brim, hide], [crown, hide], [dent, cloth(0x5a3a22)], [band, darkWood()]]);
+      g.position.set(0, 0.15, 0.0);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'tricorn': {
+      const felt = cloth(0x4a3a40);
+      const brim = new THREE.CylinderGeometry(0.21, 0.18, 0.08, 3, 1, true).rotateY(Math.PI / 6).translate(0, 0.035, 0);
+      const edge = new THREE.CylinderGeometry(0.215, 0.215, 0.014, 3, 1, true).rotateY(Math.PI / 6).translate(0, 0.075, 0);
+      const crown = new THREE.CylinderGeometry(0.1, 0.11, 0.1, 18).translate(0, 0.05, 0);
+      const g = build([[brim, felt], [crown, felt], [edge, trim], [new THREE.CylinderGeometry(0.21, 0.18, 0.012, 3).rotateY(Math.PI / 6), felt], [new THREE.OctahedronGeometry(0.028).translate(0, 0.07, 0.17), shard(0xd0303a)]]);
+      g.position.set(0, 0.14, 0.0);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'kasa': {
+      const straw = cloth(0xc9a86a);
+      const cone = new THREE.ConeGeometry(0.25, 0.11, 24).translate(0, 0.055, 0);
+      const g = build([[cone, straw], [new THREE.TorusGeometry(0.245, 0.006, 4, 24).rotateX(Math.PI / 2), darkWood()]]);
+      g.position.set(0, 0.16, 0.0);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'antlers': {
+      const bone = cloth(0xd8ccb0);
+      const tine = (pts: number[][], r: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...(p as [number, number, number])))), 8, r, 5);
+      const side = (k: number): Part[] => [
+        [tine([[k * 0.05, 0.14, 0], [k * 0.1, 0.22, -0.02], [k * 0.14, 0.32, -0.05], [k * 0.15, 0.4, -0.04]], 0.012), bone],
+        [tine([[k * 0.1, 0.22, -0.02], [k * 0.17, 0.26, 0.02], [k * 0.2, 0.3, 0.02]], 0.008), bone],
+        [tine([[k * 0.14, 0.32, -0.05], [k * 0.2, 0.36, -0.08]], 0.007), bone],
+      ];
+      const g = build([...side(1), ...side(-1)]);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'goggles': {
+      const lens = (x: number) => new THREE.TorusGeometry(0.03, 0.009, 6, 14).translate(x, 0, 0);
+      const glass = (x: number) => new THREE.CircleGeometry(0.028, 14).translate(x, 0, 0.002);
+      const strap = new THREE.TorusGeometry(0.112, 0.01, 4, 28).rotateX(Math.PI / 2).scale(1, 1, 1.12).translate(0, 0, -0.12);
+      const g = build([[lens(-0.042), trim], [lens(0.042), trim], [glass(-0.042), shard(glow)], [glass(0.042), shard(glow)], [strap, leather()]]);
+      g.position.set(0, 0.14, 0.12);
+      g.rotation.x = -0.5;
+      return { bone: 'Head', mesh: g };
+    }
+    case 'fur': {
+      const pelt = cloth(0x6a4a30);
+      const ruff = new THREE.TorusGeometry(0.15, 0.065, 8, 20).rotateX(Math.PI / 2).scale(1.15, 1, 0.9);
+      const g = build([[ruff, pelt]]);
+      g.position.set(0, 0.24, -0.01);
+      return { bone: 'spine_03', mesh: g };
+    }
+    case 'halo': {
+      const ring = new THREE.TorusGeometry(0.17, 0.012, 6, 32);
+      const rays = Array.from({ length: 12 }, (_, i) => box(0.008, 0.05, 0.006, 0, 0.2, 0).rotateZ((i / 12) * Math.PI * 2));
+      const g = build([[ring, shard(0xffd76a)], ...rays.map((r) => [r, trim] as Part)]);
+      g.position.set(0, 0.11, -0.13);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'plume': {
+      const g = build([[new THREE.SphereGeometry(0.05, 10, 8).scale(0.4, 1.6, 2.6).translate(0, 0.26, -0.06), cloth(0xb0202a)]]);
+      g.position.set(0, 0.0, 0.0);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'quiver': {
+      const tube = new THREE.CylinderGeometry(0.045, 0.04, 0.42, 10);
+      const fletch = Array.from({ length: 4 }, (_, i) => box(0.012, 0.08, 0.035, (i - 1.5) * 0.018, 0.24, 0));
+      const g = build([[tube, leather()], [new THREE.TorusGeometry(0.045, 0.006, 4, 12).rotateX(Math.PI / 2).translate(0, 0.2, 0), trim], ...fletch.map((f) => [f, cloth(0xe8e0d0)] as Part)]);
+      g.position.set(0.08, 0.05, -0.15);
+      g.rotation.z = -0.45;
+      return { bone: 'spine_03', mesh: g };
+    }
+    case 'bandana': {
+      const face = new THREE.SphereGeometry(0.106, 18, 10, Math.PI / 2 - Math.PI * 0.4, Math.PI * 0.8, Math.PI * 0.55, Math.PI * 0.3).scale(1, 1.15, 1.18);
+      const g = build([[face, cloth(0x2a2224)]]);
+      g.position.set(0, 0.085, 0.012);
+      return { bone: 'Head', mesh: g };
+    }
+    case 'orbs': {
+      const g = build([
+        [new THREE.SphereGeometry(0.035, 12, 8).translate(0.26, 0.38, 0.02), shard(glow)],
+        [new THREE.SphereGeometry(0.028, 12, 8).translate(-0.27, 0.32, 0.05), shard(glow)],
+        [new THREE.SphereGeometry(0.022, 12, 8).translate(0.05, 0.52, -0.16), shard(glow)],
+      ]);
+      return { bone: 'spine_03', mesh: g };
+    }
+    case 'pact_eye': {
+      const g = build([
+        [new THREE.TorusGeometry(0.06, 0.008, 6, 20).scale(1, 0.55, 1), trim],
+        [new THREE.SphereGeometry(0.022, 10, 8), shard(0xb04cff)],
+        [new THREE.TorusGeometry(0.085, 0.005, 4, 24), shard(0x7a2acc)],
+      ]);
+      g.position.set(0.24, 0.5, -0.08);
+      return { bone: 'spine_03', mesh: g };
+    }
     case 'cuirass': {
       // A breastplate and backplate pair that rides the upper spine.
       const pts = [new THREE.Vector2(0.15, -0.24), new THREE.Vector2(0.17, -0.12), new THREE.Vector2(0.185, 0.02), new THREE.Vector2(0.175, 0.12), new THREE.Vector2(0.12, 0.2), new THREE.Vector2(0.07, 0.22)];
@@ -312,4 +465,22 @@ export function buildGear(id: GearId, color = 0xb9bec6, glow = 0x6fd8ff): { bone
       return { bone: 'spine_03', mesh: g };
     }
   }
+}
+
+/** A small glowing gem over the left shoulder that marks a soldier's subclass by colour and cut. */
+export const BADGE_COLORS = [0xff5a5a, 0x5ab0ff, 0x6ae06a, 0xffd23f, 0xc070ff, 0xff9a3c, 0x3fe0d0, 0xff6ad5, 0xf2f2f2, 0x9aa0ff, 0xb8ff5a, 0xff3f8f, 0x50d0ff, 0xffb0a0];
+export function buildBadge(index: number): { bone: string; mesh: THREE.Object3D } {
+  const color = BADGE_COLORS[index % BADGE_COLORS.length];
+  const shapes = [
+    () => new THREE.OctahedronGeometry(0.04).scale(1, 1.4, 1),
+    () => new THREE.BoxGeometry(0.05, 0.05, 0.05).rotateX(Math.PI / 4).rotateZ(Math.PI / 4),
+    () => new THREE.TetrahedronGeometry(0.05),
+    () => new THREE.DodecahedronGeometry(0.035),
+  ];
+  const geo = shapes[index % shapes.length]().scale(1.5, 1.5, 1.5);
+  // A softer glow than a dragonshard, so the colour survives tone mapping.
+  const gem = mat(`badge${color}`, () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.3 }));
+  const g = build([[geo, gem], [new THREE.TorusGeometry(0.07, 0.007, 4, 18).rotateX(Math.PI / 2).translate(0, -0.075, 0), brass()]]);
+  g.position.set(-0.34, 0.36, 0.04);
+  return { bone: 'spine_03', mesh: g };
 }

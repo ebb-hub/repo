@@ -114,6 +114,9 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
     ['Psionic Strike', 'dmg1'], ['Protective Field', 'ward3'], ['Telekinetic Adept', '@trip_attack'], ['Guarded Mind', '!unstoppable'], ['Telekinetic Master', 'aim10 crit10']]),
   S('fighter', 'runeknight', 'Rune Knight', 'Giant runes carved into arms and armour.', 'Rune Knight', 'Runes', 'Runic', [
     ['Giant’s Might', 'hp3 dmg1'], ['Rune Carver', 'def10'], ['Runic Shield', '!evasive'], ['Great Stature', 'hp3'], ['Master of Runes', 'dmg1 crit10']]),
+  // Homebrew by Matthew Mercer (Critical Role), the same designer as the Blood Hunter.
+  S('fighter', 'gunslinger', 'Gunslinger', 'Drifters and duellists with Cannith firearms and nerves of steel.', 'Gunslinger', 'the Six-Gun', 'Quick-Draw', [
+    ['Violent Shot', '@violent_shot'], ['Quickdraw', '!steady_aim aim5'], ['Disarming Shot', '@disarming_shot'], ['Lightning Reload', 'crit10'], ['Bad News', '@bad_news']]),
 
   // ---------------------------------------------------------------- Monk
   S('monk', 'fourelements', 'Way of the Four Elements', 'Bends flame, wind, stone, and water.', 'Elementalist', 'the Elements', 'Elemental', [

@@ -60,10 +60,10 @@ export const RECRUIT_COST = 60;
 const SAVE_KEY = 'sharn-tactics-campaign-v1';
 
 /** Gear for sale in the quartermaster from the start. Research adds more. */
-export const BASE_SHOP = ['repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes'];
+export const BASE_SHOP = ['pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes'];
 
 export const RESEARCH: ResearchDef[] = [
-  { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour and precision arbalests.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow'] },
+  { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour, precision arbalests, and long rifles.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow', 'long_rifle'] },
   { id: 'warded_cloth', name: 'Warded Cloth', description: 'Abjuration-lined coats for the whole squad.', cost: 100, duration: 2, unlocks: ['warded_coat'] },
   { id: 'karrnathi_salvage', name: 'Karrnathi Salvage', description: 'Reverse-engineer the Emerald Claw’s war gear.', cost: 120, duration: 2, unlocks: ['karrnathi_glaive', 'karrnathi_plate'], requires: 'cannith_forgecraft' },
   { id: 'dragonshard_focus', name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands and rods.', cost: 160, duration: 3, unlocks: ['dragonshard_wand'], requires: 'warded_cloth' },

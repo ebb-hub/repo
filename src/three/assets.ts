@@ -5,7 +5,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Unit } from '../game/types';
 
-import { buildGear, buildProp, propMount, PROPS, type GearId, type PropId } from './gear';
+import { CLASSES } from '../data/classes';
+import { HATS, buildBadge, buildGear, buildProp, propMount, PROPS, type GearId, type PropId } from './gear';
 import { RACES } from '../data/races';
 
 export type { PropId } from './gear';
@@ -132,6 +133,8 @@ export interface Look {
   seed?: string;
   /** Clip to idle in, instead of the default. */
   idle?: string;
+  /** Subclass marker: index of the soldier's subclass within their class (see buildBadge). */
+  badge?: number;
 }
 
 const HAIR: Record<Sex, string[]> = { m: ['Hair_Beard', 'Hair_Buzzed', 'Hair_SimpleParted', 'Hair_Long'], f: ['Hair_Long', 'Hair_Buns', 'Hair_BuzzedFemale', 'Hair_SimpleParted'] };
@@ -213,7 +216,8 @@ export function makeFigure(look: Look): Figure {
   const materials: THREE.MeshStandardMaterial[] = [];
   const pieces = new Set<Piece>(look.pieces ?? ['bracers', 'belts']);
   const wearsHelm = look.gear?.some((g) => g === 'helm' || g === 'warforged') ?? false;
-  const hooded = look.outfit === 'ranger' && pieces.has('hood') && !wearsHelm;
+  const hatted = look.gear?.some((g) => HATS.has(g)) ?? false;
+  const hooded = (look.outfit === 'ranger' && pieces.has('hood') && !wearsHelm) || hatted;
   const show = (name: string): boolean => {
     if (/^Hair_/.test(name)) return name.startsWith(who.hair) && !look.noHead && !wearsHelm && !(hooded && !SHORT_HAIR.has(who.hair));
     if (/^Eyebrows/.test(name)) return !look.noHead;
@@ -221,7 +225,7 @@ export function makeFigure(look: Look): Figure {
     if (/Peasant/.test(name)) return look.outfit === 'peasant';
     if (!/Ranger/.test(name)) return false;
     if (look.outfit !== 'ranger') return false;
-    if (/Hood/.test(name)) return pieces.has('hood') && !wearsHelm;
+    if (/Hood/.test(name)) return pieces.has('hood') && !wearsHelm && !hatted;
     if (/Pauldron/.test(name)) return pieces.has('pauldron');
     if (/Bracer/.test(name)) return pieces.has('bracers');
     if (/Belt/.test(name)) return pieces.has('belts');
@@ -269,6 +273,10 @@ export function makeFigure(look: Look): Figure {
   const attach = (bone: string, obj: THREE.Object3D) => bones.get(bone)?.add(obj);
   for (const g of look.gear ?? []) {
     const { bone, mesh } = buildGear(g, look.plate ?? 0xb9bec6, look.glow ?? 0x6fd8ff);
+    attach(bone, mesh);
+  }
+  if (look.badge !== undefined) {
+    const { bone, mesh } = buildBadge(look.badge);
     attach(bone, mesh);
   }
   for (const p of look.props) {
@@ -342,20 +350,25 @@ export function makeFigure(look: Look): Figure {
  */
 type ClassLook = Omit<Look, 'cape' | 'seed'>;
 const CLASS_LOOKS: Record<string, ClassLook> = {
-  barbarian: { outfit: 'ranger', pieces: ['bracers', 'belts'], props: ['2H_Axe'], leather: 0x3a2214 },
-  bard: { outfit: 'peasant', props: ['1H_Crossbow', 'Knife_Offhand'], leather: 0x4a2a1a },
-  cleric: { outfit: 'ranger', pieces: ['pauldron', 'belts'], gear: ['circlet'], props: ['Mace', 'Badge_Shield'] },
-  druid: { outfit: 'ranger', pieces: ['hood', 'bracers'], props: ['2H_Staff'], leather: 0x4a3a22 },
-  fighter: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], props: ['2H_Crossbow'] },
-  monk: { outfit: 'peasant', props: [], leather: 0x3a2a1a },
-  paladin: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], props: ['1H_Sword', 'Round_Shield'] },
-  ranger: { outfit: 'ranger', pieces: ['hood', 'pauldron', 'bracers', 'belts'], props: ['Longbow'] },
-  rogue: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], props: ['1H_Crossbow', 'Knife_Offhand'], leather: 0x1e1a1a },
-  sorcerer: { outfit: 'peasant', gear: ['circlet'], props: ['1H_Wand'] },
-  warlock: { outfit: 'ranger', pieces: ['hood', 'belts'], props: ['1H_Wand', 'Spellbook'], leather: 0x1e1a1a },
-  wizard: { outfit: 'peasant', props: ['2H_Staff', 'Spellbook_open'] },
-  artificer: { outfit: 'ranger', pieces: ['bracers', 'belts'], props: ['2H_Crossbow'], leather: 0x5a3a1e },
-  bloodhunter: { outfit: 'ranger', pieces: ['hood', 'pauldron', 'bracers', 'belts'], props: ['1H_Sword', '1H_Axe_Offhand'], leather: 0x2a1414 },
+  barbarian: { outfit: 'ranger', pieces: ['bracers', 'belts'], gear: ['fur'], props: ['2H_Axe'], leather: 0x3a2214 },
+  bard: { outfit: 'peasant', gear: ['wide_hat'], props: ['1H_Crossbow', 'Knife_Offhand'], leather: 0x4a2a1a },
+  cleric: { outfit: 'ranger', pieces: ['pauldron', 'belts'], gear: ['halo'], props: ['Mace', 'Badge_Shield'] },
+  druid: { outfit: 'ranger', pieces: ['bracers'], gear: ['antlers'], props: ['2H_Staff'], leather: 0x4a3a22 },
+  fighter: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm'], props: ['2H_Crossbow'] },
+  monk: { outfit: 'peasant', gear: ['kasa'], props: [], leather: 0x3a2a1a },
+  paladin: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm', 'plume'], props: ['1H_Sword', 'Round_Shield'], plate: 0xd8d2c0 },
+  ranger: { outfit: 'ranger', pieces: ['hood', 'pauldron', 'bracers', 'belts'], gear: ['quiver'], props: ['Longbow'] },
+  rogue: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['bandana'], props: ['1H_Crossbow', 'Knife_Offhand'], leather: 0x1e1a1a },
+  sorcerer: { outfit: 'peasant', gear: ['orbs'], props: ['1H_Wand'], glow: 0xff8a3a },
+  warlock: { outfit: 'ranger', pieces: ['hood', 'belts'], gear: ['pact_eye'], props: ['1H_Wand', 'Spellbook'], leather: 0x1e1a1a },
+  wizard: { outfit: 'peasant', gear: ['wizard_hat'], props: ['2H_Staff', 'Spellbook_open'] },
+  artificer: { outfit: 'ranger', pieces: ['bracers', 'belts'], gear: ['goggles'], props: ['2H_Crossbow'], leather: 0x5a3a1e },
+  bloodhunter: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['tricorn'], props: ['1H_Sword', '1H_Axe_Offhand'], leather: 0x2a1414, glow: 0xd0303a },
+};
+
+/** Subclasses with a look of their own replace the class's head gear. */
+const SUBCLASS_GEAR: Record<string, { drop: GearId[]; add: GearId[] }> = {
+  gunslinger: { drop: ['helm'], add: ['cowboy_hat'] },
 };
 
 const CORPSE = 0x9aa494;
@@ -382,7 +395,10 @@ export function lookFor(u: Pick<Unit, 'template'> & { name?: string; soldierId?:
   if (t.figure === 'construct') return null;
   if (t.team === 'player') {
     const base = CLASS_LOOKS[t.id] ?? CLASS_LOOKS.fighter;
-    const gear = [...(base.gear ?? [])];
+    let gear = [...(base.gear ?? [])];
+    const sub = t.subclass ? SUBCLASS_GEAR[t.subclass] : undefined;
+    if (sub) gear = [...gear.filter((g) => !sub.drop.includes(g)), ...sub.add];
+    const badgeIndex = t.subclass ? CLASSES[t.id]?.subclasses.findIndex((x) => x.id === t.subclass) : -1;
     const pieces = [...(base.pieces ?? [])];
     // Worn armour shows: medium adds a breastplate, heavy adds plate shoulders and a helm-free mantle.
     if (t.armorCategory === 'medium' || t.armorCategory === 'heavy') gear.push('cuirass');
@@ -393,8 +409,9 @@ export function lookFor(u: Pick<Unit, 'template'> & { name?: string; soldierId?:
     const outfit = t.armorCategory === 'medium' || t.armorCategory === 'heavy' ? 'ranger' : base.outfit;
     const seed = t.seed ?? u.soldierId ?? u.name ?? t.id;
     const look: Look = { ...base, outfit, pieces, gear, props: propsForWeapon(t.weapon, base.props), cape: t.color, seed };
+    if (badgeIndex !== undefined && badgeIndex >= 0) look.badge = badgeIndex;
     // Crossbows are carried at the ready.
-    if (look.props.some((p) => /Crossbow/.test(p))) look.idle = 'Idle_Pistol';
+    if (look.props.some((p) => /Crossbow|Pistol|Rifle/.test(p))) look.idle = 'Idle_Pistol';
     return withRace(look, t.race, seed);
   }
   const look = ENEMY_LOOKS[t.id] ?? { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], props: ['1H_Crossbow'], cape: t.color };
@@ -437,6 +454,8 @@ function propsForWeapon(weapon: string, fallback: PropId[]): PropId[] {
   const main = (): PropId | null => {
     if (/unarmed|fist/.test(w)) return null;
     if (/longbow|shortbow|\bbow\b/.test(w)) return 'Longbow';
+    if (/pepperbox|pistol|revolver/.test(w)) return 'Pistol';
+    if (/rifle|musket|thunder cannon|long gun/.test(w)) return 'Rifle';
     if (/crossbow|arbalest|cannon/.test(w)) return /hand/.test(w) ? '1H_Crossbow' : '2H_Crossbow';
     if (/staff/.test(w)) return '2H_Staff';
     if (/wand|bolt|flame|blast|focus|orb|shard/.test(w)) return '1H_Wand';
@@ -453,7 +472,7 @@ function propsForWeapon(weapon: string, fallback: PropId[]): PropId[] {
     return fallback.find((p) => !off.includes(p)) ?? null;
   };
   const m = main();
-  const twoHanded = m === '2H_Crossbow' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Warhammer';
+  const twoHanded = m === '2H_Crossbow' || m === 'Rifle' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Warhammer';
   return [...(m ? [m] : []), ...(twoHanded ? [] : off)];
 }
 

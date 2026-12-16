@@ -105,6 +105,8 @@ export interface UnitTemplate {
   seed?: string;
   /** Soldiers: race id, which changes the figure too. */
   race?: string;
+  /** Soldiers: the primary class's subclass id, shown on the figure. */
+  subclass?: string;
 }
 
 export interface Unit {

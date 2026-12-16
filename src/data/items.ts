@@ -77,6 +77,7 @@ const LIST: ItemDef[] = [
   w('rapier', 'Rapier', 'common', 30, true, [3, 5], 1.5, 20, 5, 'A duellist’s thrusting blade.'),
   w('warhammer', 'Warhammer', 'common', 30, true, [3, 6], 1.5, 10, 0, 'Made for denting plate.'),
   w('javelins', 'Javelins', 'common', 15, false, [3, 5], 5, 10, 0, 'A bundle of throwing spears.'),
+  w('pepperbox', 'Cannith Pepperbox', 'common', 30, false, [3, 5], 7, 20, 0, 'Six spinning barrels and a dragonshard igniter. Loud, quick, and a little dangerous.'),
   w('shortbow', 'Shortbow', 'common', 25, false, [2, 4], 8, 10, 5, 'Light enough to shoot on the run.'),
 
   // ---- Better weapons (research and loot)
@@ -87,6 +88,7 @@ const LIST: ItemDef[] = [
   w('aurum_rapier', 'Gilded Rapier', 'rare', 100, true, [3, 6], 1.5, 30, 10, 'An Aurum duelist’s blade, balanced for the killing thrust.'),
   w('khyber_dagger', 'Khyber-Shard Dagger', 'epic', 160, true, [4, 6], 1.5, 20, 5, 'Drinks the life of those it cuts.', { flag: 'lifesteal' }),
   w('daelkyr_bonebow', 'Daelkyr Bonebow', 'epic', 170, false, [4, 7], 10, 15, 0, 'A living bow grown in Khyber. Its arrows poison.', { onHit: ['poisoned', 2] }),
+  w('long_rifle', 'Cannith Long Rifle', 'rare', 100, false, [4, 7], 11, 15, 5, 'A long-barrelled thunder rifle for shots across the Sharn skyline.'),
   w('claw_crossbow', 'Emerald Claw Crossbow', 'rare', 80, false, [3, 6], 8, 10, 5, 'Painted with the green claw of the Order.'),
   w('pf_longbow', 'Templar Longbow', 'rare', 90, false, [4, 6], 10, 10, 5, 'Blessed by the Pure Flame’s zealots.'),
 
@@ -137,6 +139,8 @@ const WEAPON_TAGS: Record<string, [WeaponProf, WeaponStat, ('crossbow' | undefin
   daelkyr_bonebow: ['martial', 'dex'],
   claw_crossbow: ['simple', 'dex', 'crossbow'],
   pf_longbow: ['martial', 'dex'],
+  pepperbox: ['firearm', 'dex'],
+  long_rifle: ['firearm', 'dex'],
 };
 const ARMOR_TAGS: Record<string, ArmorCategory> = {
   padded_coat: 'light',
@@ -153,8 +157,8 @@ const ARMOR_TAGS: Record<string, ArmorCategory> = {
   chitin_armor: 'medium',
 };
 /** Light weapons make a nimble loadout; heavy ones hit harder but weigh you down. */
-const LIGHT = new Set(['dagger', 'shortsword', 'hand_crossbow', 'khyber_dagger', 'unarmed', 'aurum_rapier', 'rapier', 'shortbow']);
-const HEAVY = new Set(['greataxe', 'heavy_crossbow', 'karrnathi_glaive', 'cannith_crossbow', 'longbow', 'pf_longbow', 'daelkyr_bonebow', 'flame_lance']);
+const LIGHT = new Set(['pepperbox', 'dagger', 'shortsword', 'hand_crossbow', 'khyber_dagger', 'unarmed', 'aurum_rapier', 'rapier', 'shortbow']);
+const HEAVY = new Set(['long_rifle', 'greataxe', 'heavy_crossbow', 'karrnathi_glaive', 'cannith_crossbow', 'longbow', 'pf_longbow', 'daelkyr_bonebow', 'flame_lance']);
 const POLEARM = new Set(['karrnathi_glaive', 'flame_lance', 'quarterstaff']);
 for (const i of LIST) {
   if (i.slot === 'weapon') {

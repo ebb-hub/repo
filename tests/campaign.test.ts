@@ -278,3 +278,18 @@ describe('backgrounds, feats, loadouts, and the class cap', () => {
     expect(old.polymath).toBe(true);
   });
 });
+
+describe('gunslinger', () => {
+  it('is a fighter path with firearm training and trick shots', async () => {
+    const { CLASSES } = await import('../src/data/classes');
+    const { ABILITIES } = await import('../src/data/abilities');
+    expect(CLASSES.fighter.subclasses.some((x) => x.id === 'gunslinger')).toBe(true);
+    for (const id of ['violent_shot', 'disarming_shot', 'bad_news']) expect(ABILITIES[id], id).toBeTruthy();
+    const s = newSoldier('g', 'G', 'fighter', 'sage');
+    expect(proficiencies(s).weapons.has('firearm')).toBe(false);
+    s.classes[0] = { classId: 'fighter', level: 3, subclass: 'gunslinger' };
+    expect(proficiencies(s).weapons.has('firearm')).toBe(true);
+    expect(canUse(s, ITEMS.pepperbox)).toBe(true);
+    expect(buildTemplate(s).subclass).toBe('gunslinger');
+  });
+});

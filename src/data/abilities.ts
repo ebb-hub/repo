@@ -38,6 +38,10 @@ const LIST: AbilityDef[] = [
   ab('second_wind', 'Second Wind', '✚', 'Bonus action: recover 4 HP.', [{ kind: 'heal', amount: 4 }], { ...BONUS, cooldown: 4 }),
   ab('precision_attack', 'Precision Attack', '◎', 'A carefully aimed shot: +20 aim.', [attack({ aim: 20 })], enemy({ cooldown: 2 })),
   ab('trip_attack', 'Trip Attack', '⤓', 'Attack that knocks the target down: Stunned for 1 turn.', [attack({ status: ['stunned', 1] })], enemy({ cooldown: 3 })),
+  // ---- Gunslinger trick shots
+  ab('violent_shot', 'Violent Shot', '✸', 'Pack an extra charge: +2 damage and +20% crit, at -10 aim.', [attack({ damage: 2, crit: 20, aim: -10 })], enemy({ cooldown: 2 })),
+  ab('disarming_shot', 'Disarming Shot', '⊘', 'Shoot the weapon out of their hand: the target is Stunned for 1 turn.', [attack({ status: ['stunned', 1] })], enemy({ cooldown: 3 })),
+  ab('bad_news', 'Bad News', '☄', 'A heavy round that never misses, for +3 damage.', [attack({ autoHit: true, damage: 3 })], enemy({ cooldown: 4 })),
   ab('commanders_strike', "Commander's Strike", '⚑', 'Give an ally one extra action.', [{ kind: 'gain_ap', amount: 1 }], { target: 'ally', range: 7, cooldown: 4 }),
 
   // ---- Wizard

@@ -169,6 +169,8 @@ export function proficiencies(s: Soldier): Proficiencies {
       if (!out.spell || mod(s.scores[r.spell]) > mod(s.scores[out.spell])) out.spell = r.spell;
     }
   });
+  // Gunslingers are trained with firearms whatever their class's list says.
+  if (s.classes.some((c) => c.subclass === 'gunslinger')) out.weapons.add('firearm');
   const feats = featsOf(s);
   const bg = BACKGROUND[s.background];
   for (const k of bg?.skills ?? []) if (!out.skills.has(k)) out.skills.set(k, 'prof');
@@ -585,5 +587,6 @@ export function buildTemplate(s: Soldier): UnitTemplate {
     armorCategory: ((ITEMS[s.armor ?? ''] as ArmorDef | undefined)?.category) ?? 'none',
     seed: s.id,
     race: s.race,
+    subclass: s.classes[0].subclass,
   };
 }
