@@ -1,30 +1,119 @@
+import type { Faction } from './enemies';
+
 export interface MapDef {
+  id: string;
   name: string;
+  /** Where in Sharn this map is set. */
+  location: string;
   layout: string[];
 }
 
 /**
- * Legend: # building wall (full cover)  h crates/planters (half cover)  v open drop
- * . floor  P squad spawn  t/n/s enemy pod 1  T/N/S enemy pod 2
+ * Legend: # tower wall (full cover)  h planter/crates (half cover)  v open drop  . floor
+ * P squad spawn (5)  1/2/3 enemy pod spawn points
  */
-export const SKYBRIDGE: MapDef = {
-  name: 'Kavarrah Skybridge',
-  layout: [
-    '######################',
-    '#P.P..h......##......#',
-    '#.P.P.h......##..hh..#',
-    '#............##...t..#',
-    '#..##...h.........n..#',
-    '#..##...h....hh...t..#',
-    '#........vvvvvv......#',
-    '#..hh....vvvvvv..##..#',
-    '#........vvvvvv..##..#',
-    '#...h....vvvvvv......#',
-    '#...h........h....hh.#',
-    '#......##....h.....T.#',
-    '#......##.........S..#',
-    '#..h.........hh...N..#',
-    '#..h.........hh....S.#',
-    '######################',
-  ],
+export const MAPS: Record<string, MapDef> = {
+  skybridge: {
+    id: 'skybridge',
+    name: 'Kavarrah Skybridge',
+    location: 'Upper Dura',
+    layout: [
+      '######################',
+      '#P.P..h......##......#',
+      '#.P.P.h......##..hh1.#',
+      '#P...........##...1..#',
+      '#..##...h.........1..#',
+      '#..##...h....hh...1..#',
+      '#........vvvvvv......#',
+      '#..hh....vvvvvv..##..#',
+      '#........vvvvvv..##..#',
+      '#...h....vvvvvv......#',
+      '#...h........h....hh.#',
+      '#......##..3.h.....2.#',
+      '#......##..3......2..#',
+      '#..h.......3.hh...2..#',
+      '#..h.........hh....2.#',
+      '######################',
+    ],
+  },
+  cogs: {
+    id: 'cogs',
+    name: 'The Cogs Foundry',
+    location: 'The Cogs, beneath Sharn',
+    layout: [
+      '######################',
+      '#P..h.....###.....1..#',
+      '#.P.h..........h..1..#',
+      '#P.......vv....h.1...#',
+      '#.P..##..vv..........#',
+      '#P...##..vv...##..1..#',
+      '#........vv...##.....#',
+      '#..h.....vv..33......#',
+      '#..h..........3..vvv.#',
+      '#......h...##....vvv.#',
+      '#......h...##..h.....#',
+      '#..##..........h..2..#',
+      '#..##....vvvv....2...#',
+      '#........vvvv...h.2..#',
+      '#...h...........h..2.#',
+      '######################',
+    ],
+  },
+  plaza: {
+    id: 'plaza',
+    name: 'Plaza of the Silver Flame',
+    location: 'Upper Central',
+    layout: [
+      '######################',
+      '#P.......#....#....1.#',
+      '#.P..h...#....#..1...#',
+      '#P...h.............1.#',
+      '#.P........hh.......1#',
+      '#P....#.........#....#',
+      '#.....#...vv....#....#',
+      '#.........vv.........#',
+      '#..hh.....vv.....hh..#',
+      '#.........vv.........#',
+      '#.....#...vv....#..3.#',
+      '#.....#.........#.3..#',
+      '#..........hh......3.#',
+      '#...h..............2.#',
+      '#...h....#....#.2.22.#',
+      '######################',
+    ],
+  },
+  terrace: {
+    id: 'terrace',
+    name: 'Korranberg Tower Terrace',
+    location: 'Skyway, high above Upper Central',
+    layout: [
+      '######################',
+      '#vvvvv..............1#',
+      '#vvvvv..h..##..h..1..#',
+      '#P.......h.##..h...1.#',
+      '#.P...............1..#',
+      '#P..##....hh....##...#',
+      '#.P.##..........##...#',
+      '#P........vvvv......3#',
+      '#.........vvvv....3..#',
+      '#...hh....vvvv...3...#',
+      '#.....#..........#...#',
+      '#.....#..h....h..#.2.#',
+      '#..........##.....2..#',
+      '#vvvvv.....##.....2..#',
+      '#vvvvv.....h.......2.#',
+      '######################',
+    ],
+  },
 };
+
+export const FACTION_MAPS: Record<Faction, string[]> = {
+  claw: ['skybridge', 'terrace'],
+  dragonbelow: ['cogs', 'skybridge'],
+  pureflame: ['plaza', 'terrace'],
+  aurum: ['terrace', 'plaza'],
+};
+
+/** Every map shares the same size so the camera layout never changes. */
+export const MAP_COLS = 22;
+export const MAP_ROWS = 16;

@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { CLASS_LIST } from '../src/data/classes';
+import { ABILITIES } from '../src/data/abilities';
+import { ITEMS } from '../src/data/items';
+import { ENEMIES } from '../src/data/enemies';
+import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game/campaign';
+import { applyLevelUp, availableTalents, buildTemplate, computeStats, levelableClasses, needsSubclass, newSoldier, pendingLevelUps, totalLevel } from '../src/game/soldier';
+
+describe('class data', () => {
+  it('has 14 classes, each with 2 subclasses and 9 talents that point at real abilities', () => {
+    expect(CLASS_LIST).toHaveLength(14);
+    for (const c of CLASS_LIST) {
+      expect(c.subclasses).toHaveLength(2);
+      expect(c.talents).toHaveLength(9);
+      expect(ITEMS[c.weapon]).toBeDefined();
+      expect(ITEMS[c.armor]).toBeDefined();
+      for (const a of c.starters) expect(ABILITIES[a], `${c.id} starter ${a}`).toBeDefined();
+      for (const t of c.talents) if (t.ability) expect(ABILITIES[t.ability], t.id).toBeDefined();
+    }
+  });
+
+  it('every enemy ability and loot item exists', () => {
+    for (const e of Object.values(ENEMIES)) {
+      for (const a of e.abilities) expect(ABILITIES[a], `${e.id} ${a}`).toBeDefined();
+      for (const [i] of e.loot ?? []) expect(ITEMS[i], `${e.id} ${i}`).toBeDefined();
+    }
+  });
+});
+
+describe('soldier progression', () => {
+  it('levels to 10 and no further, across up to 3 classes', () => {
+    const s = newSoldier('a', 'A', 'rogue');
+    s.xp = 999;
+    expect(pendingLevelUps(s)).toBe(9);
+    const plan = ['rogue', 'rogue', 'wizard', 'rogue', 'wizard', 'wizard', 'cleric', 'rogue', 'rogue'];
+    for (const cls of plan) {
+      const entry = s.classes.find((c) => c.classId === cls);
+      const after = (entry?.level ?? 0) + 1;
+      const sub = needsSubclass(s, cls) ? (cls === 'rogue' ? 'assassin' : cls === 'wizard' ? 'evocation' : 'life') : entry?.subclass;
+      const talents = availableTalents(s, cls, after, sub);
+      applyLevelUp(s, cls, talents[0].id, sub);
+    }
+    expect(totalLevel(s)).toBe(10);
+    expect(pendingLevelUps(s)).toBe(0);
+    expect(s.classes.map((c) => c.classId)).toEqual(['rogue', 'wizard', 'cleric']);
+    expect(levelableClasses(s)).toEqual(['rogue', 'wizard', 'cleric']);
+    const t = buildTemplate(s);
+    expect(t.abilities).toContain('magic_missile');
+    expect(t.abilities).toContain('cure_wounds');
+    expect(t.abilities).toContain('assassinate');
+    expect(t.flags).toContain('sneak_attack');
+  });
+
+  it('gear changes the soldier’s stats', () => {
+    const s = newSoldier('a', 'A', 'fighter');
+    const before = computeStats(s);
+    s.armor = 'karrnathi_plate';
+    s.weapon = 'cannith_crossbow';
+    const after = computeStats(s);
+    expect(after.defense).toBeGreaterThan(before.defense);
+    expect(after.weapon.damage[1]).toBe(6);
+  });
+});
+
+describe('campaign', () => {
+  it('starts with six soldiers, three missions, and crowns', () => {
+    const c = newCampaign();
+    expect(c.soldiers).toHaveLength(6);
+    expect(c.missions).toHaveLength(3);
+    expect(c.crowns).toBeGreaterThan(0);
+  });
+
+  it('a victory pays out, grants XP, collects loot, and wounds the downed', () => {
+    const c = newCampaign();
+    const m = c.missions[0];
+    const [a, b] = c.soldiers;
+    startResearch(c, 'cannith_forgecraft');
+    const notes = applyResult(c, { victory: true, mission: m, loot: ['claw_cloak'], squad: [{ soldierId: a.id, kills: 2, downed: false }, { soldierId: b.id, kills: 0, downed: true }] });
+    expect(c.missionsWon).toBe(1);
+    expect(a.xp).toBe(5);
+    expect(b.injured).toBe(2);
+    expect(c.inventory).toContain('claw_cloak');
+    expect(c.research.done).toContain('cannith_forgecraft');
+    expect(notes[0]).toMatch(/Victory/);
+  });
+
+  it('buys and equips gear, returning the old piece to the stores', () => {
+    const c = newCampaign();
+    c.crowns = 500;
+    expect(buy(c, 'chain')).toBeNull();
+    const s = c.soldiers[1];
+    const old = s.armor;
+    equip(c, s.id, c.inventory.indexOf('chain'));
+    expect(s.armor).toBe('chain');
+    expect(c.inventory).toContain(old);
+  });
+});

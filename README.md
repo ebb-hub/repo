@@ -3,6 +3,22 @@
 A turn-based squad tactics game in the spirit of XCOM, set in the Art Deco towers of Sharn (Eberron), seen from an angled isometric camera.
 It runs in a web browser and can be packaged as a desktop app for Windows, macOS, and Linux.
 
+## How a campaign works
+
+You start in **the Ninth Spire**, your cell's tower in Sharn:
+
+- **War Room**: pick one of three missions against the Emerald Claw, the Cults of the Dragon Below, the Pure Flame,
+  or the Aurum, choose up to four soldiers, and board the airship.
+- **Barracks**: every soldier has a dossier with stats, gear, abilities, and a talent tree. Soldiers level up to 10.
+  Each level you pick a talent from a class's core path or one of its two subclasses, or multiclass into a new class
+  (up to three per soldier). Veteran training (+HP, +aim, +defense) can be taken at any level.
+- **Armory**: equip weapons and armor recovered from fallen enemies, buy from the quartermaster, or sell spares.
+- **Workshop**: fund research that unlocks better gear, faster healing, and a fifth squad slot.
+- **Recruits**: hire new soldiers of any of the 14 classes.
+
+Soldiers who are knocked down in battle are wounded and sit out the next missions instead of dying.
+The campaign saves itself in the browser.
+
 ## Play it
 
 ```bash
@@ -24,7 +40,9 @@ npm run dev        # open http://localhost:5173
 
 ### Rules in brief
 
-- Each soldier has two actions per turn. Attacking ends the soldier's turn.
+- Each soldier has two actions per turn. Attacking ends the soldier's turn, unless a talent says otherwise.
+- Free actions such as Action Surge can still be used after the turn-ending attack.
+- Tiles watched by an enemy on overwatch are marked with a red eye, and a path through them is drawn in red.
 - Half cover is −20 to hit, full cover −40. Cover only counts on the side facing the attacker.
 - A target with no cover toward the attacker is **flanked**: +40% crit chance.
 - Overwatch fires at the first enemy that moves in sight, at 70% of normal aim.
@@ -46,10 +64,10 @@ to get Windows, macOS, and Linux installers on a draft GitHub release.
 ## Project layout
 
 ```
-src/game/      Rules: grid, line of sight, cover, combat, turns, enemy AI (no rendering)
+src/game/      Rules: grid, line of sight, cover, combat, turns, enemy AI, soldiers, campaign (no rendering)
 src/data/      Classes, enemies, abilities, maps, and all setting names
 src/scenes/    Phaser scene that draws the battlefield and plays animations
-src/ui/        HTML/CSS interface (Art Deco styling) and theme colors
+src/ui/        HTML/CSS interface (Art Deco styling): battle HUD, tower base, airship loading screen
 tests/         Vitest tests for the rules
 src-tauri/     Desktop app wrapper
 ```
@@ -64,8 +82,8 @@ for an original setting before any public release.
 
 ## Roadmap
 
-1. ✅ Foundation and one playable battle (this version)
-2. All D&D base classes plus Artificer and Blood Hunter, with ability trees; enemies from the Emerald Claw,
-   the Cults of the Dragon Below, the Pure Flame, and the Aurum
-3. The Sharn tower base: research, roster, promotions, injuries, gear, and a district mission map
+1. ✅ Foundation and one playable battle
+2. ✅ All D&D base classes plus Artificer and Blood Hunter, with talent trees and multiclassing; enemies from the
+   Emerald Claw, the Cults of the Dragon Below, the Pure Flame, and the Aurum, with gear drops
+3. ✅ The Sharn tower base: missions, roster, research, recruits, gear, injuries, and the airship flight to battle
 4. Visual-novel story layer with branching choices and multiple endings

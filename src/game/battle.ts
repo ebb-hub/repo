@@ -1,12 +1,27 @@
 import { ABILITIES } from '../data/abilities';
-import { ENEMIES, ENEMY_LETTERS } from '../data/enemies';
+import { ENEMIES, SUMMONS } from '../data/enemies';
 import type { MapDef } from '../data/maps';
+import { STATUSES } from '../data/statuses';
 import { CARDINALS, EIGHT_DIRS, Grid, chebyshev, dist, key, samePos } from './grid';
-import type { AbilityId, BattleEvent, HitChance, Pos, Team, TileType, Unit, UnitTemplate } from './types';
+import type {
+  AbilityDef,
+  AbilityId,
+  BattleEvent,
+  Effect,
+  HitChance,
+  PassiveFlag,
+  Pos,
+  StatusId,
+  Team,
+  TileType,
+  Unit,
+  UnitTemplate,
+} from './types';
 
 export interface SquadMember {
   template: UnitTemplate;
   name: string;
+  soldierId?: string;
 }
 
 export interface PathNode {
@@ -23,28 +38,40 @@ export interface MoveOption {
 
 export type Outcome = 'victory' | 'defeat' | null;
 
-export function parseMap(def: MapDef): {
-  grid: Grid;
-  playerSpawns: Pos[];
-  enemySpawns: { pos: Pos; type: string; pod: number }[];
-} {
+interface AttackOpts {
+  reaction?: boolean;
+  melee?: boolean;
+  aim?: number;
+  damage?: number;
+  crit?: number;
+  autoHit?: boolean;
+  status?: [StatusId, number];
+  from?: Pos;
+}
+
+/** Enemy groups used when a map is loaded without a mission (tests, quick play). */
+export const DEFAULT_PODS = [
+  ['claw_trooper', 'claw_necromancer', 'claw_trooper'],
+  ['claw_knight', 'skeleton', 'claw_necromancer', 'skeleton'],
+];
+
+export function parseMap(def: MapDef): { grid: Grid; playerSpawns: Pos[]; podSpawns: Pos[][] } {
   const playerSpawns: Pos[] = [];
-  const enemySpawns: { pos: Pos; type: string; pod: number }[] = [];
+  const podSpawns: Pos[][] = [[], [], []];
   const tiles: TileType[][] = def.layout.map((row, y) =>
     [...row].map((ch, x): TileType => {
       if (ch === '#') return 'wall';
       if (ch === 'h') return 'low';
       if (ch === 'v') return 'void';
       if (ch === 'P') playerSpawns.push({ x, y });
-      const lower = ch.toLowerCase();
-      if (ENEMY_LETTERS[lower]) {
-        enemySpawns.push({ pos: { x, y }, type: ENEMY_LETTERS[lower], pod: ch === lower ? 1 : 2 });
-      }
+      if (ch >= '1' && ch <= '3') podSpawns[Number(ch) - 1].push({ x, y });
       return 'floor';
     }),
   );
-  return { grid: new Grid(tiles), playerSpawns, enemySpawns };
+  return { grid: new Grid(tiles), playerSpawns, podSpawns };
 }
+
+const ATTACKS = (def: AbilityDef) => def.effects.filter((e): e is Extract<Effect, { kind: 'attack' }> => e.kind === 'attack');
 
 export class Battle {
   grid: Grid;
@@ -52,18 +79,28 @@ export class Battle {
   turn = 1;
   phase: Team = 'player';
   outcome: Outcome = null;
+  /** Items dropped by fallen enemies, collected on victory. */
+  loot: string[] = [];
   private rng: () => number;
   private nextId = 1;
 
-  constructor(map: MapDef, squad: SquadMember[], rng: () => number = Math.random) {
+  constructor(map: MapDef, squad: SquadMember[], rng: () => number = Math.random, pods: string[][] = DEFAULT_PODS) {
     this.rng = rng;
     const parsed = parseMap(map);
     this.grid = parsed.grid;
     squad.forEach((m, i) => {
       const pos = parsed.playerSpawns[i];
-      if (pos) this.spawn(m.template, pos, 'player', 0, m.name);
+      if (!pos) return;
+      const u = this.spawn(m.template, pos, 'player', 0, m.name);
+      u.soldierId = m.soldierId;
     });
-    for (const e of parsed.enemySpawns) this.spawn(ENEMIES[e.type], e.pos, 'enemy', e.pod);
+    pods.forEach((types, podIndex) => {
+      const spots = parsed.podSpawns[podIndex] ?? [];
+      types.forEach((type, i) => {
+        const t = ENEMIES[type];
+        if (t && spots[i]) this.spawn(t, spots[i], 'enemy', podIndex + 1);
+      });
+    });
     this.startPhase('player');
   }
 
@@ -72,7 +109,7 @@ export class Battle {
   spawn(template: UnitTemplate, pos: Pos, team: Team, pod: number, name?: string): Unit {
     const charges: Unit['charges'] = {};
     for (const a of template.abilities) {
-      const c = ABILITIES[a].charges;
+      const c = ABILITIES[a]?.charges;
       if (c !== undefined) charges[a] = c;
     }
     const unit: Unit = {
@@ -83,8 +120,11 @@ export class Battle {
       pos: { ...pos },
       hp: template.hp,
       maxHp: template.hp,
-      shield: 0,
+      shield: template.shieldStart ?? 0,
       ap: 0,
+      actedThisTurn: false,
+      quickDrawUsed: false,
+      relentlessUsed: false,
       overwatch: false,
       cooldowns: {},
       charges,
@@ -92,6 +132,7 @@ export class Battle {
       pod,
       alerted: team === 'player',
       dead: false,
+      kills: 0,
     };
     this.units.push(unit);
     return unit;
@@ -113,16 +154,30 @@ export class Battle {
     return this.grid.isWalkable(p) && !this.unitAt(p);
   }
 
-  hasStatus(u: Unit, id: Unit['statuses'][number]['id']): boolean {
+  hasStatus(u: Unit, id: StatusId): boolean {
     return u.statuses.some((s) => s.id === id);
   }
 
+  hasFlag(u: Unit, f: PassiveFlag): boolean {
+    return !!u.template.flags?.includes(f);
+  }
+
+  private statusSum(u: Unit, field: 'aim' | 'defense' | 'damage' | 'crit' | 'exposed'): number {
+    return u.statuses.reduce((n, s) => n + (STATUSES[s.id][field] ?? 0), 0);
+  }
+
   mobility(u: Unit): number {
-    return this.hasStatus(u, 'bound') ? Math.ceil(u.template.mobility / 2) : u.template.mobility;
+    let m = u.template.mobility;
+    for (const s of u.statuses) m *= STATUSES[s.id].mobility ?? 1;
+    return Math.ceil(m);
+  }
+
+  inCover(u: Unit): boolean {
+    return this.grid.coverSides(u.pos).length > 0;
   }
 
   defense(u: Unit): number {
-    return u.template.defense + (this.hasStatus(u, 'hunkered') ? 30 : 0);
+    return u.template.defense + this.statusSum(u, 'defense') + (this.hasFlag(u, 'cover_master') && this.inCover(u) ? 10 : 0);
   }
 
   canSee(viewer: Unit, p: Pos, from: Pos = viewer.pos): boolean {
@@ -140,6 +195,13 @@ export class Battle {
       }
     }
     return seen;
+  }
+
+  /** Enemies on overwatch that would fire at `u` if it stepped onto `p`. */
+  overwatchThreats(u: Unit, p: Pos, onlyVisible?: Set<string>): Unit[] {
+    return this.living(u.team === 'player' ? 'enemy' : 'player').filter(
+      (w) => w.overwatch && w.alerted && (!onlyVisible || onlyVisible.has(key(w.pos))) && this.canSee(w, p),
+    );
   }
 
   // ---------------------------------------------------------------- movement
@@ -175,8 +237,8 @@ export class Battle {
 
   moveOptions(u: Unit): Map<string, MoveOption> {
     const result = new Map<string, MoveOption>();
-    if (u.ap < 1) return result;
     const mob = this.mobility(u);
+    if (u.ap < 1 || mob <= 0) return result;
     const nodes = this.paths(u, u.ap >= 2 ? mob * 2 : mob);
     for (const [k, n] of nodes) {
       if (n.cost === 0) continue;
@@ -211,6 +273,7 @@ export class Battle {
     if (!path || path.length < 2) return events;
     u.ap = Math.max(0, u.ap - apCost);
     if (apCost === 2) u.ap = 0;
+    if (!opts.free) u.actedThisTurn = true;
 
     let segment: Pos[] = [path[0]];
     const flush = () => {
@@ -221,13 +284,12 @@ export class Battle {
       u.pos = { ...path[i] };
       segment.push(u.pos);
       if (opts.reactions === false) continue;
-      for (const w of this.living(u.team === 'player' ? 'enemy' : 'player')) {
-        if (!w.overwatch || !w.alerted || u.dead) continue;
-        if (!this.canSee(w, u.pos)) continue;
+      for (const w of this.overwatchThreats(u, u.pos)) {
+        if (u.dead) break;
         flush();
         w.overwatch = false;
         events.push({ type: 'log', text: `${w.name} reacts on overwatch!` });
-        events.push(...this.resolveAttack(w, u, { reaction: true }));
+        events.push(...this.resolveAttack(w, u, { reaction: true, melee: this.isMelee(w) && chebyshev(w.pos, u.pos) === 1 }));
       }
       if (u.dead || this.outcome) break;
     }
@@ -239,57 +301,56 @@ export class Battle {
   // ---------------------------------------------------------------- combat
 
   isMelee(u: Unit): boolean {
-    return u.template.abilities.includes('strike');
+    return u.template.abilities.includes('strike') && !u.template.abilities.includes('shoot');
   }
 
-  hitChance(att: Unit, tgt: Unit, opts: { reaction?: boolean; melee?: boolean; from?: Pos } = {}): HitChance {
+  hitChance(att: Unit, tgt: Unit, opts: AttackOpts = {}): HitChance {
     const from = opts.from ?? att.pos;
     const breakdown: [string, number][] = [['Aim', att.template.aim]];
     let chance = att.template.aim;
-    let cover: 0 | 1 | 2 = 0;
-    if (this.hasStatus(att, 'bound')) {
-      breakdown.push(['Bound', -20]);
-      chance -= 20;
-    }
+    const add = (label: string, v: number) => {
+      if (!v) return;
+      breakdown.push([label, v]);
+      chance += v;
+    };
+    let cover: 0 | 1 | 2 = this.grid.coverAgainst(tgt.pos, from);
+    add('Ability', opts.aim ?? 0);
+    add('Status', this.statusSum(att, 'aim'));
+    if (!opts.reaction && this.hasFlag(att, 'steady_aim') && !att.actedThisTurn) add('Steady aim', 10);
+    if (this.hasFlag(att, 'executioner') && tgt.hp <= tgt.maxHp / 2) add('Wounded target', 15);
+    add('Target exposed', this.statusSum(tgt, 'exposed'));
     if (opts.melee) {
-      breakdown.push(['Melee', 15]);
-      chance += 15;
+      add('Melee', 15);
+      cover = 0;
     } else {
-      cover = this.grid.coverAgainst(tgt.pos, from);
-      if (cover === 2) breakdown.push(['Full cover', -40]);
-      if (cover === 1) breakdown.push(['Half cover', -20]);
-      chance -= cover === 2 ? 40 : cover === 1 ? 20 : 0;
+      if (cover === 2) add('Full cover', -40);
+      if (cover === 1) add('Half cover', -20);
       const d = dist(from, tgt.pos);
-      if (d <= 2) {
-        breakdown.push(['Close range', 10]);
-        chance += 10;
-      } else if (d > att.template.range) {
-        const pen = Math.ceil(d - att.template.range) * 8;
-        breakdown.push(['Long range', -pen]);
-        chance -= pen;
-      }
+      if (d <= 2) add('Close range', 10);
+      else if (d > att.template.range) add('Long range', -Math.ceil(d - att.template.range) * 8);
     }
-    const def = this.defense(tgt);
-    if (def) {
-      breakdown.push(['Defense', -def]);
-      chance -= def;
-    }
+    add('Defense', -this.defense(tgt));
     if (opts.reaction) {
+      if (this.hasFlag(tgt, 'evasive')) add('Evasive', -20);
       const before = chance;
       chance = Math.floor(chance * 0.7);
       breakdown.push(['Reaction shot', chance - before]);
     }
+    if (opts.autoHit) {
+      chance = 100;
+      breakdown.push(['Never misses', 0]);
+    }
     chance = Math.max(1, Math.min(100, chance));
     const flanked = !opts.melee && cover === 0;
-    let crit = opts.reaction ? 0 : att.template.crit + (flanked ? 40 : 0);
+    let crit = opts.reaction ? 0 : att.template.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit');
     crit = Math.max(0, Math.min(100, crit));
     return { chance, crit, cover, flanked, breakdown };
   }
 
-  rollDamage(att: Unit): number {
+  rollDamage(att: Unit, bonus = 0): number {
     const [lo, hi] = att.template.damage;
     const base = lo + Math.floor(this.rng() * (hi - lo + 1));
-    return base + (this.hasStatus(att, 'rite') ? 2 : 0);
+    return Math.max(1, base + bonus + this.statusSum(att, 'damage'));
   }
 
   private applyDamage(tgt: Unit, amount: number): { hpAfter: number; shieldAfter: number } {
@@ -299,28 +360,65 @@ export class Battle {
     return { hpAfter: tgt.hp, shieldAfter: tgt.shield };
   }
 
-  private afterDamage(tgt: Unit): BattleEvent[] {
+  applyStatus(u: Unit, id: StatusId, turns: number): BattleEvent[] {
+    if (u.dead) return [];
+    if ((id === 'bound' || id === 'stunned') && this.hasFlag(u, 'unstoppable')) {
+      return [{ type: 'status', unit: u.id, text: 'Resisted' }];
+    }
+    u.statuses = u.statuses.filter((s) => s.id !== id);
+    u.statuses.push({ id, turns });
+    return [{ type: 'status', unit: u.id, text: STATUSES[id].name }];
+  }
+
+  private afterDamage(tgt: Unit, killer?: Unit): BattleEvent[] {
     const events: BattleEvent[] = [];
     if (tgt.hp <= 0 && !tgt.dead) {
       tgt.dead = true;
       tgt.overwatch = false;
       events.push({ type: 'death', unit: tgt.id });
       events.push({ type: 'log', text: `${tgt.name} is down.` });
+      if (killer && killer.team !== tgt.team) {
+        killer.kills++;
+        if (this.hasFlag(killer, 'relentless') && !killer.relentlessUsed && this.phase === killer.team) {
+          killer.relentlessUsed = true;
+          killer.ap += 1;
+          events.push({ type: 'status', unit: killer.id, text: '+1 action' });
+        }
+      }
+      if (tgt.team === 'enemy') {
+        for (const [item, chance] of tgt.template.loot ?? []) {
+          if (this.rng() * 100 < chance) {
+            this.loot.push(item);
+            events.push({ type: 'loot', unit: tgt.id, item });
+            break;
+          }
+        }
+      }
       this.checkOutcome();
     }
     if (tgt.team === 'enemy' && !tgt.alerted) events.push(...this.alertPod(tgt.pod));
     return events;
   }
 
-  resolveAttack(att: Unit, tgt: Unit, opts: { reaction?: boolean; melee?: boolean } = {}): BattleEvent[] {
+  resolveAttack(att: Unit, tgt: Unit, opts: AttackOpts = {}): BattleEvent[] {
     const hc = this.hitChance(att, tgt, opts);
     const hit = this.rng() * 100 < hc.chance;
     const crit = hit && this.rng() * 100 < hc.crit;
     let damage = 0;
     let after = { hpAfter: tgt.hp, shieldAfter: tgt.shield };
+    const extra: BattleEvent[] = [];
     if (hit) {
-      damage = this.rollDamage(att) + (crit ? 2 : 0);
+      const sneak = this.hasFlag(att, 'sneak_attack') && (hc.flanked || (opts.melee && this.grid.coverAgainst(tgt.pos, att.pos) === 0)) ? 3 : 0;
+      damage = this.rollDamage(att, (opts.damage ?? 0) + sneak) + (crit ? 2 : 0);
       after = this.applyDamage(tgt, damage);
+      if (this.hasFlag(att, 'lifesteal') && att.hp < att.maxHp) {
+        att.hp += 1;
+        extra.push({ type: 'heal', unit: att.id, amount: 1, hpAfter: att.hp });
+      }
+      if (tgt.hp > 0) {
+        if (att.template.onHit) extra.push(...this.applyStatus(tgt, ...att.template.onHit));
+        if (opts.status) extra.push(...this.applyStatus(tgt, ...opts.status));
+      }
     }
     const events: BattleEvent[] = [
       {
@@ -341,8 +439,9 @@ export class Battle {
           ? `${att.name} ${crit ? 'CRITS' : 'hits'} ${tgt.name} for ${damage} (${hc.chance}%).`
           : `${att.name} misses ${tgt.name} (${hc.chance}%).`,
       },
+      ...extra,
     ];
-    events.push(...this.afterDamage(tgt));
+    events.push(...this.afterDamage(tgt, att));
     return events;
   }
 
@@ -421,37 +520,45 @@ export class Battle {
 
   abilityTargets(u: Unit, id: AbilityId): (Unit | Pos)[] {
     const def = ABILITIES[id];
+    if (!def) return [];
     const foes = this.living(u.team === 'player' ? 'enemy' : 'player');
     const friends = this.living(u.team);
-    switch (id) {
-      case 'shoot':
-        return foes.filter((f) => this.canSee(u, f.pos));
-      case 'strike':
-        return foes.filter((f) => this.strikePlan(u, f) !== null);
-      case 'blood_curse':
+    const attacks = ATTACKS(def);
+    switch (def.target) {
+      case 'enemy': {
+        if (attacks.some((a) => a.melee)) return foes.filter((f) => this.strikePlan(u, f) !== null);
+        if (attacks.length) return foes.filter((f) => this.canSee(u, f.pos));
         return foes.filter((f) => dist(u.pos, f.pos) <= (def.range ?? 9) && this.canSee(u, f.pos));
-      case 'arcane_infusion':
-        return friends.filter((f) => dist(u.pos, f.pos) <= (def.range ?? 6) && this.canSee(u, f.pos));
-      case 'healing_salve':
-        return friends.filter((f) => dist(u.pos, f.pos) <= (def.range ?? 1.5) && f.hp < f.maxHp);
-      case 'fireball':
-      case 'misty_step': {
+      }
+      case 'ally': {
+        const healOnly = def.effects.every((e) => e.kind === 'heal');
+        const apGift = def.effects.some((e) => e.kind === 'gain_ap');
+        return friends.filter(
+          (f) =>
+            dist(u.pos, f.pos) <= (def.range ?? 6) &&
+            (dist(u.pos, f.pos) <= 1.5 || this.canSee(u, f.pos)) &&
+            (!healOnly || f.hp < f.maxHp) &&
+            (!apGift || (f !== u && !f.summoned)),
+        );
+      }
+      case 'tile': {
         const out: Pos[] = [];
         const range = def.range ?? 5;
+        const teleport = def.effects.some((e) => e.kind === 'teleport');
         for (let y = 0; y < this.grid.height; y++) {
           for (let x = 0; x < this.grid.width; x++) {
             const p = { x, y };
             if (dist(u.pos, p) > range || samePos(p, u.pos)) continue;
-            if (id === 'misty_step' && !this.isFree(p)) continue;
-            if (id === 'fireball' && this.grid.tile(p) === 'wall') continue;
+            if (teleport ? !this.isFree(p) : this.grid.tile(p) === 'wall') continue;
             if (this.canSee(u, p)) out.push(p);
           }
         }
         return out;
       }
-      case 'raise_dead':
-        return EIGHT_DIRS.map((d) => ({ x: u.pos.x + d.x, y: u.pos.y + d.y })).filter((p) => this.isFree(p));
       default:
+        if (def.effects.some((e) => e.kind === 'summon')) {
+          return EIGHT_DIRS.map((d) => ({ x: u.pos.x + d.x, y: u.pos.y + d.y })).filter((p) => this.isFree(p));
+        }
         return [];
     }
   }
@@ -459,26 +566,31 @@ export class Battle {
   /** Returns a reason the ability can't be used, or null if it can. */
   cannotUse(u: Unit, id: AbilityId): string | null {
     const def = ABILITIES[id];
+    if (!def) return 'Unknown ability';
     if (u.dead) return 'Down';
     if (this.outcome) return 'Battle over';
     if (this.phase !== u.team) return 'Not your turn';
     if (!u.template.abilities.includes(id)) return 'Unknown ability';
-    if (u.ap < def.apCost || (def.apCost === 0 && id !== 'action_surge' && u.ap < 1)) return 'No actions left';
+    if (!def.freeWhenSpent && u.ap < Math.max(1, def.apCost)) return 'No actions left';
     const cd = u.cooldowns[id] ?? 0;
     if (cd > 0) return `Ready in ${cd} turn${cd > 1 ? 's' : ''}`;
     if (def.charges !== undefined && (u.charges[id] ?? 0) <= 0) return 'No uses left';
-    if (id === 'second_wind' && u.hp >= u.maxHp) return 'Already at full health';
-    if (id === 'overwatch' && u.overwatch) return 'Already on overwatch';
-    if (def.target !== 'none' || id === 'raise_dead') {
+    if (def.target === 'none' && def.effects.every((e) => e.kind === 'heal') && u.hp >= u.maxHp) return 'Already at full health';
+    if (def.effects.some((e) => e.kind === 'overwatch') && u.overwatch) return 'Already on overwatch';
+    if (def.target !== 'none' || def.effects.some((e) => e.kind === 'summon')) {
       if (!this.abilityTargets(u, id).length) return 'No valid targets';
     }
     return null;
   }
 
+  /** Abilities that cost nothing and can still be used after a unit has spent its actions. */
+  hasFreeActionLeft(u: Unit): boolean {
+    return u.template.abilities.some((id) => ABILITIES[id]?.freeWhenSpent && !this.cannotUse(u, id));
+  }
+
   useAbility(u: Unit, id: AbilityId, target?: Unit | Pos): BattleEvent[] {
     if (this.cannotUse(u, id)) return [];
     const def = ABILITIES[id];
-    const events: BattleEvent[] = [];
     const tUnit = target && 'id' in target ? target : undefined;
     const tPos = target ? ('id' in target ? target.pos : target) : undefined;
 
@@ -489,73 +601,93 @@ export class Battle {
       if (!valid) return [];
     }
 
-    u.ap -= def.apCost;
+    const events: BattleEvent[] = [];
+    const apBefore = u.ap;
+    u.ap = Math.max(0, u.ap - def.apCost);
     if (def.cooldown) u.cooldowns[id] = def.cooldown;
     if (def.charges !== undefined) u.charges[id] = (u.charges[id] ?? 1) - 1;
+    const isAttack = ATTACKS(def).length > 0;
+    if (def.apCost > 0 || isAttack) u.actedThisTurn = true;
+    const heal = (n: number) => n + (this.hasFlag(u, 'healer') ? 2 : 0);
+    const self = tUnit ?? u;
 
-    switch (id) {
-      case 'shoot':
-        events.push(...this.resolveAttack(u, tUnit!));
-        break;
-      case 'strike': {
-        const dest = this.strikePlan(u, tUnit!);
-        if (dest && !samePos(dest, u.pos)) events.push(...this.move(u, dest, { free: true, maxCost: this.mobility(u) }));
-        if (!u.dead && !tUnit!.dead) events.push(...this.resolveAttack(u, tUnit!, { melee: true }));
-        break;
-      }
-      case 'overwatch':
-        u.overwatch = true;
-        events.push({ type: 'status', unit: u.id, text: 'Overwatch' });
-        break;
-      case 'hunker':
-        u.statuses.push({ id: 'hunkered', turns: 1 });
-        events.push({ type: 'status', unit: u.id, text: 'Hunkered' });
-        break;
-      case 'action_surge':
-        u.ap += 1;
-        events.push({ type: 'status', unit: u.id, text: 'Action Surge!' });
-        break;
-      case 'second_wind':
-        events.push(this.heal(u, 4));
-        break;
-      case 'healing_salve':
-        events.push(this.heal(tUnit!, 5));
-        break;
-      case 'arcane_infusion':
-        tUnit!.shield = Math.min(6, tUnit!.shield + 4);
-        events.push({ type: 'shield', unit: tUnit!.id, amount: 4, shieldAfter: tUnit!.shield });
-        break;
-      case 'crimson_rite':
-        u.hp = Math.max(1, u.hp - 1);
-        u.statuses = u.statuses.filter((s) => s.id !== 'rite');
-        u.statuses.push({ id: 'rite', turns: 3 });
-        events.push({ type: 'damage', unit: u.id, damage: 1, hpAfter: u.hp, shieldAfter: u.shield });
-        events.push({ type: 'status', unit: u.id, text: 'Crimson Rite' });
-        break;
-      case 'blood_curse':
-        tUnit!.statuses = tUnit!.statuses.filter((s) => s.id !== 'bound');
-        tUnit!.statuses.push({ id: 'bound', turns: 2 });
-        events.push({ type: 'status', unit: tUnit!.id, text: 'Bound' });
-        events.push({ type: 'log', text: `${u.name} binds ${tUnit!.name} with a blood curse.` });
-        if (tUnit!.team === 'enemy' && !tUnit!.alerted) events.push(...this.alertPod(tUnit!.pod));
-        break;
-      case 'fireball':
-        events.push(...this.fireball(u, tPos!));
-        break;
-      case 'misty_step':
-        u.pos = { ...tPos! };
-        events.push({ type: 'teleport', unit: u.id, to: u.pos });
-        if (u.team === 'player') events.push(...this.checkAlerts());
-        break;
-      case 'raise_dead': {
-        const spot = this.abilityTargets(u, 'raise_dead')[0] as Pos;
-        const sk = this.spawn(ENEMIES.skeleton, spot, u.team, u.pod);
-        sk.alerted = true;
-        events.push({ type: 'spawn', unit: sk.id }, { type: 'log', text: `${u.name} raises a skeleton!` });
-        break;
+    for (const e of def.effects) {
+      if (u.dead || this.outcome) break;
+      switch (e.kind) {
+        case 'attack': {
+          if (!tUnit || tUnit.dead) break;
+          if (e.melee) {
+            const dest = this.strikePlan(u, tUnit);
+            if (dest && !samePos(dest, u.pos)) events.push(...this.move(u, dest, { free: true, maxCost: this.mobility(u) }));
+            if (u.dead || tUnit.dead) break;
+          }
+          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: e.damage, crit: e.crit, autoHit: e.autoHit, status: e.status }));
+          break;
+        }
+        case 'blast':
+          events.push(...this.blast(u, tPos ?? u.pos, e, def));
+          break;
+        case 'heal':
+          events.push(this.heal(self, heal(e.amount)));
+          break;
+        case 'squad_heal':
+          for (const f of this.living(u.team).filter((f) => dist(f.pos, u.pos) <= e.radius && f.hp < f.maxHp)) events.push(this.heal(f, heal(e.amount)));
+          break;
+        case 'shield': {
+          const amount = heal(e.amount);
+          self.shield = Math.min(10, self.shield + amount);
+          events.push({ type: 'shield', unit: self.id, amount, shieldAfter: self.shield });
+          break;
+        }
+        case 'status': {
+          const who = e.self ? u : self;
+          events.push(...this.applyStatus(who, e.status, e.turns));
+          if (who.team !== u.team) {
+            events.push({ type: 'log', text: `${u.name} uses ${def.name} on ${who.name}.` });
+            if (!who.alerted) events.push(...this.alertPod(who.pod));
+          }
+          break;
+        }
+        case 'squad_status':
+          for (const f of this.living(u.team).filter((f) => dist(f.pos, u.pos) <= e.radius)) events.push(...this.applyStatus(f, e.status, e.turns));
+          events.push({ type: 'log', text: `${u.name} uses ${def.name}.` });
+          break;
+        case 'self_damage':
+          u.hp = Math.max(1, u.hp - e.amount);
+          events.push({ type: 'damage', unit: u.id, damage: e.amount, hpAfter: u.hp, shieldAfter: u.shield });
+          break;
+        case 'teleport':
+          if (!tPos) break;
+          u.pos = { ...tPos };
+          events.push({ type: 'teleport', unit: u.id, to: u.pos });
+          if (u.team === 'player') events.push(...this.checkAlerts());
+          break;
+        case 'gain_ap':
+          self.ap += e.amount;
+          events.push({ type: 'status', unit: self.id, text: `+${e.amount} action` });
+          break;
+        case 'overwatch':
+          u.overwatch = true;
+          events.push({ type: 'status', unit: u.id, text: 'Overwatch' });
+          break;
+        case 'summon': {
+          const spot = this.abilityTargets(u, id)[0] as Pos | undefined;
+          const tmpl = SUMMONS[e.template] ?? ENEMIES[e.template];
+          if (!spot || !tmpl) break;
+          const s = this.spawn({ ...tmpl, team: u.team }, spot, u.team, u.pod);
+          s.alerted = true;
+          s.summoned = true;
+          events.push({ type: 'spawn', unit: s.id }, { type: 'log', text: `${u.name} uses ${def.name}!` });
+          break;
+        }
       }
     }
-    if (def.endsTurn) u.ap = 0;
+
+    if (def.endsTurn) {
+      const quick = isAttack && this.hasFlag(u, 'quick_draw') && !u.quickDrawUsed && apBefore >= 2;
+      if (quick) u.quickDrawUsed = true;
+      else u.ap = 0;
+    }
     return events;
   }
 
@@ -565,61 +697,82 @@ export class Battle {
     return { type: 'heal', unit: u.id, amount: u.hp - before, hpAfter: u.hp };
   }
 
-  private fireball(caster: Unit, center: Pos): BattleEvent[] {
-    const events: BattleEvent[] = [{ type: 'aoe', center, radius: 1 }];
+  private blast(caster: Unit, center: Pos, e: Extract<Effect, { kind: 'blast' }>, def: AbilityDef): BattleEvent[] {
+    const events: BattleEvent[] = [{ type: 'aoe', center, radius: e.radius }];
     const hurt: Unit[] = [];
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -e.radius; dy <= e.radius; dy++) {
+      for (let dx = -e.radius; dx <= e.radius; dx++) {
         const p = { x: center.x + dx, y: center.y + dy };
-        if (this.grid.tile(p) === 'low') {
+        if (e.destroysCover && this.grid.tile(p) === 'low') {
           this.grid.setTile(p, 'floor');
           events.push({ type: 'tile', pos: p, tile: 'floor' });
         }
         const victim = this.unitAt(p);
-        if (victim) hurt.push(victim);
+        if (victim && (e.friendlyFire || victim.team !== caster.team)) hurt.push(victim);
       }
     }
-    events.push({ type: 'log', text: `${caster.name} hurls a Fireball!` });
+    events.push({ type: 'log', text: `${caster.name} uses ${def.name}!` });
     for (const v of hurt) {
-      const dmg = 3 + Math.floor(this.rng() * 3);
-      const after = this.applyDamage(v, dmg);
-      events.push({ type: 'damage', unit: v.id, damage: dmg, ...after });
-      events.push({ type: 'log', text: `${v.name} takes ${dmg} fire damage.` });
-      events.push(...this.afterDamage(v));
+      const [lo, hi] = e.damage;
+      if (hi > 0) {
+        const dmg = lo + Math.floor(this.rng() * (hi - lo + 1));
+        const after = this.applyDamage(v, dmg);
+        events.push({ type: 'damage', unit: v.id, damage: dmg, ...after });
+      }
+      if (e.status && v.hp > 0) events.push(...this.applyStatus(v, ...e.status));
+      events.push(...this.afterDamage(v, caster));
     }
     return events;
   }
 
   // ---------------------------------------------------------------- turns
 
-  startPhase(team: Team): void {
+  /** Starts a side's turn: refresh actions, apply burning and regeneration, clear one-turn stances. */
+  startPhase(team: Team): BattleEvent[] {
     this.phase = team;
+    const events: BattleEvent[] = [];
     for (const u of this.living(team)) {
       u.ap = 2;
       u.overwatch = false;
-      u.statuses = u.statuses.filter((s) => s.id !== 'hunkered');
-      for (const k of Object.keys(u.cooldowns) as AbilityId[]) {
-        u.cooldowns[k] = Math.max(0, (u.cooldowns[k] ?? 0) - 1);
+      u.actedThisTurn = false;
+      u.quickDrawUsed = false;
+      u.relentlessUsed = false;
+      u.statuses = u.statuses.filter((s) => !STATUSES[s.id].untilNextTurn);
+      for (const k of Object.keys(u.cooldowns)) u.cooldowns[k] = Math.max(0, (u.cooldowns[k] ?? 0) - 1);
+      for (const s of u.statuses) {
+        const def = STATUSES[s.id];
+        if (def.apLoss) {
+          u.ap = Math.max(0, u.ap - def.apLoss);
+          events.push({ type: 'status', unit: u.id, text: def.name });
+        }
+        if (def.dot && u.hp > 0) {
+          const after = this.applyDamage(u, def.dot);
+          events.push({ type: 'damage', unit: u.id, damage: def.dot, ...after });
+          events.push({ type: 'log', text: `${u.name} suffers ${def.dot} from ${def.name.toLowerCase()}.` });
+          events.push(...this.afterDamage(u));
+        }
       }
+      if (!u.dead && this.hasFlag(u, 'regeneration') && u.hp < u.maxHp) events.push(this.heal(u, 1));
     }
+    return events;
   }
 
-  /** Ends the current side's turn and starts the other side's. */
-  endPhase(): void {
+  /** Ends the current side's turn, starts the other side's, and returns what happened at the changeover. */
+  endPhase(): BattleEvent[] {
     for (const u of this.living(this.phase)) {
       u.statuses = u.statuses
-        .map((s) => (s.id === 'hunkered' ? s : { ...s, turns: s.turns - 1 }))
+        .map((s) => (STATUSES[s.id].untilNextTurn ? s : { ...s, turns: s.turns - 1 }))
         .filter((s) => s.turns > 0);
     }
     const next: Team = this.phase === 'player' ? 'enemy' : 'player';
     if (next === 'player') this.turn++;
-    this.startPhase(next);
+    return this.startPhase(next);
   }
 
   checkOutcome(): void {
     if (this.outcome) return;
     if (!this.living('enemy').length) this.outcome = 'victory';
-    else if (!this.living('player').length) this.outcome = 'defeat';
+    else if (!this.living('player').filter((u) => !u.summoned).length) this.outcome = 'defeat';
   }
 
   neighbors(p: Pos): Pos[] {

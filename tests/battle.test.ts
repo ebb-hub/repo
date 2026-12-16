@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSES, STARTING_SQUAD } from '../src/data/classes';
-import { SKYBRIDGE, type MapDef } from '../src/data/maps';
+import { MAPS, type MapDef } from '../src/data/maps';
 import { takeEnemyTurn } from '../src/game/ai';
 import { Battle } from '../src/game/battle';
 import { Grid } from '../src/game/grid';
+import { applyLevelUp, buildTemplate, newSoldier } from '../src/game/soldier';
 
-const squad = STARTING_SQUAD.map((m) => ({ template: CLASSES[m.classId], name: m.name }));
+const SKYBRIDGE = MAPS.skybridge;
+const fighter = newSoldier('s1', 'Anvil', 'fighter');
+applyLevelUp(fighter, 'fighter', 'fighter.action_surge');
+const wizard = newSoldier('s2', 'Mira', 'wizard');
+applyLevelUp(wizard, 'wizard', 'wizard.misty_step');
+applyLevelUp(wizard, 'wizard', 'wizard.fireball', 'evocation');
+const squad = [fighter, wizard, newSoldier('s3', 'Tobin', 'artificer'), newSoldier('s4', 'Ashe', 'bloodhunter')].map((s) => ({
+  template: buildTemplate(s),
+  name: s.name,
+  soldierId: s.id,
+}));
 const seeded = (seed = 1) => () => {
   seed = (seed * 16807) % 2147483647;
   return (seed - 1) / 2147483646;
@@ -37,19 +47,22 @@ describe('grid', () => {
 
 describe('battle', () => {
   const duel: MapDef = {
+    id: 'duel',
     name: 'duel',
-    layout: ['##########', '#P.....h.#', '#.......t#', '##########'],
+    location: 'test',
+    layout: ['##########', '#P.....h.#', '#.......1#', '##########'],
   };
 
   it('spawns the squad and both enemy pods on the skybridge', () => {
     const b = new Battle(SKYBRIDGE, squad);
     expect(b.living('player')).toHaveLength(4);
     expect(b.living('enemy')).toHaveLength(7);
+    expect(b.living('player')[0].soldierId).toBe('s1');
     expect(new Set(b.living('enemy').map((e) => e.pod))).toEqual(new Set([1, 2]));
   });
 
   it('moving costs 1 action within mobility, 2 for a dash', () => {
-    const b = new Battle(duel, [squad[0]]);
+    const b = new Battle(duel, [squad[0]], Math.random, [['claw_trooper']]);
     const u = b.living('player')[0];
     const opts = b.moveOptions(u);
     expect(opts.get('4,1')?.ap).toBe(1);
@@ -58,7 +71,7 @@ describe('battle', () => {
   });
 
   it('half cover and defense lower the hit chance', () => {
-    const b = new Battle(duel, [squad[0]]);
+    const b = new Battle(duel, [squad[0]], Math.random, [['claw_trooper']]);
     const [fighter] = b.living('player');
     const [trooper] = b.living('enemy');
     trooper.pos = { x: 8, y: 1 };
@@ -69,19 +82,20 @@ describe('battle', () => {
   });
 
   it('overwatch fires at a unit moving into view', () => {
-    const b = new Battle(duel, [squad[0]], () => 0);
+    const b = new Battle(duel, [squad[0]], () => 0, [['claw_trooper']]);
     const [fighter] = b.living('player');
     const [trooper] = b.living('enemy');
     trooper.alerted = true;
     b.useAbility(fighter, 'overwatch');
     b.endPhase();
+    expect(b.overwatchThreats(trooper, { x: 6, y: 2 })).toContain(fighter);
     const events = b.move(trooper, { x: 6, y: 2 });
     expect(events.some((e) => e.type === 'attack' && e.reaction)).toBe(true);
     expect(fighter.overwatch).toBe(false);
   });
 
   it('shooting ends the turn but Action Surge grants another action', () => {
-    const b = new Battle(duel, [squad[0]], () => 0);
+    const b = new Battle(duel, [squad[0]], () => 0, [['claw_trooper']]);
     const [fighter] = b.living('player');
     const [trooper] = b.living('enemy');
     b.useAbility(fighter, 'shoot', trooper);
@@ -92,7 +106,7 @@ describe('battle', () => {
   });
 
   it('fireball destroys low cover and hurts everyone in the blast', () => {
-    const b = new Battle(duel, [squad[1]], () => 0.5);
+    const b = new Battle(duel, [squad[1]], () => 0.5, [['claw_trooper']]);
     const [wizard] = b.living('player');
     const [trooper] = b.living('enemy');
     wizard.pos = { x: 3, y: 2 };
@@ -103,12 +117,12 @@ describe('battle', () => {
 
   it('a full battle with the enemy AI runs to an end without errors', () => {
     for (let seed = 1; seed <= 20; seed++) {
-      const b = new Battle(SKYBRIDGE, squad, seeded(seed));
+      const b = new Battle(SKYBRIDGE, squad, seeded(seed), seed % 2 ? undefined : [['cult_priest', 'dolgaunt', 'cultist'], ['pf_inquisitor', 'pf_zealot', 'aurum_mage', 'aurum_duelist']]);
       for (const e of b.living('enemy')) e.alerted = true;
       for (let turn = 0; turn < 40 && !b.outcome; turn++) {
         // Squad: shoot or strike anything possible, otherwise advance toward an enemy.
         for (const u of b.living('player')) {
-          const attack = u.template.abilities.includes('strike') ? 'strike' : 'shoot';
+          const attack = u.template.abilities.includes('shoot') ? 'shoot' : 'strike';
           const targets = b.abilityTargets(u, attack);
           if (targets.length && !b.cannotUse(u, attack)) b.useAbility(u, attack, targets[0]);
           else {
@@ -119,8 +133,56 @@ describe('battle', () => {
         b.endPhase();
         for (const e of [...b.living('enemy')]) takeEnemyTurn(b, e);
         b.endPhase();
+        if (b.outcome) break;
         for (const u of b.units) if (!u.dead) expect(b.grid.isWalkable(u.pos)).toBe(true);
       }
     }
+  });
+});
+
+describe('abilities and statuses', () => {
+  const duel: MapDef = { id: 'duel', name: 'duel', location: 'test', layout: ['##########', '#P.....h.#', '#.......1#', '##########'] };
+
+  it('Action Surge is still usable after the attack that ended the turn', () => {
+    const b = new Battle(duel, [squad[0]], () => 0.99, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    b.useAbility(f, 'shoot', t);
+    expect(f.ap).toBe(0);
+    expect(b.hasFreeActionLeft(f)).toBe(true);
+    b.useAbility(f, 'action_surge');
+    expect(f.ap).toBe(1);
+    expect(b.hasFreeActionLeft(f)).toBe(false);
+  });
+
+  it('burning deals damage at the start of the victim’s turn', () => {
+    const b = new Battle(duel, [squad[0]], () => 0, [['claw_trooper']]);
+    const [t] = b.living('enemy');
+    b.applyStatus(t, 'burning', 2);
+    const events = b.endPhase();
+    expect(events.some((e) => e.type === 'damage' && e.unit === t.id)).toBe(true);
+    expect(t.hp).toBe(t.maxHp - 2);
+  });
+
+  it('unstoppable soldiers shrug off Bound', () => {
+    const s = newSoldier('x', 'X', 'fighter');
+    for (const t of ['fighter.action_surge', 'fighter.improved_critical', 'fighter.extra_attack', 'veteran.toughness', 'fighter.indomitable']) {
+      applyLevelUp(s, 'fighter', t, 'champion');
+    }
+    const b = new Battle(duel, [{ template: buildTemplate(s), name: 'X' }], () => 0, [['claw_trooper']]);
+    const [u] = b.living('player');
+    b.applyStatus(u, 'bound', 2);
+    expect(b.hasStatus(u, 'bound')).toBe(false);
+  });
+
+  it('enemies drop loot into the mission haul', () => {
+    const b = new Battle(duel, [squad[0]], () => 0, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    t.hp = 1;
+    b.useAbility(f, 'shoot', t);
+    expect(t.dead).toBe(true);
+    expect(b.loot.length).toBe(1);
+    expect(f.kills).toBe(1);
   });
 });

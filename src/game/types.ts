@@ -8,26 +8,50 @@ export type Team = 'player' | 'enemy';
 /** floor: walkable. wall: full cover, blocks sight and movement. low: half cover, blocks movement only. void: the open drop between towers. */
 export type TileType = 'floor' | 'wall' | 'low' | 'void';
 
-export type AbilityId =
-  | 'shoot'
-  | 'strike'
-  | 'overwatch'
-  | 'hunker'
-  | 'action_surge'
-  | 'second_wind'
-  | 'fireball'
-  | 'misty_step'
-  | 'arcane_infusion'
-  | 'healing_salve'
-  | 'crimson_rite'
-  | 'blood_curse'
-  | 'raise_dead';
+export type AbilityId = string;
 
-export type StatusId = 'bound' | 'rite' | 'hunkered';
+export type StatusId =
+  | 'bound'
+  | 'rite'
+  | 'hunkered'
+  | 'dodging'
+  | 'burning'
+  | 'stunned'
+  | 'blessed'
+  | 'marked'
+  | 'raging'
+  | 'inspired'
+  | 'frightened'
+  | 'poisoned';
 
 export interface Status {
   id: StatusId;
   turns: number;
+}
+
+/** Special rules a soldier can pick up from talents, starting class features, or gear. */
+export type PassiveFlag =
+  | 'sneak_attack' // +3 damage against flanked targets
+  | 'quick_draw' // the first attack of a turn doesn't end the turn
+  | 'regeneration' // heal 1 HP at the start of each turn
+  | 'executioner' // +15 aim against targets at half HP or less
+  | 'lifesteal' // heal 1 HP on every hit
+  | 'steady_aim' // +10 aim when attacking before using any action
+  | 'evasive' // reaction shots against this unit take -20 aim
+  | 'unstoppable' // immune to bound and stunned
+  | 'cover_master' // +10 defense while next to any cover
+  | 'relentless' // once per turn, a kill refunds one action
+  | 'healer'; // heals and wards are 2 points stronger
+
+export interface Stats {
+  hp: number;
+  aim: number;
+  defense: number;
+  mobility: number;
+  crit: number;
+  damage: number;
+  sight: number;
+  shieldStart: number;
 }
 
 export interface UnitTemplate {
@@ -47,6 +71,15 @@ export interface UnitTemplate {
   weapon: string;
   abilities: AbilityId[];
   blurb: string;
+  flags?: PassiveFlag[];
+  shieldStart?: number;
+  /** Status applied by every hit with the primary weapon. */
+  onHit?: [StatusId, number];
+  /** For enemies: items they can drop, with a percent chance each. */
+  loot?: [string, number][];
+  /** How figures are drawn on the battlefield. */
+  figure?: 'soldier' | 'cloak' | 'skeleton' | 'brute' | 'construct' | 'zealot' | 'noble';
+  undead?: boolean;
 }
 
 export interface Unit {
@@ -59,6 +92,10 @@ export interface Unit {
   maxHp: number;
   shield: number;
   ap: number;
+  /** AP at the start of this turn, for steady aim and quick draw. */
+  actedThisTurn: boolean;
+  quickDrawUsed: boolean;
+  relentlessUsed: boolean;
   overwatch: boolean;
   cooldowns: Partial<Record<AbilityId, number>>;
   charges: Partial<Record<AbilityId, number>>;
@@ -66,20 +103,50 @@ export interface Unit {
   pod: number;
   alerted: boolean;
   dead: boolean;
+  kills: number;
+  /** Links a squad member back to the campaign soldier. */
+  soldierId?: string;
+  summoned?: boolean;
 }
 
 export type AbilityTarget = 'none' | 'enemy' | 'ally' | 'tile';
+
+export type Effect =
+  | {
+      kind: 'attack';
+      melee?: boolean;
+      aim?: number;
+      damage?: number;
+      crit?: number;
+      autoHit?: boolean;
+      status?: [StatusId, number];
+    }
+  | { kind: 'blast'; damage: [number, number]; radius: number; destroysCover?: boolean; status?: [StatusId, number]; friendlyFire?: boolean }
+  | { kind: 'heal'; amount: number }
+  | { kind: 'squad_heal'; amount: number; radius: number }
+  | { kind: 'shield'; amount: number }
+  | { kind: 'status'; status: StatusId; turns: number; self?: boolean }
+  | { kind: 'squad_status'; status: StatusId; turns: number; radius: number }
+  | { kind: 'self_damage'; amount: number }
+  | { kind: 'teleport' }
+  | { kind: 'gain_ap'; amount: number }
+  | { kind: 'overwatch' }
+  | { kind: 'summon'; template: string };
 
 export interface AbilityDef {
   id: AbilityId;
   name: string;
   description: string;
+  icon: string;
   apCost: number;
   endsTurn: boolean;
   cooldown: number;
   charges?: number;
   target: AbilityTarget;
   range?: number;
+  /** Can be used even with no actions left (Action Surge). */
+  freeWhenSpent?: boolean;
+  effects: Effect[];
 }
 
 export type BattleEvent =
@@ -103,9 +170,10 @@ export type BattleEvent =
   | { type: 'shield'; unit: string; amount: number; shieldAfter: number }
   | { type: 'status'; unit: string; text: string }
   | { type: 'death'; unit: string }
-  | { type: 'aoe'; center: Pos; radius: number }
+  | { type: 'aoe'; center: Pos; radius: number; color?: number }
   | { type: 'tile'; pos: Pos; tile: TileType }
   | { type: 'spawn'; unit: string }
+  | { type: 'loot'; unit: string; item: string }
   | { type: 'alert'; pod: number }
   | { type: 'log'; text: string };
 

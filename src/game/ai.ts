@@ -1,5 +1,6 @@
 import type { Battle } from './battle';
 import { dist, samePos } from './grid';
+import { ABILITIES } from '../data/abilities';
 import type { BattleEvent, Pos, Unit } from './types';
 
 /** Expected value of shooting a target, favouring likely kills. */
@@ -45,21 +46,61 @@ function advance(b: Battle, u: Unit): BattleEvent[] {
 }
 
 function meleeTurn(b: Battle, u: Unit): BattleEvent[] {
+  const support = supportAction(b, u);
+  if (support.length && (u.dead || u.ap < 1)) return support;
   const targets = b.abilityTargets(u, 'strike') as Unit[];
   if (targets.length) {
     targets.sort((a, c) => a.hp + a.shield - (c.hp + c.shield));
-    return b.useAbility(u, 'strike', targets[0]);
+    return [...support, ...b.useAbility(u, 'strike', targets[0])];
   }
-  return advance(b, u);
+  return [...support, ...advance(b, u)];
+}
+
+/** Uses at most one special ability (heals, wards, curses, blasts, summons) if it is worth it. */
+function supportAction(b: Battle, u: Unit): BattleEvent[] {
+  const near = nearestPlayer(b, u.pos);
+  if (!near) return [];
+  for (const id of u.template.abilities) {
+    if (['shoot', 'strike', 'overwatch', 'hunker'].includes(id) || b.cannotUse(u, id)) continue;
+    const def = ABILITIES[id];
+    const kinds = def.effects.map((e) => e.kind);
+    const targets = b.abilityTargets(u, id);
+    if (kinds.includes('summon') && dist(near.pos, u.pos) <= 12) return b.useAbility(u, id);
+    if (def.target === 'ally' && kinds.includes('heal')) {
+      const hurt = (targets as Unit[]).filter((t) => t.hp <= t.maxHp * 0.6).sort((a, c) => a.hp / a.maxHp - c.hp / c.maxHp)[0];
+      if (hurt) return b.useAbility(u, id, hurt);
+    }
+    if (def.target === 'ally' && kinds.includes('shield')) {
+      const exposed = (targets as Unit[]).filter((t) => t.shield === 0 && b.living('player').some((p) => b.canSee(p, t.pos)));
+      if (exposed.length) return b.useAbility(u, id, exposed[0]);
+    }
+    if (def.target === 'enemy' && !def.effects.some((e) => e.kind === 'attack')) {
+      const best = (targets as Unit[]).sort((a, c) => c.hp - a.hp)[0];
+      if (best) return b.useAbility(u, id, best);
+    }
+    if (def.target === 'tile') {
+      let bestTile: Pos | null = null;
+      let bestCount = 1;
+      for (const p of targets as Pos[]) {
+        let count = 0;
+        for (const unit of b.living()) {
+          if (Math.max(Math.abs(unit.pos.x - p.x), Math.abs(unit.pos.y - p.y)) > 1) continue;
+          count += unit.team === 'player' ? 1 : -1;
+        }
+        if (count > bestCount) {
+          bestCount = count;
+          bestTile = p;
+        }
+      }
+      if (bestTile) return b.useAbility(u, id, bestTile);
+    }
+  }
+  return [];
 }
 
 function rangedTurn(b: Battle, u: Unit): BattleEvent[] {
-  const events: BattleEvent[] = [];
-
-  if (u.template.abilities.includes('raise_dead') && !b.cannotUse(u, 'raise_dead')) {
-    const near = nearestPlayer(b, u.pos);
-    if (near && dist(near.pos, u.pos) <= 12) events.push(...b.useAbility(u, 'raise_dead'));
-  }
+  const events: BattleEvent[] = [...supportAction(b, u)];
+  if (u.dead || b.outcome || u.ap < 1) return events;
 
   const here = bestTarget(b, u);
   const safeHere = b.scoreTile(u, u.pos) >= 15;
@@ -95,6 +136,6 @@ function rangedTurn(b: Battle, u: Unit): BattleEvent[] {
 
 /** Plays one enemy unit's whole turn and returns what happened. */
 export function takeEnemyTurn(b: Battle, u: Unit): BattleEvent[] {
-  if (u.dead || !u.alerted || b.outcome || u.ap < 1) return [];
+  if (u.dead || !u.alerted || b.outcome || u.ap < 1 || u.template.mobility === 0 && !u.template.abilities.includes('shoot')) return [];
   return b.isMelee(u) ? meleeTurn(b, u) : rangedTurn(b, u);
 }

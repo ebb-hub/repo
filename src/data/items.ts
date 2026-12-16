@@ -1,0 +1,103 @@
+import type { PassiveFlag, StatusId } from '../game/types';
+
+export type Rarity = 'common' | 'rare' | 'epic';
+
+export interface WeaponDef {
+  id: string;
+  slot: 'weapon';
+  name: string;
+  rarity: Rarity;
+  value: number;
+  melee: boolean;
+  damage: [number, number];
+  range: number;
+  crit: number;
+  aim: number;
+  onHit?: [StatusId, number];
+  flag?: PassiveFlag;
+  description: string;
+}
+
+export interface ArmorDef {
+  id: string;
+  slot: 'armor';
+  name: string;
+  rarity: Rarity;
+  value: number;
+  hp: number;
+  defense: number;
+  mobility: number;
+  aim?: number;
+  flag?: PassiveFlag;
+  description: string;
+}
+
+export type ItemDef = WeaponDef | ArmorDef;
+
+const w = (id: string, name: string, rarity: Rarity, value: number, melee: boolean, damage: [number, number], range: number, crit: number, aim: number, description: string, extra: Partial<WeaponDef> = {}): WeaponDef => ({
+  id, slot: 'weapon', name, rarity, value, melee, damage, range: melee ? 1.5 : range, crit, aim, description, ...extra,
+});
+const a = (id: string, name: string, rarity: Rarity, value: number, hp: number, defense: number, mobility: number, description: string, extra: Partial<ArmorDef> = {}): ArmorDef => ({
+  id, slot: 'armor', name, rarity, value, hp, defense, mobility, description, ...extra,
+});
+
+const LIST: ItemDef[] = [
+  // ---- Standard weapons
+  w('repeating_crossbow', 'Repeating Crossbow', 'common', 30, false, [3, 5], 7, 10, 0, 'Reliable Cannith design used by veterans of the Last War.'),
+  w('heavy_crossbow', 'Heavy Crossbow', 'common', 30, false, [3, 5], 9, 5, -5, 'Hits hard at long range but is awkward up close.'),
+  w('hand_crossbow', 'Hand Crossbow', 'common', 25, false, [3, 4], 7, 20, 0, 'Light and fast, favoured by rogues and bards.'),
+  w('longbow', 'Longbow', 'common', 30, false, [3, 5], 10, 10, 5, 'A Eldeen yew bow with a long reach.'),
+  w('thunder_cannon', 'Thunder Cannon', 'common', 35, false, [3, 4], 7, 10, 0, 'An artificer’s hand-built arcane firearm.'),
+  w('greataxe', 'Greataxe', 'common', 30, true, [4, 7], 1.5, 15, 0, 'Heavy and brutal.'),
+  w('longsword', 'Longsword', 'common', 30, true, [3, 5], 1.5, 10, 5, 'A knight’s blade.'),
+  w('unarmed', 'Ki-Focused Strikes', 'common', 0, true, [3, 4], 1.5, 15, 10, 'Fists and feet trained to strike like steel.'),
+  w('hunters_blade', 'Hunter’s Blade', 'common', 30, true, [4, 6], 1.5, 20, 0, 'Notched from years of hunting monsters.'),
+  w('fire_bolt', 'Fire Bolt Focus', 'common', 30, false, [2, 4], 9, 15, 0, 'A wand attuned to the Fire Bolt cantrip.'),
+  w('sacred_flame', 'Holy Symbol', 'common', 30, false, [2, 4], 8, 10, 5, 'Calls down Sacred Flame on the wicked.'),
+  w('produce_flame', 'Druidic Focus', 'common', 30, false, [2, 4], 8, 10, 0, 'A living staff that hurls flame.'),
+  w('eldritch_blast', 'Pact Rod', 'common', 30, false, [3, 4], 9, 10, 0, 'Channels Eldritch Blast from your patron.'),
+
+  // ---- Better weapons (research and loot)
+  w('cannith_crossbow', 'Cannith Arbalest', 'rare', 90, false, [4, 6], 9, 10, 5, 'Precision-forged in Cannith South’s workshops.'),
+  w('karrnathi_glaive', 'Karrnathi Glaive', 'rare', 90, true, [5, 7], 1.5, 15, 0, 'Standard issue for the undead legions of Karrnath.'),
+  w('dragonshard_wand', 'Siberys Shard Wand', 'epic', 180, false, [4, 6], 10, 20, 10, 'A wand set with a Siberys dragonshard. Spells strike true.'),
+  w('flame_lance', 'Silver Flame Lance', 'rare', 110, true, [4, 6], 1.5, 10, 5, 'Its strikes leave targets burning with silver fire.', { onHit: ['burning', 2] }),
+  w('aurum_rapier', 'Gilded Rapier', 'rare', 100, true, [3, 6], 1.5, 30, 10, 'An Aurum duelist’s blade, balanced for the killing thrust.'),
+  w('khyber_dagger', 'Khyber-Shard Dagger', 'epic', 160, true, [4, 6], 1.5, 20, 5, 'Drinks the life of those it cuts.', { flag: 'lifesteal' }),
+  w('daelkyr_bonebow', 'Daelkyr Bonebow', 'epic', 170, false, [4, 7], 10, 15, 0, 'A living bow grown in Khyber. Its arrows poison.', { onHit: ['poisoned', 2] }),
+  w('claw_crossbow', 'Emerald Claw Crossbow', 'rare', 80, false, [3, 6], 8, 10, 5, 'Painted with the green claw of the Order.'),
+  w('pf_longbow', 'Templar Longbow', 'rare', 90, false, [4, 6], 10, 10, 5, 'Blessed by the Pure Flame’s zealots.'),
+
+  // ---- Armor
+  a('padded_coat', 'Padded Coat', 'common', 15, 0, 5, 0, 'Fashionable and a little protective.'),
+  a('leather', 'Leather Armor', 'common', 20, 1, 5, 0, 'Light and quiet.'),
+  a('hide', 'Hide Armor', 'common', 20, 2, 5, 0, 'Thick and rough.'),
+  a('chain', 'Chain Shirt', 'common', 30, 2, 10, 0, 'Solid protection under a coat.'),
+  a('plate', 'Plate Armor', 'common', 60, 4, 15, -1, 'Heavy, loud, and very hard to get through.'),
+  a('robes', 'Arcanist’s Robes', 'common', 20, 0, 0, 0, 'Embroidered with focusing sigils.', { aim: 5 }),
+  a('warded_coat', 'Warded Greatcoat', 'rare', 100, 3, 15, 0, 'A Sharn-tailored coat lined with abjuration wards.'),
+  a('karrnathi_plate', 'Karrnathi Plate', 'rare', 120, 5, 20, -1, 'Black iron plate of the Karrnathi line.'),
+  a('claw_cloak', 'Emerald Claw Cloak', 'rare', 80, 1, 10, 1, 'Light, dark, and quick.'),
+  a('flamewarded_mail', 'Flamewarded Mail', 'epic', 180, 4, 20, 0, 'Silver-washed mail that turns aside blows.', { flag: 'unstoppable' }),
+  a('aurum_silks', 'Aurum Silks', 'rare', 110, 2, 15, 0, 'Concordian evening wear with hidden steel.', { aim: 5 }),
+  a('chitin_armor', 'Symbiont Chitin', 'epic', 170, 6, 10, 0, 'A living Daelkyr carapace that knits your wounds.', { flag: 'regeneration' }),
+];
+
+export const ITEMS: Record<string, ItemDef> = Object.fromEntries(LIST.map((i) => [i.id, i]));
+
+export const RARITY_COLOR: Record<Rarity, string> = { common: '#c9bfa6', rare: '#6fb7ff', epic: '#d38bff' };
+
+export function describeItem(i: ItemDef): string {
+  if (i.slot === 'weapon') {
+    const parts = [`${i.damage[0]}-${i.damage[1]} dmg`, i.melee ? 'melee' : `range ${i.range}`, `crit ${i.crit}%`];
+    if (i.aim) parts.push(`${i.aim > 0 ? '+' : ''}${i.aim} aim`);
+    if (i.onHit) parts.push(`inflicts ${i.onHit[0]}`);
+    if (i.flag) parts.push(i.flag.replace('_', ' '));
+    return parts.join(' · ');
+  }
+  const parts = [`+${i.hp} HP`, `+${i.defense} def`];
+  if (i.mobility) parts.push(`${i.mobility > 0 ? '+' : ''}${i.mobility} move`);
+  if (i.aim) parts.push(`+${i.aim} aim`);
+  if (i.flag) parts.push(i.flag.replace('_', ' '));
+  return parts.join(' · ');
+}

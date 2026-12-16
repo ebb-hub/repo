@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import { ABILITIES } from '../data/abilities';
-import { CLASSES, STARTING_SQUAD } from '../data/classes';
-import { SKYBRIDGE } from '../data/maps';
+import { ITEMS, RARITY_COLOR } from '../data/items';
+import { MAPS, MAP_COLS, MAP_ROWS } from '../data/maps';
+import type { BattleResult, Mission } from '../game/campaign';
+import { buildTemplate, type Soldier } from '../game/soldier';
 import { takeEnemyTurn } from '../game/ai';
 import { Battle } from '../game/battle';
 import { key, samePos } from '../game/grid';
@@ -21,6 +23,12 @@ interface Token {
 type Pt = { x: number; y: number };
 const V = (pts: Pt[]) => pts as Phaser.Math.Vector2[];
 const FIGURE_H = 44;
+
+export interface BattleData {
+  mission: Mission;
+  soldiers: Soldier[];
+  onEnd(result: BattleResult): void;
+}
 
 /** Shades a colour toward black (f < 1) or white (f > 1). */
 function shade(c: number, f: number): number {
@@ -55,17 +63,18 @@ export class BattleScene extends Phaser.Scene {
   private hover: Pos | null = null;
   private vision = new Set<string>();
   private busy = true;
+  private danger: string | null = null;
+  private cfg!: BattleData;
   private panKeys?: Record<string, Phaser.Input.Keyboard.Key>;
 
   constructor() {
     super('battle');
-    this.layout = isoLayout(SKYBRIDGE.layout[0].length, SKYBRIDGE.layout.length);
+    this.layout = isoLayout(MAP_COLS, MAP_ROWS);
     this.hud = new Hud({
       onAbility: (id) => this.chooseAbility(id),
       onEndTurn: () => void this.endPlayerTurn(),
       onSelect: (id) => this.select(this.battle.unit(id) ?? null),
       onStart: () => this.beginPlay(),
-      onRestart: () => this.scene.restart(),
     });
   }
 
@@ -73,9 +82,16 @@ export class BattleScene extends Phaser.Scene {
     return toScreen(this.layout, p);
   }
 
+  init(data: BattleData): void {
+    this.cfg = data;
+  }
+
   create(): void {
-    const squad = STARTING_SQUAD.map((m) => ({ template: CLASSES[m.classId], name: m.name }));
-    this.battle = new Battle(SKYBRIDGE, squad);
+    const { mission, soldiers } = this.cfg;
+    const squad = soldiers.map((s) => ({ template: buildTemplate(s), name: s.name, soldierId: s.id }));
+    this.battle = new Battle(MAPS[mission.mapId], squad, Math.random, mission.pods);
+    this.danger = null;
+    this.hover = null;
     this.tokens.clear();
     this.props.clear();
     this.targetLabels = [];
@@ -101,7 +117,7 @@ export class BattleScene extends Phaser.Scene {
 
     document.getElementById('log')!.innerHTML = '';
     this.refresh();
-    this.hud.showBriefing();
+    this.hud.showBriefing(mission);
   }
 
   /** RTS-style camera: scroll to zoom toward the cursor, WASD/arrow keys or right-drag to pan. */
@@ -289,45 +305,7 @@ export class BattleScene extends Phaser.Scene {
   private makeToken(u: Unit): Token {
     const s = this.at(u.pos);
     const body = this.add.graphics();
-    const col = u.template.color;
-    body.fillStyle(0x000000, 0.35).fillEllipse(0, 0, 30, 12);
-    if (u.team === 'player') {
-      body.lineStyle(2, COLORS.gold, 0.9).strokeEllipse(0, 0, 30, 13);
-      body.fillStyle(0x161b29, 1).fillRect(-5, -12, 4, 12).fillRect(1, -12, 4, 12);
-      body.fillStyle(shade(col, 0.75), 1).fillPoints(V([{ x: -10, y: -10 }, { x: -7, y: -32 }, { x: 0, y: -34 }, { x: 0, y: -10 }]), true);
-      body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -10 }, { x: 0, y: -34 }, { x: 7, y: -32 }, { x: 10, y: -10 }]), true);
-      body.lineStyle(1.5, COLORS.gold, 1).lineBetween(-10, -10, 10, -10);
-      body.lineStyle(1, COLORS.gold, 0.8).lineBetween(0, -33, 0, -11);
-      body.fillStyle(shade(col, 1.2), 1).fillRect(-9, -34, 18, 4);
-      body.fillStyle(0xe2c7a3, 1).fillCircle(0, -39, 5);
-      body.fillStyle(0x1a1410, 1).fillRect(-5, -45, 10, 3);
-      body.lineStyle(1, COLORS.gold, 0.9).strokeCircle(0, -39, 5.5);
-    } else if (u.template.id === 'skeleton') {
-      body.lineStyle(2, COLORS.bone, 0.7).strokeEllipse(0, 0, 28, 12);
-      body.lineStyle(2.5, COLORS.bone, 1);
-      body.lineBetween(-4, 0, -2, -14).lineBetween(4, 0, 2, -14);
-      body.lineBetween(0, -14, 0, -32).lineBetween(-8, -28, 8, -28).lineBetween(-8, -28, -10, -16).lineBetween(8, -28, 12, -18);
-      body.lineStyle(1.5, COLORS.bone, 0.8);
-      for (let i = 0; i < 3; i++) body.lineBetween(-5, -24 + i * 3, 5, -24 + i * 3);
-      body.fillStyle(COLORS.bone, 1).fillCircle(0, -37, 5);
-      body.fillStyle(0x000000, 1).fillCircle(-2, -37, 1.2).fillCircle(2, -37, 1.2);
-      body.lineStyle(2, 0x8a8a8a, 1).lineBetween(12, -18, 18, -30);
-    } else {
-      body.lineStyle(2, COLORS.emerald, 0.8).strokeEllipse(0, 0, 30, 13);
-      body.fillStyle(shade(col, 0.7), 1).fillPoints(V([{ x: -11, y: -2 }, { x: -5, y: -40 }, { x: 0, y: -46 }, { x: 0, y: -2 }]), true);
-      body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -2 }, { x: 0, y: -46 }, { x: 5, y: -40 }, { x: 11, y: -2 }]), true);
-      body.fillStyle(0x05080a, 1).fillEllipse(0, -36, 7, 8);
-      body.fillStyle(COLORS.emerald, 1).fillCircle(-1.5, -36, 1).fillCircle(1.5, -36, 1);
-      body.lineStyle(1.5, COLORS.emerald, 0.9).lineBetween(-11, -2, 11, -2);
-      body.fillStyle(COLORS.emerald, 1).fillPoints(V([{ x: 0, y: -26 }, { x: 4, y: -21 }, { x: 0, y: -16 }, { x: -4, y: -21 }]), true);
-      if (u.template.id === 'claw_necromancer') {
-        body.lineStyle(2, 0x6b5a3a, 1).lineBetween(-14, 2, -14, -46);
-        body.fillStyle(0x9cf0c0, 0.9).fillCircle(-14, -48, 3.5);
-      } else {
-        body.lineStyle(3, 0x4a3a28, 1).lineBetween(6, -20, 18, -26);
-        body.lineStyle(1.5, 0x9a9a9a, 1).lineBetween(14, -30, 16, -20);
-      }
-    }
+    this.drawFigure(body, u);
     const bar = this.add.graphics();
     const tag = this.add
       .text(0, 8, '', { fontFamily: FONTS.body, fontSize: '10px', color: hex(COLORS.gold), fontStyle: 'bold', stroke: '#05070d', strokeThickness: 3 })
@@ -337,6 +315,98 @@ export class BattleScene extends Phaser.Scene {
     this.tokens.set(u.id, token);
     this.drawBar(u, token);
     return token;
+  }
+
+  /** Stylised standing figures, one look per kind of unit. */
+  private drawFigure(body: Phaser.GameObjects.Graphics, u: Unit): void {
+    const col = u.template.color;
+    const kind = u.template.figure ?? (u.team === 'player' ? 'soldier' : 'cloak');
+    const rim = u.team === 'player' ? COLORS.gold : kind === 'skeleton' ? COLORS.bone : COLORS.emerald;
+    body.fillStyle(0x000000, 0.35).fillEllipse(0, 0, 30, 12);
+    body.lineStyle(2, rim, 0.85).strokeEllipse(0, 0, 30, 13);
+    const coat = (l: number, r: number, top: number) => {
+      body.fillStyle(shade(col, 0.72), 1).fillPoints(V([{ x: -l, y: -2 }, { x: -l + 3, y: top + 2 }, { x: 0, y: top }, { x: 0, y: -2 }]), true);
+      body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -2 }, { x: 0, y: top }, { x: r - 3, y: top + 2 }, { x: r, y: -2 }]), true);
+    };
+    switch (kind) {
+      case 'soldier':
+        body.fillStyle(0x161b29, 1).fillRect(-5, -12, 4, 12).fillRect(1, -12, 4, 12);
+        body.fillStyle(shade(col, 0.75), 1).fillPoints(V([{ x: -10, y: -10 }, { x: -7, y: -32 }, { x: 0, y: -34 }, { x: 0, y: -10 }]), true);
+        body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -10 }, { x: 0, y: -34 }, { x: 7, y: -32 }, { x: 10, y: -10 }]), true);
+        body.lineStyle(1.5, COLORS.gold, 1).lineBetween(-10, -10, 10, -10);
+        body.lineStyle(1, COLORS.gold, 0.8).lineBetween(0, -33, 0, -11);
+        body.fillStyle(shade(col, 1.2), 1).fillRect(-9, -34, 18, 4);
+        body.fillStyle(0xe2c7a3, 1).fillCircle(0, -39, 5);
+        body.fillStyle(0x1a1410, 1).fillRect(-5, -45, 10, 3);
+        body.lineStyle(1, COLORS.gold, 0.9).strokeCircle(0, -39, 5.5);
+        break;
+      case 'skeleton':
+        body.lineStyle(2.5, COLORS.bone, 1);
+        body.lineBetween(-4, 0, -2, -14).lineBetween(4, 0, 2, -14);
+        body.lineBetween(0, -14, 0, -32).lineBetween(-8, -28, 8, -28).lineBetween(-8, -28, -10, -16).lineBetween(8, -28, 12, -18);
+        body.lineStyle(1.5, COLORS.bone, 0.8);
+        for (let i = 0; i < 3; i++) body.lineBetween(-5, -24 + i * 3, 5, -24 + i * 3);
+        body.fillStyle(COLORS.bone, 1).fillCircle(0, -37, 5);
+        body.fillStyle(0x000000, 1).fillCircle(-2, -37, 1.2).fillCircle(2, -37, 1.2);
+        body.lineStyle(2, 0x8a8a8a, 1).lineBetween(12, -18, 18, -30);
+        break;
+      case 'brute':
+        // Hulking: wide shoulders, extra arms for aberrations, a glaive for knights.
+        coat(14, 14, -36);
+        body.fillStyle(shade(col, 1.3), 1).fillRect(-14, -38, 28, 6);
+        body.fillStyle(shade(col, 0.5), 1).fillCircle(0, -42, 6);
+        body.fillStyle(rim, 1).fillCircle(-2, -43, 1.2).fillCircle(2, -43, 1.2);
+        body.lineStyle(3, shade(col, 0.6), 1).lineBetween(-14, -32, -20, -16).lineBetween(14, -32, 20, -16);
+        if (u.template.undead) body.lineStyle(2, 0x777777, 1).lineBetween(20, -2, 22, -52);
+        else body.lineStyle(2, shade(col, 0.6), 1).lineBetween(-12, -24, -22, -26).lineBetween(12, -24, 22, -26);
+        break;
+      case 'construct':
+        body.fillStyle(0x3a4250, 1).fillRect(-11, -26, 22, 20);
+        body.fillStyle(col, 1).fillRect(-9, -24, 18, 16);
+        body.lineStyle(1.5, COLORS.gold, 1).strokeRect(-11, -26, 22, 20);
+        body.fillStyle(0x9cf0ff, 1).fillCircle(0, -16, 3);
+        if (u.template.mobility === 0) {
+          body.lineStyle(4, 0x3a4250, 1).lineBetween(0, -18, 16, -28);
+          body.fillStyle(0x3a4250, 1).fillRect(-12, -6, 24, 6);
+        } else {
+          body.fillStyle(0x3a4250, 1).fillRect(-10, -6, 5, 6).fillRect(5, -6, 5, 6);
+          body.fillStyle(0x3a4250, 1).fillRect(-6, -34, 12, 8);
+        }
+        break;
+      case 'zealot':
+        coat(10, 10, -34);
+        body.fillStyle(0xe8e2d0, 1).fillRect(-4, -32, 8, 28);
+        body.fillStyle(0xffb347, 1).fillTriangle(0, -26, -3, -18, 3, -18);
+        body.fillStyle(0xb0b0b8, 1).fillCircle(0, -39, 5.5);
+        body.fillStyle(0x10141c, 1).fillRect(-4, -40, 8, 2);
+        if (u.template.range > 2) body.lineStyle(2, 0x6b4a2a, 1).beginPath().arc(12, -24, 12, -1.2, 1.2).strokePath();
+        else body.lineStyle(2.5, 0xc0c0c8, 1).lineBetween(12, -2, 14, -50);
+        break;
+      case 'noble':
+        coat(9, 9, -32);
+        body.lineStyle(1.5, 0xffd166, 1).lineBetween(-9, -2, 9, -2).lineBetween(0, -31, 0, -4);
+        body.fillStyle(0xe2c7a3, 1).fillCircle(0, -37, 5);
+        body.fillStyle(0xd4af37, 1).fillRect(-6, -40, 12, 3);
+        body.fillStyle(0xffd166, 1).fillRect(-4, -38, 8, 2);
+        body.fillStyle(0x111111, 1).fillRect(-5, -50, 10, 9).fillRect(-7, -42, 14, 2);
+        break;
+      default: {
+        // Hooded cloak.
+        body.fillStyle(shade(col, 0.7), 1).fillPoints(V([{ x: -11, y: -2 }, { x: -5, y: -40 }, { x: 0, y: -46 }, { x: 0, y: -2 }]), true);
+        body.fillStyle(col, 1).fillPoints(V([{ x: 0, y: -2 }, { x: 0, y: -46 }, { x: 5, y: -40 }, { x: 11, y: -2 }]), true);
+        body.fillStyle(0x05080a, 1).fillEllipse(0, -36, 7, 8);
+        body.fillStyle(rim, 1).fillCircle(-1.5, -36, 1).fillCircle(1.5, -36, 1);
+        body.lineStyle(1.5, rim, 0.9).lineBetween(-11, -2, 11, -2);
+        body.fillStyle(rim, 1).fillPoints(V([{ x: 0, y: -26 }, { x: 4, y: -21 }, { x: 0, y: -16 }, { x: -4, y: -21 }]), true);
+        if (u.template.abilities.length > 2) {
+          body.lineStyle(2, 0x6b5a3a, 1).lineBetween(-14, 2, -14, -46);
+          body.fillStyle(shade(rim, 1.4), 0.9).fillCircle(-14, -48, 3.5);
+        } else {
+          body.lineStyle(3, 0x4a3a28, 1).lineBetween(6, -20, 18, -26);
+          body.lineStyle(1.5, 0x9a9a9a, 1).lineBetween(14, -30, 16, -20);
+        }
+      }
+    }
   }
 
   private drawBar(u: Unit, t: Token): void {
@@ -409,12 +479,29 @@ export class BattleScene extends Phaser.Scene {
     for (const l of this.targetLabels) l.destroy();
     this.targetLabels = [];
     this.updateCutaways();
+    let dangerText: string | null = null;
+    const finish = () => {
+      if (dangerText !== this.danger) {
+        this.danger = dangerText;
+        this.renderHud();
+      }
+    };
     const u = this.selected;
-    if (!u || u.dead || this.busy || this.battle.phase !== 'player') return;
+    if (!u || u.dead || this.busy || this.battle.phase !== 'player') return finish();
 
     if (!this.mode) {
       const opts = this.battle.moveOptions(u);
       for (const o of opts.values()) this.fillTile(g, o.pos, o.ap === 1 ? COLORS.move : COLORS.dash, 0.16);
+      // Tiles watched by a visible enemy on overwatch get a red eye.
+      const watched = new Set<string>();
+      for (const o of opts.values()) {
+        if (!this.battle.overwatchThreats(u, o.pos, this.vision).length) continue;
+        watched.add(key(o.pos));
+        this.fillTile(g, o.pos, COLORS.crimson, 0.18, 0.1);
+        const c = this.at(o.pos);
+        g.lineStyle(1.5, COLORS.crimson, 0.9).strokeEllipse(c.x, c.y, 14, 7);
+        g.fillStyle(COLORS.crimson, 0.95).fillCircle(c.x, c.y, 2);
+      }
       for (const o of opts.values()) {
         const d = diamond(this.layout, o.pos);
         g.lineStyle(2, o.ap === 1 ? COLORS.move : COLORS.dash, 0.85);
@@ -431,13 +518,25 @@ export class BattleScene extends Phaser.Scene {
         const path = this.battle.pathTo(u, h, dest.ap * this.battle.mobility(u));
         if (path) {
           const color = dest.ap === 1 ? COLORS.move : COLORS.dash;
-          g.lineStyle(3, color, 0.95);
+          let threatened = false;
           for (let i = 1; i < path.length; i++) {
             const a = this.at(path[i - 1]);
             const b = this.at(path[i]);
+            if (watched.has(key(path[i]))) threatened = true;
+            g.lineStyle(3, threatened ? COLORS.crimson : color, 0.95);
             g.lineBetween(a.x, a.y, b.x, b.y);
           }
-          this.fillTile(g, h, color, 0.6, 0.45);
+          this.fillTile(g, h, threatened ? COLORS.crimson : color, 0.6, 0.45);
+          if (threatened) {
+            const names = new Set(path.slice(1).flatMap((p) => this.battle.overwatchThreats(u, p, this.vision).map((w) => w.name)));
+            dangerText = [...names].join(' and ');
+            const c = this.at(h);
+            const label = this.add
+              .text(c.x, c.y + 14, '⚠ OVERWATCH', { fontFamily: FONTS.body, fontSize: '12px', fontStyle: 'bold', color: hex(COLORS.cream), backgroundColor: '#7a1d17', padding: { x: 4, y: 2 } })
+              .setOrigin(0.5, 0)
+              .setDepth(1000);
+            this.targetLabels.push(label);
+          }
         }
         this.drawCoverShields(g, h);
       } else {
@@ -447,7 +546,7 @@ export class BattleScene extends Phaser.Scene {
       if (!this.battle.cannotUse(u, primary)) {
         for (const t of this.battle.abilityTargets(u, primary) as Unit[]) this.drawTargetMarker(g, u, t, primary, false);
       }
-      return;
+      return finish();
     }
 
     const def = ABILITIES[this.mode];
@@ -471,6 +570,11 @@ export class BattleScene extends Phaser.Scene {
         g.lineStyle(2, COLORS.heal, 0.9).strokeEllipse(c.x, c.y, 40, 20);
       }
     }
+    finish();
+  }
+
+  private renderHud(): void {
+    this.hud.render({ battle: this.battle, selected: this.selected, mode: this.mode, preview: this.preview, busy: this.busy, danger: this.danger });
   }
 
   private drawTargetMarker(g: Phaser.GameObjects.Graphics, u: Unit, t: Unit, ability: AbilityId, emphasise: boolean): void {
@@ -534,7 +638,7 @@ export class BattleScene extends Phaser.Scene {
       this.drawBar(u, t);
     }
     this.drawOverlay();
-    this.hud.render({ battle: this.battle, selected: this.selected, mode: this.mode, preview: this.preview, busy: this.busy });
+    this.renderHud();
   }
 
   // ------------------------------------------------------------ input
@@ -683,10 +787,17 @@ export class BattleScene extends Phaser.Scene {
   private async run(events: BattleEvent[]): Promise<void> {
     this.busy = true;
     this.refresh();
+    const actor = this.selected;
     await this.play(events);
     this.busy = false;
     if (this.battle.outcome) return this.finish();
     if (this.selected?.dead) this.selected = null;
+    // A soldier who just acted but still holds a free action (Action Surge) stays selected and the turn waits.
+    if (actor && !actor.dead && actor.ap === 0 && this.battle.hasFreeActionLeft(actor)) {
+      this.selected = actor;
+      this.refresh();
+      return;
+    }
     if (!this.selected || this.selected.ap === 0) {
       const next = this.battle.living('player').find((s) => s.ap > 0);
       if (next) this.selected = next;
@@ -703,10 +814,11 @@ export class BattleScene extends Phaser.Scene {
     this.busy = true;
     this.mode = null;
     this.preview = null;
-    this.battle.endPhase();
+    const enemyStart = this.battle.endPhase();
     this.refresh();
-    this.hud.banner('Emerald Claw Activity', true);
+    this.hud.banner('Enemy Activity', true);
     await this.delay(900);
+    await this.play(enemyStart);
     for (const e of [...this.battle.living('enemy')]) {
       if (this.battle.outcome) break;
       const events = takeEnemyTurn(this.battle, e);
@@ -716,7 +828,9 @@ export class BattleScene extends Phaser.Scene {
       await this.delay(200);
     }
     if (this.battle.outcome) return this.finish();
-    this.battle.endPhase();
+    const playerStart = this.battle.endPhase();
+    await this.play(playerStart);
+    if (this.battle.outcome) return this.finish();
     this.busy = false;
     this.hud.log(`Turn ${this.battle.turn}`, 'turn');
     this.hud.banner('Your Turn');
@@ -726,7 +840,16 @@ export class BattleScene extends Phaser.Scene {
   private finish(): void {
     this.busy = true;
     this.refresh();
-    this.time.delayedCall(700, () => this.hud.showOutcome(this.battle.outcome === 'victory'));
+    const victory = this.battle.outcome === 'victory';
+    const result: BattleResult = {
+      victory,
+      mission: this.cfg.mission,
+      loot: victory ? [...this.battle.loot] : [],
+      squad: this.battle.units
+        .filter((u) => u.soldierId)
+        .map((u) => ({ soldierId: u.soldierId!, kills: u.kills, downed: u.dead })),
+    };
+    this.time.delayedCall(700, () => this.hud.showOutcome(victory, this.cfg.mission, result.loot, () => this.cfg.onEnd(result)));
   }
 
   // ------------------------------------------------------------ animation
@@ -867,6 +990,19 @@ export class BattleScene extends Phaser.Scene {
           this.drawFog();
           await this.delay(600);
           break;
+        case 'loot': {
+          const item = ITEMS[ev.item];
+          if (!unit || !item) break;
+          const c = this.at(unit.pos);
+          const t = this.add
+            .text(c.x, c.y - 10, `⚜ ${item.name}`, { fontFamily: FONTS.body, fontSize: '14px', fontStyle: 'bold', color: RARITY_COLOR[item.rarity], stroke: '#05070d', strokeThickness: 4 })
+            .setOrigin(0.5)
+            .setDepth(1001);
+          this.tweens.add({ targets: t, y: c.y - 60, alpha: 0, delay: 900, duration: 1200, onComplete: () => t.destroy() });
+          this.hud.log(`${unit.name} dropped ${item.name}.`);
+          await this.delay(400);
+          break;
+        }
         case 'log':
           this.hud.log(ev.text);
           break;
