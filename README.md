@@ -13,10 +13,13 @@ The crew fills the rooms: officers round the War Room's holo-table, artificers i
 - **War Room**: pick one of three missions against the Emerald Claw, the Cults of the Dragon Below, the Pure Flame,
   or the Aurum, choose up to four soldiers, and board the airship.
 - **Barracks**: every soldier has a dossier with race, stats, gear, abilities, and a talent tree. Soldiers level up
-  to 12, following Baldur's Gate 3: a feat or ability score improvement at 4, 8, and 12 (Fighters also at 6,
-  Rogues also at 10), Extra Attack at 5 for martial classes, and class and subclass features through level 11.
-  Each level you pick a talent from a class's core path or one of its two subclasses, or multiclass into a new class
-  (up to three per soldier). Veteran training (+HP, +aim, +defense) can be taken at any level.
+  to 12, a hybrid of Baldur's Gate 3 and XCOM 2: a feat or ability score improvement is guaranteed at character
+  levels 4, 8, and 12 however levels are split between classes (Fighters also at class level 6, Rogues at 10),
+  Extra Attack comes at 5 for martial classes, and each level you pick a talent from a promotion board.
+  At class level 3 you lock into one of two subclass paths for good. Multiclass into up to three classes; the paths
+  you lock in give a combo title (a Divination Wizard who becomes an Artillerist Artificer is an *Oracle of Ordnance*).
+  At level 12, prestige points (one on arrival, then one every 10 XP) buy talents from the paths you turned down.
+  Veteran training (+HP, +aim, +defense) can be taken at any level.
   Races include humans, elves, dwarves, halflings, gnomes, half-orcs, tieflings, and Eberron's warforged,
   changelings, shifters, and kalashtar; each has its own traits and looks.
 - **Armory**: equip weapons and armor recovered from fallen enemies, buy from the quartermaster, or sell spares.

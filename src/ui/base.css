@@ -711,7 +711,7 @@ button.item-row:hover {
 
 .tree-row {
   display: grid;
-  grid-template-columns: 150px repeat(10, minmax(64px, 1fr));
+  grid-template-columns: 110px repeat(12, minmax(52px, 1fr));
   gap: 4px;
   align-items: stretch;
   margin-bottom: 4px;
@@ -2198,3 +2198,22 @@ button.class-card:hover {
 .pr-asi .feats small { display: block; color: var(--muted); }
 .pr-asi .feats button.on small { color: #333; }
 .pr-asi-note { color: var(--p5-red); font-weight: 700; max-width: 220px; }
+
+/* Combo titles and prestige */
+.combo-title {
+  font-family: var(--display);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  text-shadow: 0 0 12px rgba(212, 175, 55, 0.35);
+  margin: 2px 0;
+}
+.promo-left .combo-title { font-size: 20px; margin-top: 6px; }
+.ss-card .combo-title { font-size: 13px; margin: 0 0 2px; }
+.prestige { margin-top: 18px; padding: 12px; border: 1px solid var(--gold-dim); background: linear-gradient(135deg, rgba(212, 175, 55, 0.08), rgba(0, 0, 0, 0.2)); }
+.prestige.locked { opacity: 0.7; }
+.prestige h3 { margin-top: 0; }
+.prestige-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.prestige-list .pr-ab span small { display: block; font-size: 10px; color: var(--muted); }
+.prestige-list .pr-ab.avail { color: var(--cream); border-color: var(--gold); cursor: pointer; }
+.prestige-list .pr-ab.avail:hover { background: rgba(212, 175, 55, 0.18); }

@@ -26,6 +26,14 @@ import {
   MAX_CLASSES,
   MAX_LEVEL,
   applyLevelUp,
+  comboTitle,
+  FEAT_LEVELS,
+  learnPrestige,
+  prestigeEarned,
+  prestigeOptions,
+  prestigeSpent,
+  PRESTIGE_XP,
+  XP_TABLE,
   availableTalents,
   availableFeats,
   canUse,
@@ -296,6 +304,7 @@ export class BaseView {
           <span class="ss-lv"><small>Level</small><b>${totalLevel(s)}</b></span>
         </div>
         <h3 class="ss-name">${esc(s.name)}</h3>
+        ${comboTitle(s) ? `<div class="combo-title">${esc(comboTitle(s)!)}</div>` : ''}
         <div class="ss-class">${esc(RACES[s.race]?.name ?? '')} ${esc(classSummary(s))}</div>
         ${pend ? `<button class="ss-promote" data-act="ss-promote" data-id="${s.id}">Promotion ready</button>` : ''}
         <div class="ss-hp"><span>HP</span><div class="ss-pips">${'<i></i>'.repeat(Math.min(st.hp, 30))}</div><b>${st.hp}</b></div>
@@ -442,13 +451,14 @@ export class BaseView {
       )
       .join('');
     const feats = s.feats.map((f) => FEAT[f]).filter(Boolean).map((f) => `<li><b>${esc(f.name)}:</b> ${esc(f.description)}</li>`).join('');
-    const nextAsi = s.classes
+    const nextFeat = FEAT_LEVELS.find((l) => l > totalLevel(s));
+    const bonus = s.classes
       .map((cl) => {
-        const lv = CLASS_RULES[cl.classId].asi.find((l) => l > cl.level);
+        const lv = CLASS_RULES[cl.classId].asi.find((l) => l > cl.level && !FEAT_LEVELS.includes(l));
         return lv ? `${CLASSES[cl.classId].name} ${lv}` : null;
       })
-      .filter(Boolean)
-      .join(', ');
+      .filter(Boolean);
+    const nextAsi = [nextFeat ? `character level ${nextFeat}` : null, ...bonus].filter(Boolean).join(', ');
     const race = RACES[s.race];
     const raceHtml = race
       ? `<h3>Race: ${esc(race.name)} <small class="muted">${esc(race.blurb)}</small></h3>
@@ -459,6 +469,7 @@ export class BaseView {
         <span class="glyph lg" style="background:${hex(primaryClass(s).color)}">${primaryClass(s).glyph}</span>
         <div>
           <input class="name-input" data-act="rename" value="${esc(s.name)}" maxlength="24" aria-label="Soldier name" />
+          ${comboTitle(s) ? `<div class="combo-title">${esc(comboTitle(s)!)}</div>` : ''}
           <div class="cls">Level ${totalLevel(s)} · ${esc(RACES[s.race]?.name ?? '')} ${esc(classSummary(s))}</div>
           <div class="muted">${x ? `${x.have}/${x.need} XP to next level` : 'Maximum level'} · ${s.missions} missions · ${s.kills} kills${s.injured ? ` · wounded for ${s.injured} more mission${s.injured > 1 ? 's' : ''}` : ''}</div>
         </div>
@@ -484,6 +495,7 @@ export class BaseView {
       <h3>Talent tree</h3>
       ${s.classes.map((cl) => this.treeHtml(s, CLASSES[cl.classId], cl.level, cl.subclass)).join('')}
       ${this.veteranHtml(s)}
+      ${this.prestigeHtml(s)}
     </section>`;
   }
 
@@ -519,6 +531,32 @@ export class BaseView {
       ${def.subclasses
         .map((sc) => row(sc.name, def.talents.filter((t) => t.subclass === sc.id), subclass && subclass !== sc.id ? 'dim' : subclass === sc.id ? 'chosen' : ''))
         .join('')}
+    </div>`;
+  }
+
+  /** At level 12, prestige points buy talents from the paths a soldier was locked out of. */
+  private prestigeHtml(s: Soldier): string {
+    const earned = prestigeEarned(s);
+    const spent = prestigeSpent(s);
+    if (totalLevel(s) < MAX_LEVEL) {
+      return `<div class="prestige locked"><h3>Prestige</h3><p class="muted">At level ${MAX_LEVEL}, ${esc(s.name)} earns prestige points: one on arrival, then one every ${PRESTIGE_XP} XP. Each buys a talent from a path they were locked out of.</p></div>`;
+    }
+    const left = earned - spent;
+    const opts = prestigeOptions(s);
+    const list = opts
+      .map((t) => {
+        const cls = s.classes.find((c) => t.id.startsWith(`${c.classId}.`))!;
+        const path = CLASSES[cls.classId].subclasses.find((x) => x.id === t.subclass)!.name;
+        const icon = t.ability ? ABILITIES[t.ability]?.icon ?? '◆' : '✧';
+        return `<button class="pr-ab ${left > 0 ? 'avail' : 'locked'}" data-act="prestige" data-id="${t.id}" ${left > 0 ? '' : 'disabled'} title="${esc(t.description)}">
+          <i>${icon}</i><span>${esc(t.name)}<small>${esc(path)}</small></span></button>`;
+      })
+      .join('');
+    const next = PRESTIGE_XP - (Math.max(0, s.xp - XP_TABLE[MAX_LEVEL - 1]) % PRESTIGE_XP);
+    return `<div class="prestige">
+      <h3>Prestige <small class="muted">${left} point${left === 1 ? '' : 's'} to spend · next in ${next} XP</small></h3>
+      <p class="muted">True mastery: learn from the paths ${esc(s.name)} turned down.</p>
+      <div class="prestige-list">${list || '<p class="muted">Every locked talent is learned.</p>'}</div>
     </div>`;
   }
 
@@ -603,8 +641,19 @@ export class BaseView {
     const detail = pick
       ? `<div class="pr-pick"><i>${pick.ability ? ABILITIES[pick.ability]?.icon ?? '◆' : pick.id.startsWith('veteran.') ? '✦' : '✧'}</i>
           <div><b>${esc(pick.name)}</b><small>${pick.ability ? 'Ability' : pick.id.startsWith('veteran.') ? 'Veteran training' : 'Passive'}${pickPath ? ` · ${esc(pickPath)}` : ''}</small><p>${esc(pick.description)}</p></div></div>`
-      : `<div class="pr-pick empty">${needPath ? `Rank ${ROMAN[after - 1]} opens a path. Choose ${esc(def.subclasses[0].name)} or ${esc(def.subclasses[1].name)}, then pick a talent.` : 'Pick one lit talent from the board.'}</div>`;
+      : `<div class="pr-pick empty">${needPath ? `Rank ${ROMAN[after - 1]} opens a path. Choose ${esc(def.subclasses[0].name)} or ${esc(def.subclasses[1].name)}, then pick a talent. The choice is permanent; only prestige at level ${MAX_LEVEL} reaches the other path.` : 'Pick one lit talent from the board.'}</div>`;
 
+    // Preview the combo title the chosen path would give.
+    const previewTitle = (() => {
+      const pathNow = entry?.subclass ?? lu.subclass ?? (pick?.subclass || undefined);
+      const ghost: Soldier = { ...s, classes: s.classes.map((c) => ({ ...c })) };
+      const g = ghost.classes.find((c) => c.classId === classId);
+      if (g) {
+        g.level++;
+        g.subclass ??= pathNow;
+      } else ghost.classes.push({ classId, level: 1, subclass: pathNow });
+      return comboTitle(ghost);
+    })();
     const owned = s.classes.map((c) => c.classId);
     const others = levelableClasses(s).filter((id) => !owned.includes(id));
     const tab = (id: string) => {
@@ -628,7 +677,7 @@ export class BaseView {
       const feats = availableFeats(s);
       asiHtml = `<div class="pr-asi">
         <h3>Ability Score Improvement</h3>
-        <small class="muted">${esc(def.name)} ${after} grants +2 to one score, +1 to two scores, or a feat.</small>
+        <small class="muted">${FEAT_LEVELS.includes(lvl + 1) ? `Character level ${lvl + 1}` : `${esc(def.name)} ${after}`} grants +2 to one score, +1 to two scores, or a feat.</small>
         <div class="row">${ABILITY_LIST.map((ab) => `<button class="${one === ab ? 'on' : ''}" data-act="lu-asi" data-id="asi:${ab}" ${s.scores[ab] >= 20 ? 'disabled' : ''}>+2 ${ab.toUpperCase()} <small>${s.scores[ab]}</small></button>`).join('')}</div>
         <div class="row">${ABILITY_LIST.map((ab) => `<button class="${two.includes(ab) ? 'on' : ''}" data-act="lu-asi1" data-id="${ab}" ${s.scores[ab] >= 20 ? 'disabled' : ''}>+1 ${ab.toUpperCase()}</button>`).join('')}</div>
         <div class="feats">${feats
@@ -644,6 +693,7 @@ export class BaseView {
         <h1 class="pr-name">${esc(s.name)}</h1>
         <div class="pr-level"><span>Level ${lvl}</span><em>▶</em><b>Level ${lvl + 1}</b></div>
         <div class="pr-summary">${esc(classSummary(s))}</div>
+        ${previewTitle ? `<div class="combo-title">${esc(previewTitle)}</div>` : ''}
         <div class="pr-emblem"><span>${def.glyph}</span></div>
         <div class="pr-stats">
           <div><small>HP</small><b>${st.hp}</b><em>+${gainHp}</em></div>
@@ -924,6 +974,14 @@ export class BaseView {
       case 'lu-multi':
         if (this.levelUp) this.levelUp.multi = !this.levelUp.multi;
         break;
+      case 'prestige': {
+        const sol = c.soldiers.find((x) => x.id === this.selectedSoldier);
+        if (sol) {
+          err(learnPrestige(sol, id));
+          this.save();
+        }
+        break;
+      }
       case 'lu-sub':
         if (this.levelUp) {
           this.levelUp.subclass = id;

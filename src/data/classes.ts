@@ -22,6 +22,10 @@ export interface SubclassDef {
   id: string;
   name: string;
   blurb: string;
+  /** For combo titles: what a member is called, what they are 'of', and an adjective. */
+  title: string;
+  domain: string;
+  adj: string;
 }
 
 export interface ClassDef {
@@ -61,7 +65,7 @@ const tp = (cls: string, tier: number, id: string, name: string, description: st
   passive,
 });
 
-const sc = (id: string, name: string, blurb: string): SubclassDef => ({ id, name, blurb });
+const sc = (id: string, name: string, blurb: string, title: string, domain: string, adj: string): SubclassDef => ({ id, name, blurb, title, domain, adj });
 
 const LIST: ClassDef[] = [
   {
@@ -69,7 +73,7 @@ const LIST: ClassDef[] = [
     base: { hp: 12, aim: 64, defense: 5, mobility: 7 }, weapon: 'greataxe', armor: 'hide',
     blurb: 'A Shifter or Talenta warrior whose fury carries them through anything.',
     starters: ['rage'],
-    subclasses: [sc('berserker', 'Path of the Berserker', 'Pure, relentless violence.'), sc('totem', 'Path of the Totem Warrior', 'Draws on the spirits of beasts.')],
+    subclasses: [sc('berserker', 'Path of the Berserker', 'Pure, relentless violence.', 'Berserker', 'Fury', 'Raging'), sc('totem', 'Path of the Totem Warrior', 'Draws on the spirits of beasts.', 'Totem Warrior', 'the Wild Spirits', 'Totemic')],
     talents: [
       ta('barbarian', 2, 'reckless_attack'),
       tp('barbarian', 4, 'danger_sense', 'Danger Sense', 'Reaction shots against you take -20 aim.', { flag: 'evasive' }),
@@ -87,7 +91,7 @@ const LIST: ClassDef[] = [
     base: { hp: 8, aim: 70, defense: 5, mobility: 6 }, weapon: 'hand_crossbow', armor: 'leather',
     blurb: 'A Phiarlan-trained performer whose words cut as deep as blades.',
     starters: ['bardic_inspiration', 'vicious_mockery'],
-    subclasses: [sc('lore', 'College of Lore', 'Secrets, wit, and stolen magic.'), sc('valor', 'College of Valor', 'Skalds who sing in the front line.')],
+    subclasses: [sc('lore', 'College of Lore', 'Secrets, wit, and stolen magic.', 'Loremaster', 'Secrets', 'Learned'), sc('valor', 'College of Valor', 'Skalds who sing in the front line.', 'Skald', 'Songs', 'Valiant')],
     talents: [
       ta('bard', 2, 'song_of_rest'),
       tp('bard', 4, 'jack_of_all_trades', 'Jack of All Trades', '+5 aim and +5 defense.', { stats: { aim: 5, defense: 5 } }),
@@ -105,7 +109,7 @@ const LIST: ClassDef[] = [
     base: { hp: 9, aim: 66, defense: 10, mobility: 6 }, weapon: 'sacred_flame', armor: 'chain',
     blurb: 'A priest of the Sovereign Host or the Silver Flame, healer and holy warrior.',
     starters: ['cure_wounds'],
-    subclasses: [sc('life', 'Life Domain', 'Keeps everyone standing.'), sc('war', 'War Domain', 'A temple-trained battle priest.')],
+    subclasses: [sc('life', 'Life Domain', 'Keeps everyone standing.', 'Lifebinder', 'Mercy', 'Hallowed'), sc('war', 'War Domain', 'A temple-trained battle priest.', 'Warpriest', 'Battle', 'Warsworn')],
     talents: [
       ta('cleric', 2, 'bless'),
       ta('cleric', 4, 'spirit_guardians'),
@@ -123,7 +127,7 @@ const LIST: ClassDef[] = [
     base: { hp: 8, aim: 66, defense: 5, mobility: 6 }, weapon: 'produce_flame', armor: 'hide',
     blurb: 'A Warden of the Wood who commands vine, storm, and beast.',
     starters: ['entangle'],
-    subclasses: [sc('land', 'Circle of the Land', 'Calls on the land’s own power.'), sc('moon', 'Circle of the Moon', 'Takes the shape of great beasts.')],
+    subclasses: [sc('land', 'Circle of the Land', 'Calls on the land’s own power.', 'Landwarden', 'Thorns', 'Rooted'), sc('moon', 'Circle of the Moon', 'Takes the shape of great beasts.', 'Moonshifter', 'the Moon', 'Moonlit')],
     talents: [
       ta('druid', 2, 'healing_word'),
       ta('druid', 4, 'thorn_whip'),
@@ -141,7 +145,7 @@ const LIST: ClassDef[] = [
     base: { hp: 11, aim: 70, defense: 10, mobility: 6 }, weapon: 'repeating_crossbow', armor: 'chain',
     blurb: 'A veteran of the Last War. Tough, steady, and able to push past their limits.',
     starters: ['second_wind'],
-    subclasses: [sc('champion', 'Champion', 'Raw athletic excellence.'), sc('battlemaster', 'Battle Master', 'A tactician with a manoeuvre for every situation.')],
+    subclasses: [sc('champion', 'Champion', 'Raw athletic excellence.', 'Champion', 'Steel', 'Peerless'), sc('battlemaster', 'Battle Master', 'A tactician with a manoeuvre for every situation.', 'Warlord', 'Tactics', 'Tactical')],
     talents: [
       ta('fighter', 2, 'action_surge'),
       tp('fighter', 4, 'fighting_style', 'Fighting Style: Archery', '+10 aim.', { stats: { aim: 10 } }),
@@ -159,7 +163,7 @@ const LIST: ClassDef[] = [
     base: { hp: 9, aim: 70, defense: 15, mobility: 8 }, weapon: 'unarmed', armor: 'padded_coat',
     blurb: 'A disciple of the Dreaming Dark’s old enemies, fast as thought.',
     starters: ['flurry_of_blows'],
-    subclasses: [sc('openhand', 'Way of the Open Hand', 'Masters of the killing blow.'), sc('shadow', 'Way of Shadow', 'Ninja who move between shadows.')],
+    subclasses: [sc('openhand', 'Way of the Open Hand', 'Masters of the killing blow.', 'Open Hand', 'Stillness', 'Serene'), sc('shadow', 'Way of Shadow', 'Ninja who move between shadows.', 'Shadowdancer', 'Shadows', 'Shadowed')],
     talents: [
       ta('monk', 2, 'patient_defense'),
       ta('monk', 4, 'stunning_strike'),
@@ -177,7 +181,7 @@ const LIST: ClassDef[] = [
     base: { hp: 12, aim: 66, defense: 15, mobility: 6 }, weapon: 'longsword', armor: 'plate',
     blurb: 'A holy knight sworn to an oath, shield of the weak.',
     starters: ['lay_on_hands'],
-    subclasses: [sc('devotion', 'Oath of Devotion', 'Honesty, courage, and holy light.'), sc('vengeance', 'Oath of Vengeance', 'Punish the wicked at any cost.')],
+    subclasses: [sc('devotion', 'Oath of Devotion', 'Honesty, courage, and holy light.', 'Templar', 'the Light', 'Devout'), sc('vengeance', 'Oath of Vengeance', 'Punish the wicked at any cost.', 'Avenger', 'Reckoning', 'Vengeful')],
     talents: [
       ta('paladin', 2, 'divine_smite'),
       tp('paladin', 4, 'aura_of_protection', 'Aura of Protection', '+10 defense.', { stats: { defense: 10 } }),
@@ -195,7 +199,7 @@ const LIST: ClassDef[] = [
     base: { hp: 10, aim: 74, defense: 10, mobility: 7 }, weapon: 'longbow', armor: 'leather',
     blurb: 'A House Tharashk tracker who never loses a quarry.',
     starters: ['hunters_mark'],
-    subclasses: [sc('hunter', 'Hunter', 'Specialist in bringing down big prey.'), sc('gloomstalker', 'Gloom Stalker', 'At home in the dark under Sharn.')],
+    subclasses: [sc('hunter', 'Hunter', 'Specialist in bringing down big prey.', 'Hunter', 'the Hunt', 'Relentless'), sc('gloomstalker', 'Gloom Stalker', 'At home in the dark under Sharn.', 'Gloomstalker', 'the Dark', 'Gloomborn')],
     talents: [
       tp('ranger', 2, 'steady_aim', 'Steady Aim', '+10 aim when attacking before using any action.', { flag: 'steady_aim' }),
       ta('ranger', 4, 'volley'),
@@ -214,7 +218,7 @@ const LIST: ClassDef[] = [
     blurb: 'A Lower Dura cutpurse turned operative. Deadly from the flank.',
     starters: ['cunning_action'],
     starterFlags: ['sneak_attack'],
-    subclasses: [sc('thief', 'Thief', 'Fast hands and faster feet.'), sc('assassin', 'Assassin', 'One shot, one kill.')],
+    subclasses: [sc('thief', 'Thief', 'Fast hands and faster feet.', 'Thief', 'Keys', 'Lightfingered'), sc('assassin', 'Assassin', 'One shot, one kill.', 'Assassin', 'Knives', 'Deadly')],
     talents: [
       tp('rogue', 2, 'uncanny_dodge', 'Uncanny Dodge', 'Reaction shots against you take -20 aim.', { flag: 'evasive' }),
       tp('rogue', 4, 'evasion', 'Evasion', '+10 defense.', { stats: { defense: 10 } }),
@@ -232,7 +236,7 @@ const LIST: ClassDef[] = [
     base: { hp: 7, aim: 72, defense: 0, mobility: 6 }, weapon: 'fire_bolt', armor: 'robes',
     blurb: 'Magic runs in their blood, whether dragon or chaos.',
     starters: ['chaos_bolt'],
-    subclasses: [sc('draconic', 'Draconic Bloodline', 'Descended from the dragons of Argonnessen.'), sc('wild', 'Wild Magic', 'Power that cannot be fully controlled.')],
+    subclasses: [sc('draconic', 'Draconic Bloodline', 'Descended from the dragons of Argonnessen.', 'Dragonblood', 'Dragonfire', 'Draconic'), sc('wild', 'Wild Magic', 'Power that cannot be fully controlled.', 'Chaos Mage', 'Chaos', 'Wild')],
     talents: [
       ta('sorcerer', 2, 'quickened_spell'),
       ta('sorcerer', 4, 'scorching_ray'),
@@ -250,7 +254,7 @@ const LIST: ClassDef[] = [
     base: { hp: 8, aim: 70, defense: 5, mobility: 6 }, weapon: 'eldritch_blast', armor: 'leather',
     blurb: 'Bound to a patron from beyond, perhaps a fiend, perhaps something from Xoriat.',
     starters: ['hex'],
-    subclasses: [sc('fiend', 'The Fiend', 'A pact with a rakshasa of Khyber.'), sc('greatoldone', 'The Great Old One', 'A patron from the plane of madness.')],
+    subclasses: [sc('fiend', 'The Fiend', 'A pact with a rakshasa of Khyber.', 'Hellbound', 'Brimstone', 'Infernal'), sc('greatoldone', 'The Great Old One', 'A patron from the plane of madness.', 'Dreamer', 'the Far Realm', 'Eldritch')],
     talents: [
       tp('warlock', 2, 'agonizing_blast', 'Agonizing Blast', '+1 damage.', { stats: { damage: 1 } }),
       ta('warlock', 4, 'misty_step'),
@@ -268,14 +272,14 @@ const LIST: ClassDef[] = [
     base: { hp: 7, aim: 72, defense: 0, mobility: 6 }, weapon: 'fire_bolt', armor: 'robes',
     blurb: 'A Morgrave University arcanist. Fragile, but able to rewrite the battlefield.',
     starters: ['magic_missile'],
-    subclasses: [sc('evocation', 'School of Evocation', 'Fire and lightning on command.'), sc('abjuration', 'School of Abjuration', 'Wards and counterspells.')],
+    subclasses: [sc('abjuration', 'School of Abjuration', 'Wards and counterspells.', 'Warden', 'Wards', 'Warded'), sc('divination', 'School of Divination', 'Reads the omens and bends fate.', 'Oracle', 'Omens', 'Prophetic')],
     talents: [
       ta('wizard', 2, 'misty_step'),
       ta('wizard', 4, 'shield_spell'),
-      tp('wizard', 6, 'spell_mastery', 'Spell Mastery', '+10 aim and +10% crit.', { stats: { aim: 10, crit: 10 } }),
-      ta('wizard', 3, 'fireball', 'evocation'),
-      tp('wizard', 5, 'empowered_evocation', 'Empowered Evocation', '+1 damage.', { stats: { damage: 1 } }, 'evocation'),
-      ta('wizard', 8, 'lightning_bolt', 'evocation'),
+      ta('wizard', 6, 'fireball'),
+      tp('wizard', 3, 'portent', 'Portent', '+10 aim and +5% crit: you saw this shot coming.', { stats: { aim: 10, crit: 5 } }, 'divination'),
+      tp('wizard', 5, 'expert_divination', 'Expert Divination', '+1 damage and +2 sight.', { stats: { damage: 1, sight: 2 } }, 'divination'),
+      ta('wizard', 8, 'lightning_bolt', 'divination'),
       tp('wizard', 3, 'arcane_ward', 'Arcane Ward', 'Start every battle with a 4-point ward.', { stats: { shieldStart: 4 } }, 'abjuration'),
       ta('wizard', 5, 'counterspell', 'abjuration'),
       tp('wizard', 8, 'spell_resistance', 'Spell Resistance', '+15 defense and immune to Bound and Stunned.', { flag: 'unstoppable', stats: { defense: 15 } }, 'abjuration'),
@@ -286,7 +290,7 @@ const LIST: ClassDef[] = [
     base: { hp: 9, aim: 68, defense: 5, mobility: 6 }, weapon: 'thunder_cannon', armor: 'chain',
     blurb: 'A House Cannith-trained tinkerer who keeps the squad standing.',
     starters: ['healing_salve'],
-    subclasses: [sc('artillerist', 'Artillerist', 'Builds magical cannons.'), sc('battlesmith', 'Battle Smith', 'Fights beside a steel defender.')],
+    subclasses: [sc('artillerist', 'Artillerist', 'Builds magical cannons.', 'Artillerist', 'Ordnance', 'Explosive'), sc('battlesmith', 'Battle Smith', 'Fights beside a steel defender.', 'Battlesmith', 'the Forge', 'Forged')],
     talents: [
       ta('artificer', 2, 'arcane_infusion'),
       tp('artificer', 4, 'flash_of_genius', 'Flash of Genius', '+10 aim.', { stats: { aim: 10 } }),
@@ -304,7 +308,7 @@ const LIST: ClassDef[] = [
     base: { hp: 10, aim: 72, defense: 10, mobility: 7 }, weapon: 'hunters_blade', armor: 'leather',
     blurb: 'Trades their own blood for power to hunt the monsters others fear.',
     starters: ['crimson_rite'],
-    subclasses: [sc('ghostslayer', 'Order of the Ghostslayer', 'Hunters of the undead.'), sc('mutant', 'Order of the Mutant', 'Alchemists of their own flesh.')],
+    subclasses: [sc('ghostslayer', 'Order of the Ghostslayer', 'Hunters of the undead.', 'Ghostslayer', 'the Dawn', 'Dawnsworn'), sc('mutant', 'Order of the Mutant', 'Alchemists of their own flesh.', 'Mutant', 'Mutagens', 'Mutated')],
     talents: [
       ta('bloodhunter', 2, 'blood_curse'),
       tp('bloodhunter', 4, 'hunters_bane', 'Hunter’s Bane', '+15 aim against wounded targets.', { flag: 'executioner' }),
@@ -380,8 +384,8 @@ const HIGH_LEVEL: Talent[] = [
   tp('warlock', 7, 'thought_shield', 'Thought Shield', 'Immune to Bound and Stunned, and +5 defense.', { flag: 'unstoppable', stats: { defense: 5 } }, 'greatoldone'),
   tp('warlock', 11, 'psychic_lash', 'Psychic Lash', '+1 damage and +10 aim.', { stats: { damage: 1, aim: 10 } }, 'greatoldone'),
   tp('wizard', 10, 'signature_spells', 'Signature Spells', 'Start every battle with a 3-point ward, and +5 aim.', { stats: { shieldStart: 3, aim: 5 } }),
-  tp('wizard', 7, 'potent_cantrip', 'Potent Cantrip', '+10 aim.', { stats: { aim: 10 } }, 'evocation'),
-  tp('wizard', 11, 'overchannel', 'Overchannel', '+15% crit and +1 damage.', { stats: { crit: 15, damage: 1 } }, 'evocation'),
+  tp('wizard', 7, 'third_eye', 'The Third Eye', '+3 sight and reaction shots against you take -20 aim.', { flag: 'evasive', stats: { sight: 3 } }, 'divination'),
+  tp('wizard', 11, 'greater_portent', 'Greater Portent', '+15% crit and +1 damage.', { stats: { crit: 15, damage: 1 } }, 'divination'),
   tp('wizard', 7, 'projected_ward', 'Projected Ward', '+10 defense.', { stats: { defense: 10 } }, 'abjuration'),
   tp('wizard', 11, 'improved_abjuration', 'Improved Abjuration', 'A 3-point stronger opening ward, and regenerate 1 HP each turn.', { flag: 'regeneration', stats: { shieldStart: 3 } }, 'abjuration'),
   tp('artificer', 10, 'magic_item_adept', 'Magic Item Adept', '+5 aim, +5 defense, and +1 movement.', { stats: { aim: 5, defense: 5, mobility: 1 } }),

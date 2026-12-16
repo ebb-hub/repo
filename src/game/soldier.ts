@@ -93,6 +93,15 @@ export function normalizeSoldier(s: Soldier): Soldier {
     s.melee = old && old.melee ? old.id : kit.melee;
   }
   delete s.weapon;
+  // The School of Evocation became the School of Divination.
+  for (const c of s.classes) if (c.subclass === 'evocation') c.subclass = 'divination';
+  const renamed: Record<string, string> = {
+    'wizard.empowered_evocation': 'wizard.expert_divination',
+    'wizard.potent_cantrip': 'wizard.third_eye',
+    'wizard.overchannel': 'wizard.greater_portent',
+    'wizard.spell_mastery': s.talents.includes('wizard.fireball') ? 'wizard.portent' : 'wizard.fireball',
+  };
+  s.talents = s.talents.map((t) => renamed[t] ?? t);
   return s;
 }
 
@@ -152,9 +161,71 @@ export function skillBonus(s: Soldier, skill: Skill, p = proficiencies(s)): numb
 // ------------------------------------------------------------ ability score improvements and feats
 
 /** True when the next level in this class grants an Ability Score Improvement or a feat. */
+/**
+ * Feats are guaranteed at character levels 4, 8, and 12, however the levels are split between classes.
+ * Fighters (class level 6) and Rogues (class level 10) earn a bonus one on top.
+ */
+export const FEAT_LEVELS = [4, 8, 12];
 export function grantsAsi(s: Soldier, classId: string): boolean {
-  const after = (s.classes.find((c) => c.classId === classId)?.level ?? 0) + 1;
-  return CLASS_RULES[classId].asi.includes(after);
+  const classAfter = (s.classes.find((c) => c.classId === classId)?.level ?? 0) + 1;
+  const totalAfter = totalLevel(s) + 1;
+  return FEAT_LEVELS.includes(totalAfter) || (CLASS_RULES[classId].asi.includes(classAfter) && !FEAT_LEVELS.includes(classAfter));
+}
+
+// ------------------------------------------------------------ combo titles and prestige
+
+/**
+ * A title for a soldier's locked-in paths: one path gives its title ("Oracle"), two give
+ * "Oracle of Ordnance", and a third adds its adjective ("Forged Oracle of Ordnance").
+ * The path with the most levels leads.
+ */
+export function comboTitle(s: Soldier): string | null {
+  const subs = [...s.classes]
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => c.subclass)
+    .sort((a, b) => b.c.level - a.c.level || a.i - b.i)
+    .map(({ c }) => CLASSES[c.classId].subclasses.find((x) => x.id === c.subclass)!)
+    .filter(Boolean);
+  if (!subs.length) return null;
+  const [a, b, c] = subs;
+  let t = a.title;
+  if (b) t += ` of ${b.domain}`;
+  if (c) t = `${c.adj} ${t}`;
+  return t;
+}
+
+/** XP past level 12 needed for each further prestige point. */
+export const PRESTIGE_XP = 10;
+
+/** Prestige points: one on reaching level 12, then one for every PRESTIGE_XP after it. */
+export function prestigeEarned(s: Soldier): number {
+  if (totalLevel(s) < MAX_LEVEL) return 0;
+  return 1 + Math.floor(Math.max(0, s.xp - XP_TABLE[MAX_LEVEL - 1]) / PRESTIGE_XP);
+}
+
+/** Talents a soldier holds from paths they did not choose: each cost a prestige point. */
+export function prestigeSpent(s: Soldier): number {
+  return learnedTalents(s).filter((t) => {
+    if (!t.subclass) return false;
+    const cls = s.classes.find((c) => t.id.startsWith(`${c.classId}.`));
+    return !!cls && cls.subclass !== t.subclass;
+  }).length;
+}
+
+/** Talents from the paths a soldier was locked out of, up to their level in that class. */
+export function prestigeOptions(s: Soldier): Talent[] {
+  const taken = new Set(s.talents);
+  return s.classes.flatMap((c) => {
+    if (!c.subclass) return [];
+    return CLASSES[c.classId].talents.filter((t) => t.subclass && t.subclass !== c.subclass && t.tier <= c.level && !taken.has(t.id));
+  });
+}
+
+export function learnPrestige(s: Soldier, talentId: string): string | null {
+  if (prestigeEarned(s) - prestigeSpent(s) < 1) return 'No prestige points';
+  if (!prestigeOptions(s).some((t) => t.id === talentId)) return 'Not available';
+  s.talents.push(talentId);
+  return null;
 }
 
 export function featAvailable(s: Soldier, f: FeatDef, p = proficiencies(s)): boolean {

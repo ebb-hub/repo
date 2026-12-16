@@ -38,7 +38,7 @@ describe('soldier progression', () => {
     for (const cls of plan) {
       const entry = s.classes.find((c) => c.classId === cls);
       const after = (entry?.level ?? 0) + 1;
-      const sub = needsSubclass(s, cls) ? (cls === 'rogue' ? 'assassin' : cls === 'wizard' ? 'evocation' : 'life') : entry?.subclass;
+      const sub = needsSubclass(s, cls) ? (cls === 'rogue' ? 'assassin' : cls === 'wizard' ? 'divination' : 'life') : entry?.subclass;
       const talents = availableTalents(s, cls, after, sub);
       applyLevelUp(s, cls, talents[0].id, sub);
     }
@@ -170,5 +170,43 @@ describe('races', () => {
     expect(computeStats(forged).defense).toBe(computeStats(base).defense + 10);
     expect(computeStats(forged).flags).toContain('unstoppable');
     expect(buildTemplate(forged).race).toBe('warforged');
+  });
+});
+
+describe('hybrid progression', () => {
+  it('guarantees feats at character levels 4, 8, and 12 across multiclassing', async () => {
+    const { grantsAsi } = await import('../src/game/soldier');
+    const s = newSoldier('h', 'H', 'wizard');
+    s.classes = [{ classId: 'wizard', level: 2, subclass: undefined }, { classId: 'artificer', level: 1 }];
+    // Next level is character level 4 whichever class takes it.
+    expect(grantsAsi(s, 'wizard')).toBe(true);
+    expect(grantsAsi(s, 'artificer')).toBe(true);
+    s.classes = [{ classId: 'wizard', level: 3 }, { classId: 'artificer', level: 1 }];
+    expect(grantsAsi(s, 'wizard')).toBe(false);
+  });
+
+  it('names locked-in path combos, like the Oracle of Ordnance', async () => {
+    const { comboTitle } = await import('../src/game/soldier');
+    const s = newSoldier('o', 'O', 'wizard');
+    s.classes = [{ classId: 'wizard', level: 5, subclass: 'divination' }, { classId: 'artificer', level: 3, subclass: 'artillerist' }];
+    expect(comboTitle(s)).toBe('Oracle of Ordnance');
+    s.classes.push({ classId: 'paladin', level: 3, subclass: 'vengeance' });
+    expect(comboTitle(s)).toBe('Vengeful Oracle of Ordnance');
+  });
+
+  it('grants prestige at level 12 for talents from locked-out paths', async () => {
+    const { prestigeEarned, prestigeOptions, learnPrestige, prestigeSpent, XP_TABLE } = await import('../src/game/soldier');
+    const s = newSoldier('p', 'P', 'fighter');
+    s.classes = [{ classId: 'fighter', level: 11, subclass: 'champion' }];
+    expect(prestigeEarned(s)).toBe(0);
+    s.classes[0].level = 12;
+    s.xp = XP_TABLE[11] + 10;
+    expect(prestigeEarned(s)).toBe(2);
+    const opts = prestigeOptions(s);
+    expect(opts.every((t) => t.subclass === 'battlemaster')).toBe(true);
+    expect(learnPrestige(s, opts[0].id)).toBeNull();
+    expect(learnPrestige(s, opts[1].id)).toBeNull();
+    expect(learnPrestige(s, opts[2].id)).toBe('No prestige points');
+    expect(prestigeSpent(s)).toBe(2);
   });
 });
