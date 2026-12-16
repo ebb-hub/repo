@@ -4,9 +4,9 @@
   inset: 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr) min(54vw, 880px);
+  grid-template-columns: minmax(0, 1fr) min(56vw, 900px);
   grid-template-rows: 64px minmax(0, 1fr);
-  grid-template-areas: 'top top top' 'nav view room';
+  grid-template-areas: 'top top' 'view room';
   gap: 12px;
   padding: 12px;
   overflow: hidden;
@@ -1071,4 +1071,204 @@ button.class-card:hover {
   #banner {
     transition: none;
   }
+}
+
+/* ---------- Persona-style accents over the deco base ----------
+   Slanted cuts, hard offset shadows, and a red-on-black punch, kept in the gold palette. */
+:root {
+  --p5-red: #e0332b;
+  --p5-black: #07080d;
+}
+
+.base-top {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 18px 100%);
+}
+
+.base-top .brand {
+  transform: skewX(-10deg);
+  background: var(--p5-black);
+  padding: 4px 18px;
+  box-shadow: 5px 5px 0 var(--p5-red);
+}
+
+.ready-chip {
+  font-family: var(--body);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--p5-black);
+  background: var(--gold);
+  border: none;
+  padding: 5px 12px;
+  transform: skewX(-12deg);
+  box-shadow: 3px 3px 0 var(--p5-red);
+  cursor: pointer;
+}
+
+.tower-hint {
+  grid-area: view;
+  align-self: end;
+  justify-self: center;
+  margin-bottom: 30px;
+  font-family: var(--title);
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: var(--cream);
+  background: rgba(7, 8, 13, 0.8);
+  padding: 8px 22px;
+  transform: skewX(-12deg);
+  border-left: 4px solid var(--p5-red);
+  pointer-events: none !important;
+}
+
+#base:has(.room.closed) {
+  grid-template-columns: minmax(0, 1fr) 0;
+}
+
+.room {
+  clip-path: polygon(34px 0, 100% 0, 100% 100%, 0 100%);
+  padding-left: 46px;
+  background:
+    linear-gradient(115deg, transparent 0 calc(100% - 140px), rgba(224, 51, 43, 0.14) calc(100% - 140px) calc(100% - 120px), transparent calc(100% - 120px)),
+    linear-gradient(180deg, rgba(10, 13, 26, 0.95), rgba(6, 8, 16, 0.96));
+  animation: panel-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  outline: none;
+  border: none;
+  border-left: 4px solid var(--p5-red);
+}
+
+@keyframes panel-in {
+  from {
+    transform: translateX(60px) skewX(-4deg);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.room-title {
+  display: inline-block;
+  transform: rotate(-3deg) skewX(-10deg);
+  transform-origin: left;
+  background: var(--p5-black);
+  padding: 2px 22px 4px;
+  margin: 10px 0 14px -8px;
+  font-size: 44px;
+  color: var(--gold);
+  box-shadow: 7px 7px 0 var(--p5-red);
+}
+
+.room-sub {
+  font-style: italic;
+  border-left: 3px solid var(--gold);
+  padding-left: 10px;
+}
+
+.panel {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  border-top: 2px solid var(--gold);
+}
+
+.panel h2 {
+  display: inline-block;
+  transform: skewX(-10deg);
+  background: var(--gold);
+  color: var(--p5-black);
+  padding: 2px 12px;
+  font-weight: 700;
+  font-family: var(--body);
+  letter-spacing: 2px;
+}
+
+.panel h2 small {
+  color: var(--p5-black);
+  opacity: 0.7;
+}
+
+.panel-close {
+  float: right;
+  position: sticky;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--cream);
+  background: var(--p5-red);
+  border: none;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  width: 46px;
+  height: 46px;
+}
+
+.panel-close:hover {
+  background: var(--gold);
+  color: var(--p5-black);
+}
+
+.deco-btn {
+  transform: skewX(-8deg);
+  box-shadow: 5px 5px 0 var(--p5-red);
+  clip-path: none;
+}
+
+.deco-btn:hover:not(:disabled) {
+  transform: skewX(-8deg) translate(-2px, -2px);
+  box-shadow: 7px 7px 0 var(--p5-red);
+}
+
+.room-tag {
+  clip-path: none;
+  transform: skewX(-14deg);
+  font-family: var(--body);
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: var(--cream);
+  background: var(--p5-black);
+  border: none;
+  border-left: 4px solid var(--gold);
+  box-shadow: 4px 4px 0 rgba(224, 51, 43, 0.9);
+  padding: 4px 14px;
+  margin-top: 0;
+}
+
+.room-tag.hover {
+  background: var(--gold);
+  color: var(--p5-black);
+  border-left-color: var(--p5-black);
+}
+
+.room-tag.active {
+  background: var(--p5-red);
+  color: var(--cream);
+  border-left-color: var(--gold);
+  box-shadow: 4px 4px 0 var(--p5-black);
+}
+
+.room-tag[data-badge]:not([data-badge=''])::after {
+  content: attr(data-badge);
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  background: var(--p5-red);
+  color: var(--cream);
+  transform: skewX(14deg);
+}
+
+.mission {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+}
+
+.mission.selected {
+  box-shadow: inset 0 0 0 2px var(--gold), 6px 6px 0 var(--p5-red);
+}
+
+.modal {
+  clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+  border-left: 5px solid var(--p5-red);
 }

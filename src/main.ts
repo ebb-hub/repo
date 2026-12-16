@@ -77,6 +77,7 @@ async function boot(): Promise<void> {
     },
     onView: (room, panelOpen) => spire.setFocus(room, panelOpen),
     onChange: () => spire.populate(campaign),
+    onBadges: (b) => spire.setBadges(b),
   });
   showBase(undefined, !saved);
 }

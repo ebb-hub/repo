@@ -12,7 +12,7 @@ import type { AbilityId, BattleEvent, HitChance, Pos, Unit } from '../game/types
 import { Hud } from '../ui/hud';
 import { COLORS, hex } from '../ui/theme';
 import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
-import { PALETTE, box, brass, clouds, darkBrass, environment, floorTexture, glowMat, makeRenderer, pillar, planter, railing, searchlight, sky, skyline, stone } from './deco';
+import { PALETTE, airTraffic, box, brass, clouds, nightSky, darkBrass, environment, floorTexture, glowMat, makeRenderer, pillar, planter, railing, searchlight, skyline, stone } from './deco';
 import { Post } from './post';
 
 export interface BattleData {
@@ -121,6 +121,7 @@ export class BattleView {
   private fog!: Pool;
   private selectRing!: THREE.Group;
   private beams: THREE.Mesh[] = [];
+  private traffic: { group: THREE.Group; update(dt: number): void } | null = null;
   private faded = new WeakMap<THREE.Material, THREE.Material>();
 
   private selected: Unit | null = null;
@@ -239,11 +240,13 @@ export class BattleView {
     s.environment = environment(this.renderer);
     s.environmentIntensity = 0.35;
     s.background = new THREE.Color(PALETTE.night);
-    s.fog = new THREE.Fog(0x1a1530, 40, 170);
+    s.fog = new THREE.Fog(0x0c1634, 40, 180);
     const grid = this.battle.grid;
     const centre = new THREE.Vector3(grid.width / 2, 0, grid.height / 2);
 
-    s.add(sky(0x0a0c1e, 0x6a2e3e, 0x120a18));
+    s.add(nightSky());
+    this.traffic = airTraffic(centre, 10, 90, 10, 32, 23);
+    s.add(this.traffic.group);
     const city = skyline(centre, 26, 100, 70, 7);
     s.add(city);
     const cl = clouds(26, 160, -14, 4);
@@ -259,7 +262,7 @@ export class BattleView {
       this.beams.push(b);
     }
 
-    s.add(new THREE.HemisphereLight(0x7a92c0, 0x2a160c, 0.9));
+    s.add(new THREE.HemisphereLight(0x6a8ad0, 0x1a1420, 0.9));
     const sun = new THREE.DirectionalLight(0xffc48a, 2.6);
     sun.position.set(centre.x - 14, 22, centre.z + 10);
     sun.target.position.copy(centre);
@@ -515,6 +518,7 @@ export class BattleView {
       this.selectRing.scale.set(s, 1, s);
     }
     for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.25 + i * 1.7) * 0.45;
+    this.traffic?.update(dt);
     this.updateCutaways();
 
     this.post.render();

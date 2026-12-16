@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { CLASSES } from '../data/classes';
 import type { Campaign } from '../game/campaign';
-import { buildTemplate, newSoldier, type Soldier } from '../game/soldier';
+import { buildTemplate, newSoldier } from '../game/soldier';
 import type { UnitTemplate } from '../game/types';
 import { lookFor, makeFigure, makeProp, type Figure, type PropId } from './assets';
-import { PALETTE, airship, box, brass, clouds, darkBrass, facadeTextures, floorTexture, glowMat, lamp, leaf, panel, searchlight, sky, skyline, stone, stoneLight, tower, velvet } from './deco';
+import { PALETTE, airTraffic, airship, box, nightSky, brass, clouds, darkBrass, facadeTextures, floorTexture, glowMat, lamp, leaf, panel, searchlight, skyline, stone, stoneLight, tower, velvet } from './deco';
 import type { StageView } from './stage';
 
 export type RoomId = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
@@ -87,6 +87,8 @@ export class SpireView implements StageView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 900);
   private figures: Figure[] = [];
+  /** Figures in conversation gesture now and then. */
+  private talkers: { fig: Figure; next: number }[] = [];
   private cast = new THREE.Group();
   private hits: THREE.Mesh[] = [];
   private frames = new Map<RoomId, THREE.MeshStandardMaterial>();
@@ -94,6 +96,7 @@ export class SpireView implements StageView {
   private spinners: THREE.Object3D[] = [];
   private ship!: { group: THREE.Group; ring: THREE.Mesh };
   private beams: THREE.Mesh[] = [];
+  private traffic!: { group: THREE.Group; update(dt: number): void };
   private focus: RoomId | null = 'war';
   private hovered: RoomId | null = null;
   private camPos = new THREE.Vector3(0, 4, 40);
@@ -111,92 +114,125 @@ export class SpireView implements StageView {
   /** Frames a room (with the panel open) or the whole tower (room null). */
   setFocus(room: RoomId | null, panelOpen: boolean): void {
     this.focus = room;
-    this.anchor = panelOpen ? 0.3 : 0.5;
+    this.anchor = panelOpen ? 0.22 : 0.5;
     for (const [id, el] of this.labels) el.classList.toggle('active', id === room);
   }
 
-  /** Puts the cell's soldiers into the rooms. */
+  /** Small counters on room labels, such as soldiers ready to level up. */
+  setBadges(b: Partial<Record<RoomId, number>>): void {
+    for (const [id, el] of this.labels) {
+      const n = b[id] ?? 0;
+      el.dataset.badge = n ? String(n) : '';
+    }
+  }
+
+  /** Puts the cell's soldiers (and some staff, if the roster is thin) into the rooms. */
   populate(c: Campaign): void {
     for (const f of this.figures) f.root.removeFromParent();
     this.figures = [];
+    this.talkers = [];
     this.cast.clear();
+    // [room, x, z, clip, face toward (x, z) or a fixed angle, talks]
+    type Spot = { room: RoomId; x: number; z: number; clip: string; look: [number, number] | number; talk?: boolean };
+    const T = (x: number, z: number): [number, number] => [x, z];
+    const war: Spot[] = [
+      { room: 'war', x: -1.75, z: 0.35, clip: 'Idle', look: T(0, 0) },
+      { room: 'war', x: 1.75, z: 0.35, clip: 'Idle', look: T(0, 0), talk: true },
+      { room: 'war', x: -1.15, z: -1.15, clip: 'Idle', look: T(0, 0), talk: true },
+      { room: 'war', x: 1.15, z: -1.15, clip: 'Idle', look: T(0, 0) },
+      { room: 'war', x: -3.4, z: -0.75, clip: 'Interact', look: Math.PI },
+      { room: 'war', x: -4.4, z: -0.2, clip: 'Idle', look: T(-3.6, -1.6), talk: true },
+    ];
+    const barracks: Spot[] = [
+      { room: 'barracks', x: -2.4, z: -0.82, clip: 'Sit_Chair_Idle', look: 0 },
+      { room: 'barracks', x: 1.6, z: -0.82, clip: 'Sit_Chair_Idle', look: 0 },
+      { room: 'barracks', x: -1.25, z: 0.55, clip: 'Idle', look: T(-0.25, 0.6), talk: true },
+      { room: 'barracks', x: -0.25, z: 0.6, clip: 'Idle', look: T(-1.25, 0.55), talk: true },
+    ];
+    const workshop: Spot[] = [
+      { room: 'research', x: -0.75, z: 0.45, clip: 'Idle', look: T(0.35, 0.45), talk: true },
+      { room: 'research', x: 0.35, z: 0.45, clip: 'Idle', look: T(-0.75, 0.45), talk: true },
+    ];
+    const armory: Spot[] = [
+      { room: 'armory', x: -1.8, z: -0.85, clip: 'Use_Item', look: Math.PI },
+      { room: 'armory', x: 0.05, z: -0.85, clip: 'Interact', look: Math.PI },
+      { room: 'armory', x: 1.0, z: 0.55, clip: 'Idle', look: T(-0.6, -0.4), talk: true },
+    ];
+    const recruits: Spot[] = [
+      { room: 'recruits', x: -1.2, z: -1.3, clip: 'Idle', look: 0 },
+      { room: 'recruits', x: -2.15, z: 0.4, clip: 'Idle', look: T(-2.15, -0.6), talk: true },
+      { room: 'recruits', x: -1.0, z: 0.45, clip: 'Idle', look: T(-1.0, -0.6) },
+      { room: 'recruits', x: 1.05, z: 0.35, clip: 'Idle', look: T(1.95, 0.5), talk: true },
+      { room: 'recruits', x: 1.95, z: 0.5, clip: 'Idle', look: T(1.05, 0.35), talk: true },
+    ];
     const fit = c.soldiers.filter((s) => !s.injured);
     const hurt = c.soldiers.filter((s) => s.injured);
-    const spots: [RoomId, number, number, string, number][] = [
-      ['war', -1.4, 0.4, 'Idle', 0.6],
-      ['war', 1.5, 0.3, 'Idle', -0.7],
-      ['war', 3.6, -0.6, 'Interact', 2.6],
-      ['research', -1.6, -0.9, 'Interact', Math.PI],
-      ['armory', 1.2, -0.6, 'Use_Item', Math.PI],
-      ['barracks', -1.8, 0.4, 'Sit_Chair_Idle', 0.5],
-      ['barracks', 0.6, 0.6, 'Sit_Chair_Idle', -0.4],
-      ['war', -4, 0, 'Idle', 0.3],
-    ];
-    const roster = [...fit, ...hurt];
-    roster.slice(0, spots.length).forEach((s, i) => {
-      const [room, x, z, clip, rot] = spots[i];
-      const injured = !!s.injured;
-      this.addFigure(buildTemplate(s), injured ? 'barracks' : room, injured ? 2 - i * 0.3 : x, injured ? -0.8 : z, injured ? 'Lie_Idle' : clip, rot);
-    });
-    c.recruits.slice(0, 3).forEach((r, i) => {
-      const s: Soldier = newSoldier(`r${i}`, r.name, r.classId);
-      this.addFigure(buildTemplate(s), 'recruits', 0.6 + i * 0.9, 0.5 - i * 0.2, 'Idle', -0.3 - i * 0.2);
-    });
-    // The quartermaster and the bartender keep the place running.
-    this.addFigure({ ...buildTemplate(newSoldier('qm', 'QM', 'artificer')), color: 0x6a5a3a }, 'recruits', -1.9, -1.0, 'Idle', 0.3);
+    // Wounded soldiers rest on the bunks; everyone else fills the War Room, Armory, and Workshop first.
+    const order: Spot[] = [...war, ...armory, ...workshop, ...barracks.slice(2), ...recruits.slice(3)];
+    const used = new Set<Spot>();
+    const place = (t: UnitTemplate, spot: Spot) => {
+      used.add(spot);
+      this.addFigure(t, spot);
+    };
+    hurt.slice(0, 2).forEach((s, i) => place(buildTemplate(s), barracks[i]));
+    let i = 0;
+    for (const s of fit) {
+      while (i < order.length && used.has(order[i])) i++;
+      if (i >= order.length) break;
+      place(buildTemplate(s), order[i++]);
+    }
+    // Recruits waiting at the bar, then staff to fill the empty spots.
+    c.recruits.slice(0, 2).forEach((r, k) => place(buildTemplate(newSoldier(`r${k}`, r.name, r.classId)), recruits[1 + k]));
+    const staffClasses = ['artificer', 'bard', 'wizard', 'fighter', 'rogue', 'cleric', 'ranger', 'monk', 'paladin', 'druid'];
+    let n = 0;
+    for (const spot of [...war, ...barracks, ...workshop, ...armory, ...recruits]) {
+      if (used.has(spot)) continue;
+      const cls = spot === recruits[0] ? 'bard' : staffClasses[n++ % staffClasses.length];
+      place(buildTemplate(newSoldier(`staff${n}`, 'Staff', cls)), spot);
+    }
   }
 
-  private addFigure(t: UnitTemplate, room: RoomId, x: number, z: number, clip: string, rot: number): void {
+  private addFigure(t: UnitTemplate, spot: { room: RoomId; x: number; z: number; clip: string; look: [number, number] | number; talk?: boolean }): void {
     const look = lookFor({ template: t });
     if (!look) return;
-    const r = ROOMS.find((q) => q.id === room)!;
+    const r = ROOMS.find((q) => q.id === spot.room)!;
     const f = makeFigure(look);
-    f.root.position.set(r.x + x, r.y, z);
-    f.root.rotation.y = rot;
+    f.root.position.set(r.x + spot.x, r.y, spot.z);
+    f.root.rotation.y = typeof spot.look === 'number' ? spot.look : Math.atan2(spot.look[0] - spot.x, spot.look[1] - spot.z);
     f.root.scale.setScalar(1.25);
-    f.idle = clip;
-    void f.play(clip, { loop: true, fade: 0 });
+    f.idle = spot.clip;
+    void f.play(spot.clip, { loop: true, fade: 0 });
     f.mixer.update(Math.random() * 3);
-    if (clip === 'Sit_Chair_Idle') {
-      const chair = new THREE.Group();
-      chair.add(box(0.5, 0.42, 0.5, velvet(0x6a1e2a)));
-      chair.add(box(0.5, 0.6, 0.08, velvet(0x5a1822), 0, 0.42, -0.24));
-      chair.add(box(0.54, 0.04, 0.54, brass(), 0, 0.42, 0));
-      chair.position.set(r.x + x, r.y, z);
-      chair.rotation.y = rot;
-      chair.translateZ(-0.12);
-      this.cast.add(chair);
-    }
-    if (clip === 'Lie_Idle') {
-      const cot = box(0.8, 0.35, 1.9, velvet(0xe6dcc8));
-      cot.position.set(r.x + x, r.y, z);
-      cot.rotation.y = rot;
-      this.cast.add(cot);
-      f.root.position.y += 0.35;
-    }
+    if (spot.clip === 'Sit_Chair_Idle') f.root.position.y += 0.08;
     this.cast.add(f.root);
     this.figures.push(f);
+    if (spot.talk) this.talkers.push({ fig: f, next: 1 + Math.random() * 4 });
   }
 
   // ------------------------------------------------------------ build
 
   private build(): void {
     const s = this.scene;
-    s.background = new THREE.Color(0x0a0a1a);
-    s.fog = new THREE.Fog(0x1a1230, 40, 170);
-    s.add(sky(0x0b0d24, 0x8a3a3a, 0x1a0c18));
-    s.add(skyline(new THREE.Vector3(0, 0, 0), 30, 140, 90, 13, [Math.PI * 1.05, Math.PI * 1.95]));
+    s.background = new THREE.Color(0x050a1e);
+    s.fog = new THREE.Fog(0x0c1634, 45, 190);
+    s.add(nightSky());
+    this.traffic = airTraffic(new THREE.Vector3(0, 0, -60), 16, 90, 12, 34, 17);
+    s.add(this.traffic.group);
+    // The skyline sits low so the night sky and its air traffic show above the rooftops.
+    const city = skyline(new THREE.Vector3(0, 0, 0), 40, 150, 80, 13, [Math.PI * 1.08, Math.PI * 1.92]);
+    city.position.y = -22;
+    s.add(city);
     const cl = clouds(30, 200, -18, 8);
     s.add(cl);
-    for (let i = 0; i < 6; i++) {
-      const b = searchlight(i % 2 ? 0xbfe8ff : 0xffe0b0);
-      b.position.set(-60 + i * 24, -30, -30 - (i % 3) * 20);
+    for (let i = 0; i < 10; i++) {
+      const b = searchlight(i % 3 ? 0xbfe8ff : 0xffe0b0);
+      b.position.set(-80 + i * 18, -25, -25 - (i % 3) * 20);
       b.rotation.set(Math.PI + 0.2, 0, (i - 3) * 0.15);
       s.add(b);
       this.beams.push(b);
     }
-    s.add(new THREE.HemisphereLight(0x6a7ab0, 0x2a140c, 0.45));
-    const moon = new THREE.DirectionalLight(0xffd0a0, 1.1);
+    s.add(new THREE.HemisphereLight(0x5a7ac8, 0x1a1420, 0.5));
+    const moon = new THREE.DirectionalLight(0xc8d8ff, 1.0);
     moon.position.set(-18, 26, 22);
     moon.castShadow = true;
     moon.shadow.mapSize.set(2048, 2048);
@@ -283,9 +319,9 @@ export class SpireView implements StageView {
     this.ship = ship;
 
     // A few neighbouring towers close by for depth.
-    for (const [x, z, h, ww] of [[-20, -14, 40, 6], [22, -22, 52, 7], [-34, -30, 60, 9], [34, -8, 30, 5]] as const) {
+    for (const [x, z, h, ww] of [[-22, -16, 26, 6], [26, -24, 30, 7], [-36, -32, 34, 9]] as const) {
       const t = tower(Math.abs(x * 7 + z), h, ww);
-      t.position.set(x, -h + 14, z);
+      t.position.set(x, -h + 4, z);
       s.add(t);
     }
   }
@@ -351,7 +387,7 @@ export class SpireView implements StageView {
     el.textContent = r.name;
     el.addEventListener('click', () => this.onPick(r.id));
     const tag = new CSS2DObject(el);
-    tag.position.set(0, 0.2, D / 2);
+    tag.position.set(-r.w / 2 + 0.95, H - 0.2, D / 2);
     g.add(tag);
     this.labels.set(r.id, el);
     this.scene.add(g);
@@ -547,8 +583,19 @@ export class SpireView implements StageView {
 
   update(dt: number, now: number): void {
     for (const f of this.figures) f.mixer.update(dt);
+    for (const t of this.talkers) {
+      t.next -= dt;
+      if (t.next > 0) continue;
+      t.next = 3 + Math.random() * 5;
+      const gestures = ['Interact', 'Use_Item', 'Spellcast_Raise'];
+      void t.fig.play(gestures[Math.floor(Math.random() * gestures.length)], { speed: 0.8, fade: 0.3 });
+    }
     for (const s of this.spinners) s.rotation.y += dt * 0.5;
-    for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.2 + i) * 0.4;
+    for (const [i, b] of this.beams.entries()) {
+      b.rotation.z = Math.sin(now * 0.2 + i) * 0.45;
+      b.rotation.x = Math.PI + 0.2 + Math.cos(now * 0.15 + i * 2) * 0.25;
+    }
+    this.traffic.update(dt);
     this.ship.group.position.y = LEVEL + 0.8 + Math.sin(now * 0.8) * 0.15;
     this.ship.group.rotation.z = Math.sin(now * 0.6) * 0.02;
     this.ship.ring.rotation.z += dt * 0.8;
@@ -564,7 +611,7 @@ export class SpireView implements StageView {
     let look: THREE.Vector3;
     let dist: number;
     if (r) {
-      const visibleW = this.anchor < 0.5 ? 0.3 : 0.7;
+      const visibleW = this.anchor < 0.5 ? 0.36 : 0.7;
       dist = Math.max((r.w + 1.2) / (2 * tanH * aspect * visibleW), (H + 1.2) / (2 * tanH * 0.8));
       look = new THREE.Vector3(r.x, r.y + H / 2, 0);
     } else {

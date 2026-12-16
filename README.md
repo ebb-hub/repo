@@ -7,7 +7,8 @@ It runs in a web browser and can be packaged as a desktop app for Windows, macOS
 ## How a campaign works
 
 You start in **the Ninth Spire**, your cell's tower in Sharn, shown as a 3D cutaway with every room open to the camera.
-Click a room in the tower (or pick it from the list) to open it; **Tower view** shows the whole Spire and its airship dock.
+Click a room's label in the tower to open its panel; close the panel (or press Esc) to return to the whole Spire.
+The crew fills the rooms: officers round the War Room's holo-table, artificers in the Workshop, hopefuls at the Recruits bar.
 
 - **War Room**: pick one of three missions against the Emerald Claw, the Cults of the Dragon Below, the Pure Flame,
   or the Aurum, choose up to four soldiers, and board the airship.

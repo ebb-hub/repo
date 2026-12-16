@@ -46,6 +46,8 @@ export interface BaseCallbacks {
   onView?(room: Room | null, panelOpen: boolean): void;
   /** The roster changed (hires, renames), so the tower's figures should be rebuilt. */
   onChange?(): void;
+  /** Counts to show on room labels in the tower. */
+  onBadges?(badges: Partial<Record<Room, number>>): void;
 }
 
 const esc = (s: string): string =>
@@ -76,7 +78,7 @@ export class BaseView {
   private c: Campaign;
   private cb: BaseCallbacks;
   private room: Room = 'war';
-  private panelOpen = true;
+  private panelOpen = false;
   private selectedSoldier: string | null = null;
   private selectedMission: string | null = null;
   private squad = new Set<string>();
@@ -91,6 +93,12 @@ export class BaseView {
     this.cb = cb;
     root.addEventListener('click', (e) => this.onClick(e));
     root.addEventListener('change', (e) => this.onChange(e));
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || root.style.display === 'none' || this.modal || this.levelUp || !this.panelOpen) return;
+      this.panelOpen = false;
+      this.slotPicker = null;
+      this.render();
+    });
   }
 
   setCampaign(c: Campaign): void {
@@ -128,13 +136,6 @@ export class BaseView {
 
   private render(): void {
     const c = this.c;
-    const nav: [Room, string, string][] = [
-      ['war', 'War Room', '⚑'],
-      ['barracks', 'Barracks', '⚔'],
-      ['armory', 'Armory', '⛨'],
-      ['research', 'Workshop', '⚗'],
-      ['recruits', 'Recruits', '✦'],
-    ];
     const ready = c.soldiers.filter((s) => pendingLevelUps(s) > 0).length;
     this.root.innerHTML = `
       <header class="base-top">
@@ -143,28 +144,17 @@ export class BaseView {
           <span title="Crowns"><b>⚜ ${c.crowns}</b> crowns</span>
           <span><b>${c.missionsWon}</b> victories</span>
           <span><b>${c.soldiers.length}</b> soldiers</span>
+          ${ready ? `<button class="ready-chip" data-act="room" data-id="barracks">${ready} ready to level up</button>` : ''}
         </div>
-        <div class="top-btns">
-          <button class="link-btn" data-act="toggle-panel">${this.panelOpen ? 'Tower view' : 'Open panel'}</button>
-          <button class="link-btn" data-act="new-campaign">New campaign</button>
-        </div>
+        <button class="link-btn" data-act="new-campaign">New campaign</button>
       </header>
-      <nav class="rooms">
-        ${nav
-          .map(
-            ([id, label, icon]) =>
-              `<button class="room-btn${this.room === id ? ' active' : ''}" data-act="room" data-id="${id}"><span class="icon">${icon}</span>${label}${
-                id === 'barracks' && ready ? `<span class="pill">${ready}</span>` : ''
-              }</button>`,
-          )
-          .join('')}
-        <div class="rooms-hint">Click a room in the tower to open it. Use Tower view to see the whole Spire.</div>
-      </nav>
-      <main class="room${this.panelOpen ? '' : ' closed'}"><button class="panel-close" data-act="toggle-panel" aria-label="Close panel">✕</button>${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}${this.roomHtml()}</main>
+      ${this.panelOpen ? '' : `<div class="tower-hint">Click a room in the tower</div>`}
+      <main class="room room-${this.room}${this.panelOpen ? '' : ' closed'}"><button class="panel-close" data-act="close-panel" aria-label="Close panel">✕</button>${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}${this.roomHtml()}</main>
       ${this.modal ? `<div class="modal-back"><div class="modal">${this.modal}</div></div>` : ''}
       ${this.levelUp ? `<div class="modal-back"><div class="modal wide">${this.levelUpHtml()}</div></div>` : ''}`;
     this.flash = '';
     this.cb.onView?.(this.panelOpen ? this.room : null, this.panelOpen);
+    this.cb.onBadges?.({ barracks: ready });
   }
 
   private roomHtml(): string {
@@ -496,8 +486,9 @@ export class BaseView {
         this.panelOpen = true;
         this.slotPicker = null;
         break;
-      case 'toggle-panel':
-        this.panelOpen = !this.panelOpen;
+      case 'close-panel':
+        this.panelOpen = false;
+        this.slotPicker = null;
         break;
       case 'new-campaign':
         this.modal = `<h2>Start a new campaign?</h2><p>This replaces your current progress.</p>

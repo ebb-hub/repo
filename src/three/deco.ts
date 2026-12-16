@@ -329,7 +329,7 @@ export function skyline(center: THREE.Vector3, inner: number, outer: number, cou
 export function searchlight(color = 0xfff0c0): THREE.Mesh {
   const geo = new THREE.ConeGeometry(2.2, 40, 16, 1, true);
   geo.translate(0, -20, 0);
-  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   return new THREE.Mesh(geo, m);
 }
 
@@ -434,4 +434,130 @@ export function makeRenderer(canvas?: HTMLCanvasElement): THREE.WebGLRenderer {
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
   return r;
+}
+
+// ------------------------------------------------------------ night sky and air traffic
+
+/** Deep blue night: gradient dome and a field of stars. */
+export function nightSky(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(sky(0x03061a, 0x1c3366, 0x070c22));
+  const r = rng(77);
+  const pts: number[] = [];
+  for (let i = 0; i < 900; i++) {
+    const a = r() * Math.PI * 2;
+    const h = 0.08 + r() * 0.9;
+    const rad = 380;
+    pts.push(Math.cos(a) * Math.cos(h) * rad, Math.sin(h) * rad, Math.sin(a) * Math.cos(h) * rad);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.4, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 }));
+  g.add(stars);
+  return g;
+}
+
+function adTexture(text: string, color: string): THREE.Texture {
+  return cached(`ad${text}`, () =>
+    canvasTexture(256, 64, (g) => {
+      g.fillStyle = '#0a0d18';
+      g.fillRect(0, 0, 256, 64);
+      g.strokeStyle = color;
+      g.lineWidth = 4;
+      g.strokeRect(4, 4, 248, 56);
+      g.fillStyle = color;
+      g.font = 'bold 30px "Limelight", serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, 128, 34);
+    }),
+  );
+}
+
+const ADS: [string, string][] = [
+  ['HOUSE CANNITH', '#ffb45a'],
+  ['ORIEN POST', '#5ff0dc'],
+  ['GOLD DRAGON INN', '#ffd27a'],
+  ['SHARN SKYCOACH', '#ff7a9a'],
+];
+
+/** A zeppelin (long, with a gondola) or a blimp (short, carrying a glowing advert). */
+export function dirigible(seed: number, kind: 'zeppelin' | 'blimp'): THREE.Group {
+  const g = new THREE.Group();
+  const r = rng(seed);
+  const len = kind === 'zeppelin' ? 9 + r() * 5 : 4.5 + r() * 2;
+  const rad = kind === 'zeppelin' ? len * 0.15 : len * 0.24;
+  const skin = new THREE.MeshStandardMaterial({ color: kind === 'zeppelin' ? 0x8a8f9e : [0x7a3a3a, 0x3a5a7a, 0x8a7a4a][Math.floor(r() * 3)], roughness: 0.6, metalness: 0.3 });
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), skin);
+  hull.scale.set(len / 2, rad, rad);
+  g.add(hull);
+  // Ribs on the zeppelin's frame.
+  if (kind === 'zeppelin') {
+    for (let i = -3; i <= 3; i++) {
+      const x = (i / 4) * (len / 2);
+      const k = Math.sqrt(Math.max(0, 1 - (x / (len / 2)) ** 2));
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(rad * k * 1.01, 0.03, 4, 24), darkBrass());
+      rib.rotation.y = Math.PI / 2;
+      rib.position.x = x;
+      g.add(rib);
+    }
+  }
+  for (const [ry, rz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(len * 0.16, 0.04, rad * 0.9), skin);
+    fin.position.set(-len * 0.42, ry * rad * 0.7, rz * rad * 0.7);
+    if (ry) fin.rotation.x = Math.PI / 2;
+    g.add(fin);
+  }
+  const gondola = new THREE.Mesh(new THREE.BoxGeometry(len * 0.22, rad * 0.35, rad * 0.4), darkBrass());
+  gondola.position.y = -rad * 1.05;
+  g.add(gondola);
+  for (let i = 0; i < 4; i++) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.1), glowMat(PALETTE.amber, 3));
+    w.position.set(-len * 0.08 + i * len * 0.055, -rad * 1.05, rad * 0.21);
+    g.add(w);
+  }
+  if (kind === 'blimp') {
+    const [text, color] = ADS[Math.floor(r() * ADS.length)];
+    const ad = new THREE.Mesh(new THREE.PlaneGeometry(len * 0.6, len * 0.15), new THREE.MeshBasicMaterial({ map: adTexture(text, color), side: THREE.DoubleSide }));
+    ad.position.set(0, 0, rad * 1.02);
+    g.add(ad);
+  }
+  // Running lights: red to port, green to starboard, white at the tail.
+  const lights: [number, number, number, number][] = [[0, -rad * 0.2, rad, 0xff3030], [0, -rad * 0.2, -rad, 0x30ff60], [-len / 2, 0, 0, 0xffffff]];
+  for (const [x, y, z, c] of lights) {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), glowMat(c, 5));
+    l.position.set(x, y, z);
+    g.add(l);
+  }
+  return g;
+}
+
+/** Air traffic drifting across the sky. Call `update` every frame. */
+export function airTraffic(center: THREE.Vector3, count: number, radius: number, yMin: number, yMax: number, seed = 31): { group: THREE.Group; update(dt: number): void } {
+  const group = new THREE.Group();
+  const r = rng(seed);
+  const ships: { mesh: THREE.Group; speed: number; dir: THREE.Vector3 }[] = [];
+  for (let i = 0; i < count; i++) {
+    const mesh = dirigible(seed * 10 + i, r() > 0.45 ? 'zeppelin' : 'blimp');
+    const a = r() * Math.PI * 2;
+    const d = radius * (0.4 + r() * 0.6);
+    mesh.position.set(center.x + Math.cos(a) * d, yMin + r() * (yMax - yMin), center.z + Math.sin(a) * d);
+    const heading = r() * Math.PI * 2;
+    mesh.rotation.y = -heading;
+    const s = 1 + r() * 1.5;
+    mesh.scale.setScalar(s);
+    group.add(mesh);
+    ships.push({ mesh, speed: 1.2 + r() * 2.2, dir: new THREE.Vector3(Math.cos(heading), 0, Math.sin(heading)) });
+  }
+  return {
+    group,
+    update(dt) {
+      for (const s of ships) {
+        s.mesh.position.addScaledVector(s.dir, s.speed * dt);
+        const dx = s.mesh.position.x - center.x;
+        const dz = s.mesh.position.z - center.z;
+        if (dx * dx + dz * dz > radius * radius) s.mesh.position.addScaledVector(s.dir, -radius * 1.8);
+      }
+    },
+  };
 }

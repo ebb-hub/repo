@@ -4,7 +4,7 @@ import { MAPS } from '../data/maps';
 import type { Mission } from '../game/campaign';
 import { buildTemplate, type Soldier } from '../game/soldier';
 import { lookFor, makeFigure, type Figure } from './assets';
-import { airship, clouds, searchlight, sky, tower } from './deco';
+import { airTraffic, airship, clouds, nightSky, searchlight, tower } from './deco';
 import type { Stage, StageView } from './stage';
 
 const DURATION = 6000;
@@ -18,14 +18,17 @@ class TransitScene implements StageView {
   private beams: THREE.Mesh[] = [];
   private t = 0;
   private sun: THREE.DirectionalLight;
+  private traffic: { group: THREE.Group; update(dt: number): void };
 
   constructor(squad: Soldier[]) {
     const s = this.scene;
-    s.background = new THREE.Color(0x0b0a1e);
-    s.fog = new THREE.Fog(0x2a1830, 40, 220);
-    s.add(sky(0x0a0c26, 0xc0603a, 0x1a0c18));
+    s.background = new THREE.Color(0x050a1e);
+    s.fog = new THREE.Fog(0x0c1634, 40, 220);
+    s.add(nightSky());
+    this.traffic = airTraffic(new THREE.Vector3(60, 0, 0), 12, 100, 6, 30, 41);
+    s.add(this.traffic.group);
     s.add(new THREE.HemisphereLight(0x8a9ac8, 0x3a1a10, 0.55));
-    const sun = new THREE.DirectionalLight(0xffb070, 1.8);
+    const sun = new THREE.DirectionalLight(0xc8d8ff, 1.5);
     sun.position.set(40, 30, 60);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -87,6 +90,7 @@ class TransitScene implements StageView {
     g.rotation.x = Math.sin(now * 0.5) * 0.02;
     this.ship.ring.rotation.z += dt * 1.2;
     for (const f of this.figures) f.mixer.update(dt);
+    this.traffic.update(dt);
     for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.3 + i) * 0.5;
     const sun = this.sun;
     sun.position.set(x + 40, 30, 60);
