@@ -12,8 +12,9 @@ import type { AbilityId, BattleEvent, HitChance, Pos, Unit } from '../game/types
 import { Hud } from '../ui/hud';
 import { COLORS, hex } from '../ui/theme';
 import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
-import { PALETTE, airTraffic, box, brass, clouds, nightSky, darkBrass, environment, floorTexture, glowMat, makeRenderer, pillar, planter, railing, searchlight, skyline, stone } from './deco';
+import { PALETTE, airTraffic, box, brass, clouds, freeze, nightSky, darkBrass, environment, floorTexture, glowMat, makeRenderer, pillar, planter, railing, searchlight, skyline, stone } from './deco';
 import { Post } from './post';
+import { gfx } from './quality';
 
 export interface BattleData {
   mission: Mission;
@@ -122,6 +123,7 @@ export class BattleView {
   private selectRing!: THREE.Group;
   private beams: THREE.Mesh[] = [];
   private traffic: { group: THREE.Group; update(dt: number): void } | null = null;
+  private fxLights: THREE.PointLight[] = [];
   private faded = new WeakMap<THREE.Material, THREE.Material>();
 
   private selected: Unit | null = null;
@@ -267,7 +269,7 @@ export class BattleView {
     sun.position.set(centre.x - 14, 22, centre.z + 10);
     sun.target.position.copy(centre);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.setScalar(gfx().shadowMap);
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -17;
     sc.right = sc.top = 17;
@@ -323,6 +325,22 @@ export class BattleView {
     }
     this.selectRing.position.y = 0.04;
     s.add(this.selectRing);
+    // Effect lights live in the scene from the start (at zero) so firing never recompiles shaders.
+    this.fxLights = [];
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 6, 1.5);
+      s.add(l);
+      this.fxLights.push(l);
+    }
+  }
+
+  /** Borrow an effect light; the oldest one is reused when all are busy. */
+  private fxLight(color: number, distance: number): THREE.PointLight {
+    const l = this.fxLights.shift()!;
+    this.fxLights.push(l);
+    l.color.set(color);
+    l.distance = distance;
+    return l;
   }
 
   private buildFloor(): void {
@@ -356,23 +374,35 @@ export class BattleView {
         this.floorLayer.add(trim);
       }
     }
+    freeze(this.floorLayer);
   }
 
   private buildProps(): void {
     this.propLayer.clear();
     this.props.clear();
     const grid = this.battle.grid;
+    // Low props never block the view, so they are merged into a handful of draw calls.
+    // Tall pillars stay separate (each one merged on its own) so they can fade for cutaways.
+    const low = new THREE.Group();
     for (let y = 0; y < grid.height; y++) {
       for (let x = 0; x < grid.width; x++) {
         const t = grid.tile({ x, y });
         if (t !== 'wall' && t !== 'low') continue;
         const edge = x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1;
+        const tall = t === 'wall' && !edge;
         const g = t === 'wall' ? pillar(edge ? EDGE_H : WALL_H) : planter(x * 31 + y * 17);
         g.position.set(x, 0, y);
-        this.propLayer.add(g);
-        this.props.set(key({ x, y }), g);
+        if (tall) {
+          this.propLayer.add(g);
+          freeze(g);
+          this.props.set(key({ x, y }), g);
+        } else {
+          low.add(g);
+        }
       }
     }
+    this.propLayer.add(low);
+    freeze(low);
   }
 
   private makeToken(u: Unit): Token {
@@ -1186,9 +1216,9 @@ export class BattleView {
     trailGeo.translate(0, -0.5, 0);
     trailGeo.rotateX(-Math.PI / 2);
     const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
-    const light = new THREE.PointLight(color, 6, 4, 1.5);
+    const light = this.fxLight(color, 4);
     const g = new THREE.Group();
-    g.add(head, trail, light);
+    g.add(head, trail);
     this.scene.add(g);
     const dist = from.distanceTo(to);
     const ms = Math.max(150, dist * 45);
@@ -1196,8 +1226,13 @@ export class BattleView {
       g.position.copy(from).lerp(to, t);
       g.lookAt(to);
       trail.scale.z = Math.min(1.2, dist * t);
+      light.position.copy(g.position);
+      light.intensity = 6;
     });
+    light.intensity = 0;
     this.scene.remove(g);
+    head.geometry.dispose();
+    trailGeo.dispose();
     this.burst({ x: to.x, y: to.z }, color, big ? 0.5 : 0.25, to.y);
   }
 
@@ -1205,15 +1240,18 @@ export class BattleView {
   private burst(p: Pos, color: number, size: number, y = 0.5): void {
     const m = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const s = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), m);
-    const light = new THREE.PointLight(color, 10, 4, 1.5);
+    const light = this.fxLight(color, 4);
     s.position.set(p.x, y, p.y);
     light.position.copy(s.position);
-    this.scene.add(s, light);
+    this.scene.add(s);
     void tween(350, (t) => {
       s.scale.setScalar(size * (0.3 + t));
       m.opacity = 1 - t;
       light.intensity = 10 * (1 - t);
-    }, easeOut).then(() => this.scene.remove(s, light));
+    }, easeOut).then(() => {
+      this.scene.remove(s);
+      s.geometry.dispose();
+    });
   }
 
   private async explosion(c: Pos, color: number): Promise<void> {
@@ -1221,12 +1259,12 @@ export class BattleView {
     const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48), new THREE.MeshBasicMaterial({ color: COLORS.gold, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2;
-    const light = new THREE.PointLight(color, 40, 10, 1.4);
+    const light = this.fxLight(color, 10);
     const g = new THREE.Group();
     g.position.set(c.x, 0.4, c.y);
     ring.position.y = -0.35;
-    light.position.y = 0.6;
-    g.add(core, shell, ring, light);
+    light.position.set(c.x, 1, c.y);
+    g.add(core, shell, ring);
     this.scene.add(g);
     this.shake = 0.4;
     await tween(520, (t) => {

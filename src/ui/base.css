@@ -1272,3 +1272,21 @@ button.class-card:hover {
   clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
   border-left: 5px solid var(--p5-red);
 }
+
+/* ------------------------------------------------------------ graphics menu */
+.gfx-btn.warn {
+  color: var(--p5-red);
+}
+.gfx-opts {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
+}
+.gfx-opts .deco-btn.on {
+  background: var(--p5-red);
+  color: #fff;
+}
+.gfx-warn {
+  border-left: 3px solid var(--p5-red);
+  padding-left: 10px;
+}

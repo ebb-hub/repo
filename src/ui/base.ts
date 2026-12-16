@@ -36,6 +36,7 @@ import {
 } from '../game/soldier';
 import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
+import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
 
 export type Room = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
 
@@ -48,6 +49,8 @@ export interface BaseCallbacks {
   onChange?(): void;
   /** Counts to show on room labels in the tower. */
   onBadges?(badges: Partial<Record<Room, number>>): void;
+  /** The graphics card the game is drawing with, for the graphics menu. */
+  gpu?: GpuInfo;
 }
 
 const esc = (s: string): string =>
@@ -146,6 +149,7 @@ export class BaseView {
           <span><b>${c.soldiers.length}</b> soldiers</span>
           ${ready ? `<button class="ready-chip" data-act="room" data-id="barracks">${ready} ready to level up</button>` : ''}
         </div>
+        <button class="link-btn gfx-btn${this.cb.gpu?.software ? ' warn' : ''}" data-act="graphics" title="Graphics settings">Graphics: ${gfx().level === 'high' ? 'High' : 'Low'}</button>
         <button class="link-btn" data-act="new-campaign">New campaign</button>
       </header>
       ${this.panelOpen ? '' : `<div class="tower-hint">Click a room in the tower</div>`}
@@ -155,6 +159,26 @@ export class BaseView {
     this.flash = '';
     this.cb.onView?.(this.panelOpen ? this.room : null, this.panelOpen);
     this.cb.onBadges?.({ barracks: ready });
+  }
+
+  private graphicsHtml(): string {
+    const gpu = this.cb.gpu;
+    const level = gfx().level;
+    let note = '';
+    if (gpu?.software) {
+      note = `<p class="gfx-warn">Your browser is drawing with the CPU, not your graphics card. Turn on <b>hardware acceleration</b> in your browser's settings (Chrome and Edge: Settings, System) and restart the browser.</p>`;
+    } else if (gpu?.integrated) {
+      note = `<p class="gfx-warn">This is your built-in graphics chip. If you have a separate graphics card, open Windows Settings, System, Display, Graphics, pick your browser, and choose <b>High performance</b>.</p>`;
+    }
+    return `<h2>Graphics</h2>
+      <p>Drawing with: <b>${esc(gpu?.name ?? 'Unknown')}</b></p>
+      ${note}
+      <div class="gfx-opts">
+        <button class="deco-btn${level === 'high' ? ' on' : ''}" data-act="gfx-high">High</button>
+        <button class="deco-btn${level === 'low' ? ' on' : ''}" data-act="gfx-low">Low</button>
+      </div>
+      <p class="muted">High: glow, soft shadows, sharper on 4K screens. Low: no glow, lighter shadows, fewer pixels. Changing it reloads the page; your campaign is saved.</p>
+      <button class="link-btn" data-act="close-modal">Close</button>`;
   }
 
   private roomHtml(): string {
@@ -490,6 +514,13 @@ export class BaseView {
         this.panelOpen = false;
         this.slotPicker = null;
         break;
+      case 'graphics':
+        this.modal = this.graphicsHtml();
+        break;
+      case 'gfx-high':
+      case 'gfx-low':
+        setGfxLevel(el.dataset.act === 'gfx-high' ? 'high' : 'low');
+        return;
       case 'new-campaign':
         this.modal = `<h2>Start a new campaign?</h2><p>This replaces your current progress.</p>
           <button class="deco-btn" data-act="confirm-new">Start over</button> <button class="link-btn" data-act="close-modal">Keep playing</button>`;

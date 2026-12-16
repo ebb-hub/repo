@@ -11,6 +11,7 @@ import { loadAssets } from './three/assets';
 import { BattleView } from './three/BattleView';
 import { SpireView } from './three/SpireView';
 import { Stage } from './three/stage';
+import { gpuInfo } from './three/quality';
 import { playTransit } from './three/TransitView';
 import { BaseView } from './ui/base';
 
@@ -66,9 +67,11 @@ async function boot(): Promise<void> {
   saveCampaign(campaign);
   shell.style.display = 'none';
   stage = new Stage(stageRoot);
+  if (import.meta.env.DEV) Object.assign(window, { __stage: stage });
   spire = new SpireView(stage.renderer.domElement, (room) => base.setRoom(room));
   base = new BaseView(baseRoot, campaign, {
     onLaunch: (m, s) => void launch(m, s),
+    gpu: gpuInfo(stage.renderer),
     onNewCampaign: () => {
       campaign = newCampaign();
       saveCampaign(campaign);

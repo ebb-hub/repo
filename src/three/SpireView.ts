@@ -5,7 +5,7 @@ import type { Campaign } from '../game/campaign';
 import { buildTemplate, newSoldier } from '../game/soldier';
 import type { UnitTemplate } from '../game/types';
 import { lookFor, makeFigure, makeProp, type Figure, type PropId } from './assets';
-import { PALETTE, airTraffic, airship, box, nightSky, brass, clouds, darkBrass, facadeTextures, floorTexture, glowMat, lamp, leaf, panel, searchlight, skyline, stone, stoneLight, tower, velvet } from './deco';
+import { PALETTE, airTraffic, airship, box, freeze, nightSky, brass, clouds, darkBrass, facadeTextures, floorTexture, glowMat, lamp, leaf, panel, searchlight, skyline, stone, stoneLight, tower, velvet } from './deco';
 import type { StageView } from './stage';
 
 export type RoomId = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
@@ -204,6 +204,8 @@ export class SpireView implements StageView {
     void f.play(spot.clip, { loop: true, fade: 0 });
     f.mixer.update(Math.random() * 3);
     if (spot.clip === 'Sit_Chair_Idle') f.root.position.y += 0.08;
+    // Crew stand indoors, out of the moonlight: skipping their shadow pass saves ~180 draws a frame.
+    f.root.traverse((o) => (o.castShadow = false));
     this.cast.add(f.root);
     this.figures.push(f);
     if (spot.talk) this.talkers.push({ fig: f, next: 1 + Math.random() * 4 });
@@ -215,12 +217,16 @@ export class SpireView implements StageView {
     const s = this.scene;
     s.background = new THREE.Color(0x050a1e);
     s.fog = new THREE.Fog(0x0c1634, 45, 190);
-    s.add(nightSky());
+    const night = nightSky();
+    night.userData.keep = true;
+    s.add(night);
     this.traffic = airTraffic(new THREE.Vector3(0, 0, -60), 16, 90, 12, 34, 17);
+    this.traffic.group.userData.keep = true;
     s.add(this.traffic.group);
     // The skyline sits low so the night sky and its air traffic show above the rooftops.
     const city = skyline(new THREE.Vector3(0, 0, 0), 40, 150, 80, 13, [Math.PI * 1.08, Math.PI * 1.92]);
     city.position.y = -22;
+    city.userData.keep = true;
     s.add(city);
     const cl = clouds(30, 200, -18, 8);
     s.add(cl);
@@ -228,6 +234,7 @@ export class SpireView implements StageView {
       const b = searchlight(i % 3 ? 0xbfe8ff : 0xffe0b0);
       b.position.set(-80 + i * 18, -25, -25 - (i % 3) * 20);
       b.rotation.set(Math.PI + 0.2, 0, (i - 3) * 0.15);
+      b.userData.keep = true;
       s.add(b);
       this.beams.push(b);
     }
@@ -235,7 +242,7 @@ export class SpireView implements StageView {
     const moon = new THREE.DirectionalLight(0xc8d8ff, 1.0);
     moon.position.set(-18, 26, 22);
     moon.castShadow = true;
-    moon.shadow.mapSize.set(2048, 2048);
+    moon.shadow.mapSize.set(1024, 1024);
     const sc = moon.shadow.camera;
     sc.left = sc.bottom = -16;
     sc.right = sc.top = 16;
@@ -291,12 +298,10 @@ export class SpireView implements StageView {
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), glowMat(PALETTE.crimson, 6));
     beacon.position.set(0, y + 6.1, -1);
     s.add(beacon);
-    const beaconLight = new THREE.PointLight(0xff5040, 20, 12, 1.6);
-    beaconLight.position.copy(beacon.position);
-    s.add(beaconLight);
 
     for (const r of ROOMS) this.buildRoom(r);
     this.furnish();
+    this.cast.userData.keep = true;
     s.add(this.cast);
 
     // Docking arm and the cell's airship, moored off the Armory.
@@ -315,6 +320,9 @@ export class SpireView implements StageView {
     const ship = airship();
     ship.group.scale.setScalar(1.25);
     ship.group.position.set(15.5, LEVEL + 0.8, -1.2);
+    ship.ring.userData.keep = true;
+    freeze(ship.group);
+    ship.group.userData.keep = true;
     s.add(ship.group);
     this.ship = ship;
 
@@ -322,8 +330,12 @@ export class SpireView implements StageView {
     for (const [x, z, h, ww] of [[-22, -16, 26, 6], [26, -24, 30, 7], [-36, -32, 34, 9]] as const) {
       const t = tower(Math.abs(x * 7 + z), h, ww);
       t.position.set(x, -h + 4, z);
+      freeze(t, false);
+      t.userData.keep = true;
       s.add(t);
     }
+    // Bake the tower shell, rooms, and furniture into a handful of meshes.
+    freeze(s);
   }
 
   private buildRoom(r: RoomDef): void {
@@ -362,15 +374,11 @@ export class SpireView implements StageView {
       bulb.position.set(x, H - 0.45, 0);
       g.add(bulb);
       g.add(box(0.02, 0.3, 0.02, brass(), x, H - 0.3, 0));
-      const light = new THREE.PointLight(r.light, 6, 7, 1.5);
-      light.position.set(x, H - 0.6, 0.4);
-      if (i === 0) {
-        light.castShadow = true;
-        light.shadow.mapSize.set(512, 512);
-        light.shadow.bias = -0.002;
-      }
-      g.add(light);
     }
+    // One light per room keeps the per-pixel light count low; the bulbs glow through bloom.
+    const light = new THREE.PointLight(r.light, r.w > 8 ? 12 : 7, r.w + 3, 1.2);
+    light.position.set(0, H - 0.6, 0.5);
+    g.add(light);
     // Brass frame around the open face; it glows when hovered.
     const frame = new THREE.MeshStandardMaterial({ color: PALETTE.brass, metalness: 0.9, roughness: 0.3, emissive: PALETTE.gold, emissiveIntensity: 0 });
     this.frames.set(r.id, frame);
@@ -381,6 +389,7 @@ export class SpireView implements StageView {
     hit.position.set(0, H / 2, 0);
     hit.userData.room = r.id;
     g.add(hit);
+    hit.userData.keep = true;
     this.hits.push(hit);
     const el = document.createElement('div');
     el.className = 'room-tag';
@@ -430,10 +439,9 @@ export class SpireView implements StageView {
     cone.position.y = 1.5;
     cone.rotation.x = Math.PI;
     table.add(holo, cone);
+    holo.userData.keep = true;
+    cone.userData.keep = true;
     this.spinners.push(holo);
-    const holoLight = new THREE.PointLight(0x5ff0dc, 6, 5, 1.5);
-    holoLight.position.y = 1.4;
-    table.add(holoLight);
     at('war', table, 0, 0, 0);
     const board = new THREE.Group();
     board.add(box(3, 1.4, 0.06, darkBrass()));
@@ -475,10 +483,8 @@ export class SpireView implements StageView {
     const spark = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), glowMat(0xb08cff, 6));
     spark.position.y = 1.75;
     coil.add(spark);
-    const coilLight = new THREE.PointLight(0xb08cff, 6, 4, 1.5);
-    coilLight.position.y = 1.8;
-    coil.add(coilLight);
     at('research', coil, 1.8, 0, -0.6);
+    torus.userData.keep = true;
     this.spinners.push(torus);
     const shelf = box(1.6, 1.8, 0.4, darkBrass());
     at('research', shelf, 1.8, 0, -D / 2 + 0.3);
@@ -552,8 +558,6 @@ export class SpireView implements StageView {
     at('recruits', box(2.6, 0.06, 0.3, brass()), -1.6, 1.12, -D / 2 + 0.2);
     const neon = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: textTexture('Now Hiring', '#ff8aa8', 512, 128, 'Limelight'), transparent: true, color: 0xffffff }));
     at('recruits', neon, 1.4, 1.7, -D / 2 + 0.05);
-    const neonLight = new THREE.PointLight(0xff6a8a, 4, 4, 1.5);
-    at('recruits', neonLight, 1.4, 1.6, -D / 2 + 0.6);
   }
 
   // ------------------------------------------------------------ input

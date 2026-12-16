@@ -4,7 +4,7 @@ import { MAPS } from '../data/maps';
 import type { Mission } from '../game/campaign';
 import { buildTemplate, type Soldier } from '../game/soldier';
 import { lookFor, makeFigure, type Figure } from './assets';
-import { airTraffic, airship, clouds, nightSky, searchlight, tower } from './deco';
+import { airTraffic, airship, clouds, freeze, nightSky, searchlight, tower } from './deco';
 import type { Stage, StageView } from './stage';
 
 const DURATION = 6000;
@@ -41,14 +41,17 @@ class TransitScene implements StageView {
     // A long avenue of towers on both sides of the flight path.
     let seed = 3;
     const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const avenue = new THREE.Group();
     for (let i = 0; i < 90; i++) {
       const side = i % 2 ? 1 : -1;
       const h = 30 + r() * 80;
       const w = 4 + r() * 8;
       const t = tower(i * 13 + 7, h, w);
       t.position.set(-60 + i * 4.5 + r() * 6, -h * 0.8 + r() * 6, side * (22 + r() * 70));
-      s.add(t);
+      avenue.add(t);
     }
+    // Ninety towers become a few draw calls: one per facade style and trim.
+    s.add(freeze(avenue, false));
     const cl = clouds(60, 260, -10, 12);
     cl.position.x = 100;
     s.add(cl);

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { gfx } from './quality';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Procedural Art Deco kit: materials, canvas textures, towers, a skyline, lamps, and an airship.
@@ -267,19 +269,67 @@ export function railing(a: THREE.Vector3, b: THREE.Vector3): THREE.Group {
   return g;
 }
 
+/** One shared material per facade style. */
+export function facadeMaterial(variant: number): THREE.MeshStandardMaterial {
+  return mat(`facade${variant}`, () => {
+    const { map, glow } = facadeTextures(variant);
+    for (const t of [map, glow]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return new THREE.MeshStandardMaterial({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.85 });
+  });
+}
+
+/**
+ * Bakes every static mesh under `root` into one mesh per material, cutting draw calls by
+ * an order of magnitude. Meshes marked `userData.keep` (moving parts, click targets) are left alone.
+ */
+export function freeze(root: THREE.Object3D, castShadow = true): THREE.Object3D {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const victims: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
+    for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) if (p.userData.keep) return;
+    if (Array.isArray(mesh.material)) return;
+    let geo = mesh.geometry.clone();
+    if (geo.index) geo = geo.toNonIndexed();
+    for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+    if (!geo.getAttribute('uv') || !geo.getAttribute('normal')) return;
+    geo.applyMatrix4(inv.clone().multiply(mesh.matrixWorld));
+    const list = groups.get(mesh.material) ?? [];
+    list.push(geo);
+    groups.set(mesh.material, list);
+    victims.push(mesh);
+  });
+  for (const v of victims) v.removeFromParent();
+  for (const [material, geos] of groups) {
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  }
+  return root;
+}
+
 /** A distant tower with a stepped crown and a spire. */
 export function tower(seed: number, height: number, width: number): THREE.Group {
   const g = new THREE.Group();
   const r = rng(seed);
-  const tex = facadeTextures(1 + Math.floor(r() * 6));
-  const map = tex.map.clone();
-  const glow = tex.glow.clone();
-  for (const t of [map, glow]) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(Math.max(1, Math.round(width / 3)), Math.max(1, Math.round(height / 9)));
-  }
-  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.85 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, width), m);
+  const m = facadeMaterial(1 + Math.floor(r() * 6));
+  // Window repeats are baked into the UVs so every tower of a style shares one material (and can be merged).
+  const tiled = (w: number, h: number) => {
+    const geo = new THREE.BoxGeometry(w, h, w);
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    const rx = Math.max(1, Math.round(w / 3));
+    const ry = Math.max(1, Math.round(h / 9));
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
+    return geo;
+  };
+  const body = new THREE.Mesh(tiled(width, height), m);
   body.position.y = height / 2;
   g.add(body);
   let y = height;
@@ -288,7 +338,7 @@ export function tower(seed: number, height: number, width: number): THREE.Group 
   for (let i = 0; i < steps; i++) {
     w *= 0.72;
     const h = height * (0.06 + r() * 0.06);
-    const s = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m);
+    const s = new THREE.Mesh(tiled(w, h), m);
     s.position.y = y + h / 2;
     g.add(s);
     const trim = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, h * 0.08, w * 1.04), brass());
@@ -322,6 +372,7 @@ export function skyline(center: THREE.Vector3, inner: number, outer: number, cou
     t.rotation.y = Math.floor(r() * 4) * (Math.PI / 2);
     g.add(t);
   }
+  freeze(g, false);
   return g;
 }
 
@@ -370,9 +421,6 @@ export function airship(): { group: THREE.Group; ring: THREE.Mesh; deckY: number
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.05;
   g.add(ring);
-  const fireLight = new THREE.PointLight(0xff7a2a, 10, 10, 1.6);
-  fireLight.position.y = 0.4;
-  g.add(fireLight);
   return { group: g, ring, deckY: 0.36 };
 }
 
@@ -427,12 +475,13 @@ export function sky(top: number, horizon: number, bottom: number): THREE.Mesh {
 /** Renderer with the colour pipeline every view shares. */
 export function makeRenderer(canvas?: HTMLCanvasElement): THREE.WebGLRenderer {
   const r = new THREE.WebGLRenderer({ antialias: true, canvas, powerPreference: 'high-performance' });
-  r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const q = gfx();
+  r.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio));
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
   r.toneMappingExposure = 0.95;
-  r.shadowMap.enabled = true;
-  r.shadowMap.type = THREE.PCFSoftShadowMap;
+  r.shadowMap.enabled = q.shadows;
+  r.shadowMap.type = q.level === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   return r;
 }
 
@@ -538,7 +587,7 @@ export function airTraffic(center: THREE.Vector3, count: number, radius: number,
   const r = rng(seed);
   const ships: { mesh: THREE.Group; speed: number; dir: THREE.Vector3 }[] = [];
   for (let i = 0; i < count; i++) {
-    const mesh = dirigible(seed * 10 + i, r() > 0.45 ? 'zeppelin' : 'blimp');
+    const mesh = freeze(dirigible(seed * 10 + i, r() > 0.45 ? 'zeppelin' : 'blimp'), false) as THREE.Group;
     const a = r() * Math.PI * 2;
     const d = radius * (0.4 + r() * 0.6);
     mesh.position.set(center.x + Math.cos(a) * d, yMin + r() * (yMax - yMin), center.z + Math.sin(a) * d);
