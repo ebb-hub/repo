@@ -146,6 +146,8 @@ export class BaseView {
   private slotPicker: GearSlot | null = null;
   /** The soldier whose gear is open on the squad screen. */
   private ssGear: string | null = null;
+  /** The project picked in the Workshop tree. */
+  private rsSelected: string | null = null;
   private armoryTab: ArmoryTab = 'all';
   /** Show only items this soldier can use ('' for everything). */
   private armoryFor = '';
@@ -167,22 +169,33 @@ export class BaseView {
     tip.className = 'who-tip';
     document.body.appendChild(tip);
     root.addEventListener('mouseover', (e) => {
-      const row = (e.target as HTMLElement).closest('.shop-row, .insp-who');
-      const pop = row?.querySelector('.who-pop');
-      const anchor = row?.querySelector('.who-count') as HTMLElement | null;
-      if (!pop || !anchor || row!.classList.contains('insp-who')) {
+      const row = (e.target as HTMLElement).closest('.shop-row, .insp-who, .rs-node');
+      const pop = row?.querySelector('.who-pop, .rs-pop');
+      if (!row || !pop || row.classList.contains('insp-who')) {
         tip.style.display = 'none';
         return;
       }
+      const node = row.classList.contains('rs-node');
+      const anchor = (node ? row.querySelector('.rs-medal') : row.querySelector('.who-count')) as HTMLElement | null;
+      if (!anchor) return;
+      tip.className = node ? 'who-tip rs-tip' : 'who-tip';
       tip.innerHTML = pop.innerHTML;
       tip.style.display = 'block';
       const a = anchor.getBoundingClientRect();
       const t = tip.getBoundingClientRect();
-      const left = Math.max(8, Math.min(a.right - t.width, window.innerWidth - t.width - 8));
-      const below = a.bottom + 6;
-      const top = below + t.height > window.innerHeight - 8 ? Math.max(8, a.top - t.height - 6) : below;
-      tip.style.left = `${left}px`;
-      tip.style.top = `${top}px`;
+      let left: number;
+      let top: number;
+      if (node) {
+        // Beside the node, on whichever side has room.
+        left = a.right + 10 + t.width < window.innerWidth - 8 ? a.right + 10 : a.left - t.width - 10;
+        top = Math.min(Math.max(8, a.top - 10), window.innerHeight - t.height - 8);
+      } else {
+        left = Math.min(a.right - t.width, window.innerWidth - t.width - 8);
+        const below = a.bottom + 6;
+        top = below + t.height > window.innerHeight - 8 ? a.top - t.height - 6 : below;
+      }
+      tip.style.left = `${Math.max(8, left)}px`;
+      tip.style.top = `${Math.max(8, top)}px`;
     });
     root.addEventListener('mouseleave', () => (tip.style.display = 'none'));
     root.addEventListener('click', () => (tip.style.display = 'none'), true);
@@ -964,49 +977,104 @@ export class BaseView {
     const matBar = Object.entries(MATERIALS)
       .map(([id, m]) => `<span class="mat${mats[id] ? '' : ' none'}" title="${esc(m.name)}: ${esc(m.description)}"><i>${m.icon}</i><b>${mats[id] ?? 0}</b><small>${esc(m.name)}</small></span>`)
       .join('');
-    const card = (r: ResearchDef) => {
+
+    // Story-gated projects show as unknown until the story offers them, so the tree doesn't spoil the plot.
+    const hidden = (r: ResearchDef) => {
+      if (!r.requiresFlag) return false;
       const st = researchStatus(c, r);
-      const rivals = RESEARCH.filter((x) => r.excludes?.includes(x.id) || x.excludes?.includes(r.id)).map((x) => x.name);
-      const unlocks = r.unlocks?.length ? `<div class="rs-unlocks">${r.unlocks.map((u) => `<span>${esc(ITEMS[u]?.name ?? u)}</span>`).join('')}</div>` : '';
-      const needs = st.needs.length ? `<ul class="rs-needs">${st.needs.map((n) => `<li class="${n.ok ? 'ok' : 'no'}">${n.ok ? '✓' : '✗'} ${esc(n.text)}</li>`).join('')}</ul>` : '';
-      const tag =
-        st.state === 'done' ? '<em class="rs-tag done">Complete</em>'
-        : st.state === 'active' ? '<em class="rs-tag active">In progress</em>'
-        : st.state === 'closed' ? `<em class="rs-tag closed">Closed: you chose ${esc(st.closedBy!)}</em>`
-        : st.state === 'locked' ? '<em class="rs-tag locked">Locked</em>' : '';
-      const fund =
-        st.state === 'open'
-          ? `<button class="link-btn" data-act="research" data-id="${r.id}" ${activeDef || c.crowns < r.cost ? 'disabled' : ''}>Fund ⚜${r.cost}</button>`
-          : '';
-      return `<div class="rs-card ${st.state}">
-        <div class="rs-head"><b>${esc(r.name)}</b>${tag}</div>
-        <small>${esc(r.description)}</small>
-        ${unlocks}
-        ${rivals.length && st.state !== 'done' && st.state !== 'closed' ? `<div class="rs-either">Either/or: funding this closes off ${esc(rivals.join(', '))}</div>` : ''}
-        ${needs}
-        <div class="rs-foot"><span class="muted">⚜${r.cost} · ${r.duration} mission${r.duration > 1 ? 's' : ''}</span>${fund}</div>
-      </div>`;
+      return st.state === 'locked' && !st.needs.some((n) => n.ok && n.text.startsWith('Story'));
     };
-    const TIER = ['', 'Contacts', 'Salvage', 'Allegiances', 'Monster Parts'];
-    const cols = ([1, 2, 3, 4] as const)
-      .map((t) => {
-        // Story-gated branches stay hidden until the story has offered them or one is chosen, so the tree doesn't spoil the plot.
-        const list = RESEARCH.filter((r) => r.tier === t).filter((r) => {
-          const st = researchStatus(c, r);
-          return !r.requiresFlag || st.state !== 'locked' || st.needs.some((n) => n.ok && n.text.startsWith('Story'));
-        });
-        const hidden = RESEARCH.filter((r) => r.tier === t).length - list.length;
-        return `<div class="rs-col"><h3><span>Tier ${t}</span>${TIER[t]}</h3>${list.map(card).join('')}${
-          hidden ? `<div class="rs-hidden">${hidden} more project${hidden > 1 ? 's' : ''} depend on choices you haven’t made yet.</div>` : ''
-        }</div>`;
-      })
-      .join('');
+    const rivalsOf = (r: ResearchDef) => RESEARCH.filter((x) => r.excludes?.includes(x.id) || x.excludes?.includes(r.id));
+    const pos = (id: string) => RS_LAYOUT[id] ?? [0, 0];
+    const X = (col: number) => col * RS_PITCH_X + RS_PITCH_X / 2;
+    const Y = (row: number) => row * RS_PITCH_Y + 60;
+    const R = 24;
+
+    // Prerequisite lines run down from each parent, across, and down into the child.
+    const lines: string[] = [];
+    for (const r of RESEARCH) {
+      const [cx, cy] = pos(r.id);
+      for (const pid of r.requires ?? []) {
+        const [px, py] = pos(pid);
+        const x1 = X(px), y1 = Y(py) + R, x2 = X(cx), y2 = Y(cy) - R;
+        const mid = y2 - 16;
+        const lit = c.research.done.includes(pid);
+        lines.push(`<path class="rs-line${lit ? ' lit' : ''}" d="M${x1} ${y1} V${mid} H${x2} V${y2}"/>`);
+      }
+    }
+    // Either/or links: red for a rival project, gold for a story fork. Drawn between neighbours on the same row.
+    const pairs = new Set<string>();
+    const fork = (a: string, b: string, kind: 'rival' | 'story') => {
+      const key = [a, b].sort().join('|');
+      if (pairs.has(key)) return;
+      pairs.add(key);
+      const [ax, ay] = pos(a), [bx] = pos(b);
+      const [l, rr] = ax < bx ? [ax, bx] : [bx, ax];
+      const y = Y(ay);
+      const x1 = X(l) + R + 4, x2 = X(rr) - R - 4;
+      lines.push(`<path class="rs-fork ${kind}" d="M${x1} ${y} H${x2}"/>`);
+      const mx = (x1 + x2) / 2;
+      lines.push(`<g class="rs-fork-mark ${kind}" transform="translate(${mx} ${y})"><rect x="-7" y="-7" width="14" height="14" transform="rotate(45)"/><text y="4" text-anchor="middle">${kind === 'rival' ? '✕' : '?'}</text></g>`);
+    };
+    for (const r of RESEARCH) for (const x of rivalsOf(r)) if (pos(x.id)[1] === pos(r.id)[1] && Math.abs(pos(x.id)[0] - pos(r.id)[0]) === 1) fork(r.id, x.id, 'rival');
+    for (const [a, b] of RS_STORY_FORKS) fork(a, b, 'story');
+
+    const nodes = RESEARCH.map((r) => {
+      const [col, row] = pos(r.id);
+      const style = `left:${X(col)}px;top:${Y(row) - R}px`;
+      if (hidden(r)) {
+        return `<div class="rs-node unknown" style="${style}"><div class="rs-medal">?</div><div class="rs-name">Unknown</div>
+          <div class="rs-pop"><b>Unknown project</b><p>This branch opens up through a story choice you haven’t made yet.</p></div></div>`;
+      }
+      const st = researchStatus(c, r);
+      const rivals = rivalsOf(r);
+      const pop = `<b>${esc(r.name)}</b>
+        <em class="rs-state ${st.state}">${RS_STATE_LABEL[st.state]}${st.state === 'closed' ? `: you chose ${esc(st.closedBy!)}` : ''}</em>
+        <p>${esc(r.description)}</p>
+        ${st.needs.length ? `<h4>Needs</h4><ul class="rs-needs">${st.needs.map((n) => `<li class="${n.ok ? 'ok' : 'no'}">${n.ok ? '✓' : '✗'} ${esc(n.text)}</li>`).join('')}</ul>` : ''}
+        ${r.unlocks?.length ? `<h4>Gives you</h4><div class="rs-unlocks">${r.unlocks.map((u) => `<span>${esc(ITEMS[u]?.name ?? u)}</span>`).join('')}</div>` : ''}
+        ${rivals.length && st.state !== 'done' && st.state !== 'closed' ? `<div class="rs-either">Either/or: funding this closes off ${esc(rivals.map((x) => x.name).join(', '))}</div>` : ''}
+        <div class="rs-cost">⚜${r.cost} · ${r.duration} mission${r.duration > 1 ? 's' : ''}</div>`;
+      const pct = st.state === 'active' ? (c.research.active!.progress / r.duration) * 100 : 0;
+      return `<button class="rs-node ${st.state}${this.rsSelected === r.id ? ' sel' : ''}${r.requiresFlag ? ' story' : ''}" style="${style}" data-act="rs-select" data-id="${r.id}">
+        <div class="rs-medal"${st.state === 'active' ? ` style="--pct:${pct}%"` : ''}>${RS_ICON[r.id] ?? '◆'}</div>
+        <div class="rs-name">${esc(r.name)}</div>
+        <div class="rs-pop">${pop}</div></button>`;
+    }).join('');
+
+    const cols = Math.max(...Object.values(RS_LAYOUT).map(([x]) => x)) + 1;
+    const rows = Math.max(...Object.values(RS_LAYOUT).map(([, y]) => y)) + 1;
+    const w = cols * RS_PITCH_X;
+    const h = rows * RS_PITCH_Y + 12;
+    const bands = RS_BANDS.map(([label, from, to]) => `<div class="rs-band" style="left:${from * RS_PITCH_X + 3}px;width:${(to - from + 1) * RS_PITCH_X - 6}px">${esc(label)}</div>`).join('');
+
+    // The selected project, with its Fund button: tap a node to pick it, which also works on touch screens.
+    const sel = RESEARCH.find((r) => r.id === this.rsSelected && !hidden(r));
+    let detail = '<p class="muted rs-detail-empty">Hover a project to see what it needs and gives you. Click it to select it.</p>';
+    if (sel) {
+      const st = researchStatus(c, sel);
+      const fund = st.state === 'open'
+        ? `<button class="deco-btn" data-act="research" data-id="${sel.id}" ${activeDef || c.crowns < sel.cost ? 'disabled' : ''}>Fund ⚜${sel.cost}</button>${activeDef ? '<small class="muted">Finish the current project first.</small>' : c.crowns < sel.cost ? '<small class="muted">Not enough crowns.</small>' : ''}`
+        : '';
+      detail = `<div class="rs-detail-medal ${st.state}">${RS_ICON[sel.id] ?? '◆'}</div>
+        <div class="rs-detail-body"><b>${esc(sel.name)}</b> <em class="rs-state ${st.state}">${RS_STATE_LABEL[st.state]}${st.state === 'closed' ? `: you chose ${esc(st.closedBy!)}` : ''}</em>
+          <p>${esc(sel.description)}</p>
+          ${st.needs.length ? `<ul class="rs-needs inline">${st.needs.map((n) => `<li class="${n.ok ? 'ok' : 'no'}">${n.ok ? '✓' : '✗'} ${esc(n.text)}</li>`).join('')}</ul>` : ''}
+          ${sel.unlocks?.length ? `<div class="rs-unlocks">${sel.unlocks.map((u) => `<span>${esc(ITEMS[u]?.name ?? u)}</span>`).join('')}</div>` : ''}</div>
+        <div class="rs-detail-fund"><span class="muted">⚜${sel.cost} · ${sel.duration} mission${sel.duration > 1 ? 's' : ''}</span>${fund}</div>`;
+    }
+
     return `<h1 class="room-title">Workshop</h1>
-      <p class="room-sub">Projects advance one step per mission, one at a time. Most need victories, earlier projects and salvage from operations, and some are either/or. Story choices open different branches.</p>
+      <p class="room-sub">Projects advance one step per mission, one at a time. Lines show what each project builds on. A red ✕ marks rival projects where funding one closes the other, and a gold ? marks a fork your story choices decide.</p>
       ${activeDef ? `<section class="panel"><h2>In progress</h2><div class="project"><div><b>${esc(activeDef.name)}</b><small>${esc(activeDef.description)}</small></div>
         <div class="progress"><i style="width:${(c.research.active!.progress / activeDef.duration) * 100}%"></i></div><small class="muted">${c.research.active!.progress}/${activeDef.duration} missions</small></div></section>` : ''}
-      <section class="panel"><h2>Salvage</h2><div class="mat-bar">${matBar}</div><p class="muted">Every won operation brings home the enemy faction’s salvage. Great monsters drop rare parts.</p></section>
-      <div class="rs-tree">${cols}</div>`;
+      <div class="mat-bar compact" title="Salvage: every won operation brings home the enemy faction’s salvage. Great monsters drop rare parts.">${matBar}</div>
+      <div class="rs-scroll"><div class="rs-tree2" style="width:${w}px;height:${h}px">
+        ${bands}
+        <svg class="rs-lines" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${lines.join('')}</svg>
+        ${nodes}
+      </div></div>
+      <section class="panel rs-detail">${detail}</section>`;
   }
 
   private recruitsHtml(): string {
@@ -1282,6 +1350,9 @@ export class BaseView {
       case 'inspect':
         this.inspect = id;
         break;
+      case 'rs-select':
+        this.rsSelected = id;
+        break;
       case 'inspect-close':
         this.inspect = null;
         break;
@@ -1300,6 +1371,44 @@ export class BaseView {
     this.render();
   }
 }
+
+// ------------------------------------------------------------ Workshop tree layout
+
+const RS_PITCH_X = 104;
+const RS_PITCH_Y = 112;
+/** Where each project sits in the tree: [column, row]. Rows go down as projects build on each other. */
+const RS_LAYOUT: Record<string, [number, number]> = {
+  cannith_forgecraft: [1, 0], cannith_rifling: [0, 1], karrnathi_salvage: [2, 1],
+  aberrant_grafting: [0, 2], elemental_binding: [1, 2], titan_plating: [2, 2],
+  warded_cloth: [4, 0], silver_consecration: [3, 1], dragonshard_focus: [4, 1], shard_wardings: [5, 1],
+  flame_armoury: [3, 2], pyre_plunder: [4, 2],
+  airship_berth: [5, 2], galleon_berth: [5, 3],
+  sarlonan_smiths: [6, 0], moon_forging: [6, 1],
+  field_medicine: [7, 0], tharashk_contacts: [7, 1],
+  aurum_contracts: [6, 2], phiarlan_shadows: [7, 2],
+};
+/** Pairs the story decides between: only one of each will ever open. */
+const RS_STORY_FORKS: [string, string][] = [
+  ['flame_armoury', 'pyre_plunder'],
+  ['dragonshard_focus', 'shard_wardings'],
+  ['aurum_contracts', 'phiarlan_shadows'],
+];
+/** Faint labels over the tree's branches: [label, first column, last column]. */
+const RS_BANDS: [string, number, number][] = [
+  ['House Cannith', 0, 2],
+  ['Wards & Faith', 3, 5],
+  ['Blades', 6, 6],
+  ['Contacts', 7, 7],
+];
+const RS_ICON: Record<string, string> = {
+  cannith_forgecraft: '⚒', field_medicine: '✚', sarlonan_smiths: '⚔', warded_cloth: '✦',
+  cannith_rifling: '⌖', karrnathi_salvage: '☠', silver_consecration: '✠', tharashk_contacts: '⚖',
+  flame_armoury: '☀', pyre_plunder: '♨', aurum_contracts: '♛', phiarlan_shadows: '☾',
+  dragonshard_focus: '◆', shard_wardings: '✧', moon_forging: '☽',
+  aberrant_grafting: '✺', elemental_binding: '☄', titan_plating: '⛨',
+  airship_berth: '⚓', galleon_berth: '⚑',
+};
+const RS_STATE_LABEL: Record<string, string> = { done: 'Complete', active: 'In progress', open: 'Available', locked: 'Locked', closed: 'Closed' };
 
 function itemLine(it: ItemDef): string {
   return `<span class="item"><b style="color:${RARITY_COLOR[it.rarity]}">${esc(it.name)}</b><small>${esc(describeItem(it))}</small></span>`;
