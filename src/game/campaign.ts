@@ -60,11 +60,11 @@ export const RECRUIT_COST = 60;
 const SAVE_KEY = 'sharn-tactics-campaign-v1';
 
 /** Gear for sale in the quartermaster from the start. Research adds more. */
-export const BASE_SHOP = ['pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes'];
+export const BASE_SHOP = ['shield', 'pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes'];
 
 export const RESEARCH: ResearchDef[] = [
-  { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour, precision arbalests, and long rifles.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow', 'long_rifle'] },
-  { id: 'warded_cloth', name: 'Warded Cloth', description: 'Abjuration-lined coats for the whole squad.', cost: 100, duration: 2, unlocks: ['warded_coat'] },
+  { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour, precision arbalests, and long rifles.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow', 'long_rifle', 'tower_shield'] },
+  { id: 'warded_cloth', name: 'Warded Cloth', description: 'Abjuration-lined coats for the whole squad.', cost: 100, duration: 2, unlocks: ['warded_coat', 'warded_shield'] },
   { id: 'karrnathi_salvage', name: 'Karrnathi Salvage', description: 'Reverse-engineer the Emerald Claw’s war gear.', cost: 120, duration: 2, unlocks: ['karrnathi_glaive', 'karrnathi_plate'], requires: 'cannith_forgecraft' },
   { id: 'dragonshard_focus', name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands and rods.', cost: 160, duration: 3, unlocks: ['dragonshard_wand'], requires: 'warded_cloth' },
   { id: 'field_medicine', name: 'Jorasco Field Medicine', description: 'House Jorasco healers patch up our wounded faster. Injuries last one mission less.', cost: 90, duration: 1 },
@@ -216,28 +216,44 @@ export function sell(c: Campaign, index: number): void {
 }
 
 /** Swaps an item from the stores onto a soldier, returning the old one to the stores. */
-export function equip(c: Campaign, soldierId: string, index: number): void {
+export function equip(c: Campaign, soldierId: string, index: number): string | null {
   const s = c.soldiers.find((x) => x.id === soldierId);
   const id = c.inventory[index];
   const item = id ? ITEMS[id] : undefined;
-  if (!s || !item) return;
+  if (!s || !item) return 'Nothing to equip';
+  const clash = handsClash(s, item);
+  if (clash) return clash;
   c.inventory.splice(index, 1);
   const slot = gearSlot(item);
   const old = s[slot];
   if (old && old !== 'unarmed') c.inventory.push(old);
   s[slot] = id;
+  return null;
 }
 
-export type GearSlot = 'ranged' | 'melee' | 'armor';
+/** A shield needs a free hand: it can't be carried with a two-handed weapon, and vice versa. */
+export function handsClash(s: Soldier, item: ItemDef): string | null {
+  if (item.slot === 'shield') {
+    const big = [s.ranged, s.melee].map((w) => (w ? ITEMS[w] : undefined)).find((w) => w?.slot === 'weapon' && w.twoHanded);
+    return big ? `${big.name} needs both hands. Remove it before taking a shield.` : null;
+  }
+  if (item.slot === 'weapon' && item.twoHanded && s.shield) {
+    // Swapping out the same slot's weapon doesn't help: the shield is the problem.
+    return `${item.name} needs both hands. Remove the shield first.`;
+  }
+  return null;
+}
+
+export type GearSlot = 'ranged' | 'melee' | 'armor' | 'shield';
 export function gearSlot(item: ItemDef): GearSlot {
-  return item.slot === 'armor' ? 'armor' : weaponSlot(item);
+  return item.slot === 'armor' ? 'armor' : item.slot === 'shield' ? 'shield' : weaponSlot(item);
 }
 
 /** Takes an item off and returns it to the stores. Bare fists just vanish. */
 export function unequip(c: Campaign, soldierId: string, slot: GearSlot): void {
   const s = c.soldiers.find((x) => x.id === soldierId);
   if (!s || !s[slot]) return;
-  if (slot !== 'armor' && !(s.ranged && s.melee)) return; // keep at least one weapon
+  if ((slot === 'ranged' || slot === 'melee') && !(s.ranged && s.melee)) return; // keep at least one weapon
   if (s[slot] !== 'unarmed') c.inventory.push(s[slot]!);
   s[slot] = null;
 }

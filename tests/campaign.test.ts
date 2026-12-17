@@ -293,3 +293,21 @@ describe('gunslinger', () => {
     expect(buildTemplate(s).subclass).toBe('gunslinger');
   });
 });
+
+describe('shields', () => {
+  it('add defense and block two-handed weapons', async () => {
+    const { handsClash } = await import('../src/game/campaign');
+    const p = newSoldier('p', 'P', 'paladin', 'sage');
+    expect(p.shield).toBe('shield');
+    const withShield = computeStats(p).defense;
+    p.shield = null;
+    expect(computeStats(p).defense).toBe(withShield - 10);
+    p.shield = 'shield';
+    expect(handsClash(p, ITEMS.greataxe)).toMatch(/both hands/);
+    expect(handsClash(p, ITEMS.longsword)).toBeNull();
+    const f = newSoldier('f', 'F', 'fighter', 'sage');
+    expect(handsClash(f, ITEMS.shield)).toMatch(/both hands/); // repeating crossbow
+    f.ranged = 'hand_crossbow';
+    expect(handsClash(f, ITEMS.shield)).toBeNull();
+  });
+});

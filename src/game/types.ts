@@ -106,6 +106,8 @@ export interface UnitTemplate {
   seed?: string;
   /** Soldiers: race id, which changes the figure too. */
   race?: string;
+  /** Soldiers: carries a shield (shown on the figure). */
+  shield?: boolean;
   /** Melee reach in tiles (default 1 = 5 ft; 2 = 10 ft for reach weapons and Bugbears). */
   reach?: number;
   /** Soldiers: the primary class's subclass id, shown on the figure. */

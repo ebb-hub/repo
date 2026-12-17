@@ -54,7 +54,7 @@ export interface ClassRules {
   expertise?: [Skill, number][];
   spell?: Ability;
   /** Starting weapons in each slot. */
-  kit: { ranged: string | null; melee: string | null };
+  kit: { ranged: string | null; melee: string | null; shield?: string };
   /** Class levels that grant an Ability Score Improvement or a feat. */
   asi: number[];
 }
@@ -82,7 +82,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
     armor: ['light', 'medium'], shields: true, weapons: ['simple'],
     multi: { armor: ['light', 'medium'], weapons: [], skills: 0 },
     skills: ['Religion', 'Insight'],
-    spell: 'wis', kit: { ranged: 'sacred_flame', melee: 'mace' }, asi: ASI,
+    spell: 'wis', kit: { ranged: 'sacred_flame', melee: 'mace', shield: 'shield' }, asi: ASI,
   },
   druid: {
     priority: ['wis', 'con', 'dex', 'int', 'cha', 'str'],
@@ -110,7 +110,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
     armor: ['light', 'medium', 'heavy'], shields: true, weapons: ['simple', 'martial'],
     multi: { armor: ['light', 'medium'], weapons: ['simple', 'martial'], skills: 0 },
     skills: ['Athletics', 'Religion'],
-    spell: 'cha', kit: { ranged: 'javelins', melee: 'longsword' }, asi: ASI,
+    spell: 'cha', kit: { ranged: 'javelins', melee: 'longsword', shield: 'shield' }, asi: ASI,
   },
   ranger: {
     priority: ['dex', 'wis', 'con', 'str', 'int', 'cha'],

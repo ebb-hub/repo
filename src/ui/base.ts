@@ -11,6 +11,7 @@ import {
   buy,
   equip,
   gearSlot,
+  handsClash,
   recruit,
   saveCampaign,
   sell,
@@ -405,15 +406,15 @@ export class BaseView {
       .join('');
     const flags = st.flags.map((f) => `<li>${esc(FLAG_TEXT[f])}</li>`).join('');
     const p = st.prof;
-    const SLOT_NAME: Record<GearSlot, string> = { ranged: 'Ranged weapon', melee: 'Melee weapon', armor: 'Armor' };
+    const SLOT_NAME: Record<GearSlot, string> = { ranged: 'Ranged weapon', melee: 'Melee weapon', armor: 'Armor', shield: 'Shield' };
     const slot = (kind: GearSlot, id: string | null) => {
       const item = id ? ITEMS[id] : null;
       const ok = !item || canUse(s, item, p);
-      const removable = item && (kind === 'armor' || (s.ranged && s.melee));
+      const removable = item && (kind === 'armor' || kind === 'shield' || (s.ranged && s.melee));
       return `<div class="slot${ok ? '' : ' nonprof'}">
         <div class="slot-kind">${SLOT_NAME[kind]}</div>
         ${item ? `<b style="color:${RARITY_COLOR[item.rarity]}">${esc(item.name)}</b><small>${esc(describeItem(item))}</small>` : '<b>Empty</b>'}
-        ${ok ? '' : `<small class="warn">Not proficient: ${item!.slot === 'armor' ? '-15 aim and -1 move' : '-20 aim'}</small>`}
+        ${ok ? '' : `<small class="warn">Not proficient: ${item!.slot === 'armor' ? '-15 aim and -5 ft move' : item!.slot === 'shield' ? '-15 aim' : '-20 aim'}</small>`}
         <div class="slot-btns"><button class="link-btn" data-act="pick-slot" data-id="${kind}">Change</button>${
           removable ? `<button class="link-btn" data-act="unequip" data-id="${kind}">Remove</button>` : ''
         }</div>
@@ -426,12 +427,13 @@ export class BaseView {
           .map((id, i) => [ITEMS[id], i] as const)
           .filter(([it]) => it && gearSlot(it) === this.slotPicker)
           .sort(([a], [b]) => Number(canUse(s, b, p)) - Number(canUse(s, a, p)))
-          .map(
-            ([it, i]) =>
-              `<button class="item-row${canUse(s, it, p) ? '' : ' nonprof'}" data-act="equip" data-id="${i}">${itemLine(it)}${
-                canUse(s, it, p) ? '<span class="prof-ok">Proficient</span>' : '<span class="prof-no">Not proficient</span>'
-              }</button>`,
-          )
+          .map(([it, i]) => {
+            const clash = handsClash(s, it);
+            if (clash) return `<div class="item-row nonprof" title="${esc(clash)}">${itemLine(it)}<span class="prof-no">${esc(clash)}</span></div>`;
+            return `<button class="item-row${canUse(s, it, p) ? '' : ' nonprof'}" data-act="equip" data-id="${i}">${itemLine(it)}${
+              canUse(s, it, p) ? '<span class="prof-ok">Proficient</span>' : '<span class="prof-no">Not proficient</span>'
+            }</button>`;
+          })
           .join('') || '<p class="muted">Nothing suitable in the stores. Buy gear in the Armory or take it from the enemy.</p>'
       }<button class="link-btn" data-act="pick-slot" data-id="">Close</button></div>`;
     const attack = (label: string, a: AttackProfile | null) =>
@@ -499,7 +501,7 @@ export class BaseView {
       <div class="scores">${scores}<div class="score pb" title="Proficiency bonus"><small>PROF</small><b>+${st.profBonus}</b><em>bonus</em></div></div>
       <div class="stats">${stat('HP', st.hp)}${stat('Defense', st.defense)}${stat('Move', `${st.mobility * 5} ft`)}${stat('Sight', `${st.sight * 5} ft`)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
       <div class="attacks">${attack('Ranged attack', st.ranged)}${attack('Melee attack', st.melee)}</div>
-      <div class="slots three">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('armor', s.armor)}</div>
+      <div class="slots four">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('shield', s.shield)}${slot('armor', s.armor)}</div>
       ${loadoutHtml}
       ${picker || ''}
       ${raceHtml}
@@ -957,7 +959,10 @@ export class BaseView {
         this.slotPicker = (id || null) as GearSlot | null;
         break;
       case 'equip':
-        if (this.selectedSoldier) equip(c, this.selectedSoldier, Number(id));
+        if (this.selectedSoldier) {
+          const msg = equip(c, this.selectedSoldier, Number(id));
+          if (msg) this.flash = msg;
+        }
         this.slotPicker = null;
         this.save();
         this.cb.onChange?.();

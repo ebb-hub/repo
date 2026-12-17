@@ -30,6 +30,21 @@ export interface WeaponDef {
   polearm?: boolean;
   /** D&D reach: melee attacks out to 10 ft (2 tiles). */
   reach?: boolean;
+  /** Needs both hands: can't be carried with a shield. */
+  twoHanded?: boolean;
+}
+
+export interface ShieldDef {
+  id: string;
+  slot: 'shield';
+  name: string;
+  rarity: Rarity;
+  value: number;
+  defense: number;
+  /** A ward that starts every battle on the bearer. */
+  ward?: number;
+  mobility?: number;
+  description: string;
 }
 
 export interface ArmorDef {
@@ -47,11 +62,14 @@ export interface ArmorDef {
   category: ArmorCategory;
 }
 
-export type ItemDef = WeaponDef | ArmorDef;
+export type ItemDef = WeaponDef | ArmorDef | ShieldDef;
 
 // Categories follow D&D: [proficiency group, ability score]. Filled in from WEAPON_TAGS below.
 const w = (id: string, name: string, rarity: Rarity, value: number, melee: boolean, damage: [number, number], range: number, crit: number, aim: number, description: string, extra: Partial<WeaponDef> = {}): WeaponDef => ({
   id, slot: 'weapon', name, rarity, value, melee, damage, range: melee ? 1.5 : range, crit, aim, description, prof: 'simple', stat: melee ? 'str' : 'dex', ...extra,
+});
+const s = (id: string, name: string, rarity: Rarity, value: number, defense: number, description: string, extra: Partial<ShieldDef> = {}): ShieldDef => ({
+  id, slot: 'shield', name, rarity, value, defense, description, ...extra,
 });
 const a = (id: string, name: string, rarity: Rarity, value: number, hp: number, defense: number, mobility: number, description: string, extra: Partial<ArmorDef> = {}): ArmorDef => ({
   id, slot: 'armor', name, rarity, value, hp, defense, mobility, description, category: 'light', ...extra,
@@ -106,6 +124,9 @@ const LIST: ItemDef[] = [
   a('claw_cloak', 'Emerald Claw Cloak', 'rare', 80, 1, 10, 1, 'Light, dark, and quick.'),
   a('flamewarded_mail', 'Flamewarded Mail', 'epic', 180, 4, 20, 0, 'Silver-washed mail that turns aside blows.', { flag: 'unstoppable' }),
   a('aurum_silks', 'Aurum Silks', 'rare', 110, 2, 15, 0, 'Concordian evening wear with hidden steel.', { aim: 5 }),
+  s('shield', 'Shield', 'common', 15, 10, 'A steel heater shield. Needs a free hand: no two-handed weapons.'),
+  s('tower_shield', 'Karrnathi Tower Shield', 'rare', 70, 15, 'A tall black-iron pavise. Heavy: -5 ft movement.', { mobility: -1 }),
+  s('warded_shield', 'Warded Buckler', 'rare', 90, 10, 'Abjuration glyphs flare to catch the first blow: starts each battle with a 2-point ward.', { ward: 2 }),
   a('chitin_armor', 'Symbiont Chitin', 'epic', 170, 6, 10, 0, 'A living Daelkyr carapace that knits your wounds.', { flag: 'regeneration' }),
 ];
 
@@ -161,6 +182,8 @@ const ARMOR_TAGS: Record<string, ArmorCategory> = {
 /** Light weapons make a nimble loadout; heavy ones hit harder but weigh you down. */
 const LIGHT = new Set(['pepperbox', 'dagger', 'shortsword', 'hand_crossbow', 'khyber_dagger', 'unarmed', 'aurum_rapier', 'rapier', 'shortbow']);
 const HEAVY = new Set(['long_rifle', 'greataxe', 'heavy_crossbow', 'karrnathi_glaive', 'cannith_crossbow', 'longbow', 'pf_longbow', 'daelkyr_bonebow', 'flame_lance']);
+/** D&D two-handed weapons: bows, heavy crossbows, great weapons, polearms, rifles. */
+const TWO_HANDED = new Set(['longbow', 'shortbow', 'pf_longbow', 'daelkyr_bonebow', 'heavy_crossbow', 'cannith_crossbow', 'repeating_crossbow', 'claw_crossbow', 'greataxe', 'karrnathi_glaive', 'flame_lance', 'long_rifle']);
 const REACH = new Set(['karrnathi_glaive', 'flame_lance']);
 const POLEARM = new Set(['karrnathi_glaive', 'flame_lance', 'quarterstaff']);
 for (const i of LIST) {
@@ -169,6 +192,7 @@ for (const i of LIST) {
     if (HEAVY.has(i.id)) i.weight = 'heavy';
     if (POLEARM.has(i.id)) i.polearm = true;
     if (REACH.has(i.id)) i.reach = true;
+    if (TWO_HANDED.has(i.id)) i.twoHanded = true;
   }
   if (i.slot === 'weapon' && WEAPON_TAGS[i.id]) {
     const [prof, stat, kind] = WEAPON_TAGS[i.id];
@@ -195,8 +219,16 @@ export function describeItem(i: ItemDef): string {
     if (i.aim) parts.push(`${i.aim > 0 ? '+' : ''}${i.aim} aim`);
     if (i.weight) parts.push(i.weight === 'heavy' ? 'heavy' : 'light');
     if (i.reach) parts.push('reach 10 ft');
+    if (i.twoHanded) parts.push('two-handed');
     if (i.onHit) parts.push(`inflicts ${i.onHit[0]}`);
     if (i.flag) parts.push(i.flag.replace('_', ' '));
+    return parts.join(' · ');
+  }
+  if (i.slot === 'shield') {
+    const parts = [`Shield`, `+${i.defense} def`];
+    if (i.ward) parts.push(`${i.ward}-point ward`);
+    if (i.mobility) parts.push(`${i.mobility * 5} ft move`);
+    parts.push('one hand');
     return parts.join(' · ');
   }
   const parts = [`${ARMOR_LABEL[i.category]} armor`, `+${i.hp} HP`, `+${i.defense} def`];

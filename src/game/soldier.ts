@@ -1,6 +1,6 @@
 import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, findTalent, type ClassDef, type Talent } from '../data/classes';
 import { BACKGROUND, BACKGROUNDS, CLASS_RULES, FEAT, FEATS, MAX_SCORE, SKILL_ABILITY, mod, profBonus, startingScores, type Ability, type FeatDef, type Scores, type Skill } from '../data/dnd';
-import { ITEMS, type ArmorCategory, type ArmorDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
+import { ITEMS, type ArmorCategory, type ArmorDef, type ShieldDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
 import { RACES, raceForId } from '../data/races';
 import type { AttackProfile, PassiveFlag, Stats, UnitTemplate } from './types';
 
@@ -31,6 +31,8 @@ export interface Soldier {
   ranged: string | null;
   melee: string | null;
   armor: string | null;
+  /** A shield in the off hand. Can't be carried with a two-handed weapon. */
+  shield: string | null;
   scores: Scores;
   feats: string[];
   /** A playable race (see data/races). */
@@ -94,7 +96,7 @@ export function newSoldier(id: string, name: string, classId: string, background
   const kit = CLASS_RULES[classId].kit;
   const s: Soldier = {
     id, name, classes: [{ classId, level: 1 }], talents: [], xp: 0,
-    ranged: kit.ranged, melee: kit.melee, armor: c.armor,
+    ranged: kit.ranged, melee: kit.melee, armor: c.armor, shield: kit.shield ?? null,
     scores: startingScores(classId), feats: [], race: raceForId(id), background,
     injured: 0, kills: 0, missions: 0,
   };
@@ -114,6 +116,7 @@ export function normalizeSoldier(s: Soldier): Soldier {
   s.scores ??= startingScores(first);
   s.feats ??= [];
   s.race ??= raceForId(s.id);
+  s.shield ??= null;
   if (!s.background) {
     s.background = backgroundFor(s.id);
     applyBackgroundScores(s);
@@ -189,6 +192,7 @@ export function proficiencies(s: Soldier): Proficiencies {
 
 export function canUse(s: Soldier, item: ItemDef, p = proficiencies(s)): boolean {
   if (item.slot === 'armor') return p.armor.has(item.category);
+  if (item.slot === 'shield') return p.shields;
   return p.weapons.has(item.prof) || p.extra.has(item.id);
 }
 
@@ -412,6 +416,8 @@ export function computeStats(s: Soldier): SoldierStats {
   const p = proficiencies(s);
   const armor = (ITEMS[s.armor ?? ''] as ArmorDef | undefined) ?? null;
   const armorProficient = !armor || p.armor.has(armor.category);
+  const shield = (ITEMS[s.shield ?? ''] as ShieldDef | undefined) ?? null;
+  const shieldProficient = !shield || p.shields;
   const lvl = totalLevel(s);
   const m = (a: Ability) => mod(s.scores[a]);
   const skill = (k: Skill) => (p.skills.get(k) === 'expert' ? 2 : p.skills.has(k) ? 1 : 0);
@@ -443,7 +449,8 @@ export function computeStats(s: Soldier): SoldierStats {
   if (has(s, 'shield_master')) defense += 5;
   if (loadout.includes('Nimble')) defense += 5;
 
-  let mobility = primary.base.mobility + (armor?.mobility ?? 0) - (armorProficient ? 0 : 1);
+  let mobility = primary.base.mobility + (armor?.mobility ?? 0) + (shield?.mobility ?? 0) - (armorProficient ? 0 : 1);
+  defense += shield?.defense ?? 0;
   if (has(s, 'mobile')) mobility += 1;
   if (has(s, 'athlete')) mobility += 1;
   if (has(s, 'charger')) mobility += 1;
@@ -454,7 +461,7 @@ export function computeStats(s: Soldier): SoldierStats {
   if (has(s, 'observant')) sight += 2;
   if (has(s, 'dungeon_delver')) sight += 2;
 
-  let shieldStart = 0;
+  let shieldStart = shield?.ward ?? 0;
   if (has(s, 'ritual_caster')) shieldStart += 2;
   if (has(s, 'shield_master')) shieldStart += 2;
   if (has(s, 'crafter')) shieldStart += 1;
@@ -500,6 +507,7 @@ export function computeStats(s: Soldier): SoldierStats {
     let aim = primary.base.aim + (lvl - 1) * 2 + (statMod - 2) * 4 + w.aim + (armor?.aim ?? 0) + stats.aim;
     if (!proficient) aim -= 20;
     if (!armorProficient) aim -= 15;
+    if (!shieldProficient) aim -= 15;
     if (has(s, 'lucky')) aim += 5;
     let bonus = (w.prof === 'focus' ? 0 : Math.floor(statMod / 2)) + stats.damage;
     let crit = w.crit + stats.crit + (has(s, 'lucky') ? 5 : 0);
@@ -588,6 +596,7 @@ export function buildTemplate(s: Soldier): UnitTemplate {
     seed: s.id,
     race: s.race,
     subclass: s.classes[0].subclass,
+    shield: !!s.shield,
     reach: 1 + (st.flags.includes('long_limbed') ? 1 : 0) + (st.melee?.weapon?.reach ? 1 : 0),
   };
 }

@@ -408,7 +408,7 @@ export function lookFor(u: Pick<Unit, 'template'> & { name?: string; soldierId?:
     }
     const outfit = t.armorCategory === 'medium' || t.armorCategory === 'heavy' ? 'ranger' : base.outfit;
     const seed = t.seed ?? u.soldierId ?? u.name ?? t.id;
-    const look: Look = { ...base, outfit, pieces, gear, props: propsForWeapon(t.weapon, base.props), cape: t.color, seed };
+    const look: Look = { ...base, outfit, pieces, gear, props: propsForWeapon(t.weapon, base.props, t.shield), cape: t.color, seed };
     if (badgeIndex !== undefined && badgeIndex >= 0) look.badge = badgeIndex;
     // Crossbows are carried at the ready.
     if (look.props.some((p) => /Crossbow|Pistol|Rifle/.test(p))) look.idle = 'Idle_Pistol';
@@ -448,9 +448,10 @@ function withRace(look: Look, raceId: string | undefined, seed: string): Look {
 }
 
 /** Soldiers can swap weapons, so the prop in hand follows what they actually carry. */
-function propsForWeapon(weapon: string, fallback: PropId[]): PropId[] {
+function propsForWeapon(weapon: string, fallback: PropId[], shield?: boolean): PropId[] {
   const w = weapon.toLowerCase();
-  const off = fallback.filter((p) => /Shield|Offhand|Spellbook/.test(p));
+  // Shields show only when the soldier actually carries one.
+  const off: PropId[] = [...fallback.filter((p) => /Offhand|Spellbook/.test(p)), ...(shield ? [fallback.find((p) => /Shield/.test(p)) ?? 'Round_Shield'] : [])];
   const main = (): PropId | null => {
     if (/unarmed|fist/.test(w)) return null;
     if (/longbow|shortbow|\bbow\b/.test(w)) return 'Longbow';
@@ -473,7 +474,7 @@ function propsForWeapon(weapon: string, fallback: PropId[]): PropId[] {
   };
   const m = main();
   const twoHanded = m === '2H_Crossbow' || m === 'Rifle' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Warhammer';
-  return [...(m ? [m] : []), ...(twoHanded ? [] : off)];
+  return [...(m ? [m] : []), ...(twoHanded && !shield ? [] : off)];
 }
 
 /** The clip that best fits how a unit attacks. */
