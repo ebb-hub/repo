@@ -2,11 +2,13 @@ import { ABILITIES } from '../data/abilities';
 import { scaleEnemy, ENEMIES, SUMMONS } from '../data/enemies';
 import type { MapDef } from '../data/maps';
 import { STATUSES } from '../data/statuses';
+import { PARTS } from '../data/bodyparts';
 import { CARDINALS, EIGHT_DIRS, Grid, chebyshev, dist, key, samePos } from './grid';
 import type {
   AbilityDef,
   AbilityId,
   BattleEvent,
+  BodyPart,
   Effect,
   HitChance,
   PassiveFlag,
@@ -47,6 +49,8 @@ interface AttackOpts {
   autoHit?: boolean;
   status?: [StatusId, number];
   from?: Pos;
+  /** Aimed shot: the body part targeted (ranged attacks only). */
+  part?: BodyPart;
 }
 
 /** Enemy groups used when a map is loaded without a mission (tests, quick play). */
@@ -341,6 +345,8 @@ export class Battle {
     };
     let cover: 0 | 1 | 2 = this.grid.coverAgainst(tgt.pos, from);
     add('Ability', opts.aim ?? 0);
+    const part = !opts.melee && opts.part && opts.part !== 'torso' ? PARTS[opts.part] : null;
+    if (part) add(`${part.name} shot`, part.aim);
     add('Status', this.statusSum(att, 'aim'));
     if (!opts.reaction && this.hasFlag(att, 'steady_aim') && !att.actedThisTurn) add('Steady aim', 10);
     if (this.hasFlag(att, 'executioner') && tgt.hp <= tgt.maxHp / 2) add('Wounded target', 15);
@@ -371,7 +377,7 @@ export class Battle {
     }
     chance = Math.max(1, Math.min(100, chance));
     const flanked = !opts.melee && cover === 0;
-    let crit = opts.reaction ? 0 : w.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit');
+    let crit = opts.reaction ? 0 : w.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit') + (part?.crit ?? 0);
     crit = Math.max(0, Math.min(100, crit));
     return { chance, crit, cover, flanked, breakdown };
   }
@@ -444,6 +450,7 @@ export class Battle {
         att.hp += 1;
         extra.push({ type: 'heal', unit: att.id, amount: 1, hpAfter: att.hp });
       }
+      if (tgt.hp > 0 && opts.part && !opts.melee) extra.push(...this.hitPart(tgt, opts.part, damage));
       if (tgt.hp > 0) {
         const onHit = this.profile(att, opts.melee).onHit;
         if (onHit) extra.push(...this.applyStatus(tgt, ...onHit));
@@ -473,6 +480,26 @@ export class Battle {
     ];
     events.push(...this.afterDamage(tgt, att));
     return events;
+  }
+
+  /** How much damage a body part takes before it is crippled. */
+  partLimit(u: Unit, part: BodyPart): number {
+    return Math.max(2, Math.ceil(u.maxHp * PARTS[part].share));
+  }
+
+  /** True once a part has been crippled. */
+  partCrippled(u: Unit, part: BodyPart): boolean {
+    return part !== 'torso' && (u.parts?.[part] ?? 0) >= this.partLimit(u, part);
+  }
+
+  /** Records aimed damage on a part and cripples it when it passes its limit. */
+  private hitPart(u: Unit, part: BodyPart, damage: number): BattleEvent[] {
+    const def = PARTS[part];
+    if (!def.cripple || this.partCrippled(u, part)) return [];
+    u.parts ??= {};
+    u.parts[part] = (u.parts[part] ?? 0) + damage;
+    if (!this.partCrippled(u, part)) return [];
+    return [...this.applyStatus(u, def.cripple, 99), { type: 'log', text: `${u.name}’s ${def.name.toLowerCase()} is crippled!` }];
   }
 
   /** Melee reach in tiles (1 tile = 5 ft): 5 ft, or 10 ft with a reach weapon or long limbs. */
@@ -641,7 +668,7 @@ export class Battle {
     return u.bonus > 0 && u.template.abilities.some((id) => ABILITIES[id]?.bonus && !this.cannotUse(u, id));
   }
 
-  useAbility(u: Unit, id: AbilityId, target?: Unit | Pos): BattleEvent[] {
+  useAbility(u: Unit, id: AbilityId, target?: Unit | Pos, part?: BodyPart): BattleEvent[] {
     if (this.cannotUse(u, id)) return [];
     const def = ABILITIES[id];
     const tUnit = target && 'id' in target ? target : undefined;
@@ -676,7 +703,7 @@ export class Battle {
             if (u.dead || tUnit.dead) break;
           }
           const dmg = (e.damage ?? 0) < 0 && id === 'offhand' && this.hasFlag(u, 'dual_wielder') ? 0 : e.damage;
-          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status }));
+          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status, part: e.melee ? undefined : part }));
           break;
         }
         case 'blast':

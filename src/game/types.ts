@@ -22,7 +22,13 @@ export type StatusId =
   | 'raging'
   | 'inspired'
   | 'frightened'
-  | 'poisoned';
+  | 'poisoned'
+  | 'concussed'
+  | 'disarmed'
+  | 'hobbled';
+
+/** Where an aimed shot lands. */
+export type BodyPart = 'torso' | 'head' | 'arms' | 'legs';
 
 export interface Status {
   id: StatusId;
@@ -120,6 +126,8 @@ export interface Unit {
   template: UnitTemplate;
   team: Team;
   pos: Pos;
+  /** Damage taken per body part from aimed shots; a part past its limit is crippled. */
+  parts?: Partial<Record<BodyPart, number>>;
   hp: number;
   maxHp: number;
   shield: number;

@@ -114,3 +114,25 @@ for an original setting before any public release.
    (also 6 for Fighters, 10 for Rogues). Rules data lives in `src/data/dnd.ts`
 6. ✅ Visual-novel story, "The Ninth Gate": a prologue and four chapters that play between missions as you win,
    a final story operation, and six endings decided by your choices (story data in `src/data/story.ts`)
+
+## Aimed shots
+
+Click an enemy to preview a ranged attack, then click it again to aim. The camera moves over the
+shooter's shoulder and the target shows four body parts (keys 1–4, Enter to fire, Esc to go back):
+
+| Part | Aim | Effect | Crippled when it takes… | Crippled effect |
+| --- | --- | --- | --- | --- |
+| Head | −20 | +25% crit | 30% of max HP | Concussed: −20 aim, −10 defense |
+| Torso | 0 | none | – | – |
+| Weapon arm | −10 | – | 35% of max HP | Disarmed: −25 aim, −2 damage |
+| Legs | −10 | – | 35% of max HP | Hobbled: half movement, −10 defense |
+
+## Battlefields, enemies and the campaign
+
+- Missions take place across Sharn: skybridges, rainy rooftops, streets with carriages and elemental carts,
+  airship docks, sewers, apartments, coffee houses, factories, temples and banks. Layouts are generated from
+  a seed stored in the mission, so a reload gives the same map.
+- Each faction has rank-and-file, elite and champion enemies. Enemy level follows the squad's average level.
+- Story operations gate the story: Foundry Breach, Cathedral Fire, Gilded Vault and Drowned Necropolis come
+  before the finale, which unlocks after 28 victories. Cathedral Fire opens a fifth squad seat and
+  Drowned Necropolis a sixth (Workshop research).

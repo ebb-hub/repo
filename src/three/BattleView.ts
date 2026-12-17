@@ -3,6 +3,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 import { ABILITIES } from '../data/abilities';
 import { ITEMS, RARITY_COLOR } from '../data/items';
 import { getMap } from '../game/mapgen';
+import { PARTS, PART_ORDER } from '../data/bodyparts';
 import { THEMES, type ThemeDef } from '../data/themes';
 import { coverFor, coverProp, gapMaterial, groundMaterial, interiorShell, rain, themeFloorTexture, themeWall } from './themes3d';
 import { takeEnemyTurn } from '../game/ai';
@@ -10,7 +11,7 @@ import { Battle } from '../game/battle';
 import type { BattleResult, Mission } from '../game/campaign';
 import { key, samePos } from '../game/grid';
 import { buildTemplate, type Soldier } from '../game/soldier';
-import type { AbilityId, BattleEvent, HitChance, Pos, Unit } from '../game/types';
+import type { AbilityId, BattleEvent, BodyPart, HitChance, Pos, Unit } from '../game/types';
 import { Hud } from '../ui/hud';
 import { COLORS, hex } from '../ui/theme';
 import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
@@ -126,6 +127,11 @@ export class BattleView {
   private beams: THREE.Mesh[] = [];
   private traffic: { group: THREE.Group; update(dt: number): void } | null = null;
   private rainFx: { mesh: THREE.LineSegments; update(time: number): void } | null = null;
+  /** Aimed-shot mode: over-the-shoulder camera and body-part picks on the target. */
+  private aim: { ability: AbilityId; target: Unit; part: BodyPart; panel: HTMLDivElement; marks: CSS2DObject[] } | null = null;
+  /** Shooter and target the shoulder camera frames; kept through the shot, then released. */
+  private aimCam: { shooter: Unit; target: Unit } | null = null;
+  private aimBlend = 0;
   private theme: ThemeDef = THEMES.skybridge;
   private fxLights: THREE.PointLight[] = [];
   private faded = new WeakMap<THREE.Material, THREE.Material>();
@@ -210,6 +216,8 @@ export class BattleView {
   }
 
   stop(): void {
+    this.endAim();
+    this.aimCam = null;
     this.running = false;
     cancelAnimationFrame(this.raf);
     for (const [t, n, f] of this.listeners) t.removeEventListener(n, f);
@@ -590,7 +598,16 @@ export class BattleView {
       const s = this.shake * 0.5;
       this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
     }
-    this.camera.lookAt(this.target);
+    const look = this.target.clone();
+    this.aimBlend += ((this.aimCam ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-dt * 5));
+    if (this.aimBlend > 0.002) {
+      const shot = this.shoulderShot();
+      if (shot) {
+        this.camera.position.lerp(shot.pos, this.aimBlend);
+        look.lerp(shot.look, this.aimBlend);
+      }
+    }
+    this.camera.lookAt(look);
 
     // Selection ring.
     const sel = this.selected && !this.busy ? this.tokens.get(this.selected.id) : undefined;
@@ -621,9 +638,20 @@ export class BattleView {
     }
     if (this.hover) watch.push(this.hover);
     const cd = new THREE.Vector2(Math.sin(this.yaw), Math.cos(this.yaw));
+    const shot = this.aimBlend > 0.3 ? this.shoulderShot() : null;
     for (const [k, g] of this.props) {
       const [wx, wy] = k.split(',').map(Number);
-      const hides = watch.some((p) => {
+      const onSightLine = (): boolean => {
+        if (!shot) return false;
+        const ax = shot.pos.x, az = shot.pos.z;
+        const bx = shot.look.x - ax, bz = shot.look.z - az;
+        const len2 = bx * bx + bz * bz || 1;
+        const t = ((wx - ax) * bx + (wy - az) * bz) / len2;
+        if (t < 0 || t > 0.92) return false;
+        const px = ax + bx * t - wx, pz = az + bz * t - wy;
+        return px * px + pz * pz < 0.6;
+      };
+      const hides = onSightLine() || watch.some((p) => {
         const vx = wx - p.x;
         const vy = wy - p.y;
         const along = vx * cd.x + vy * cd.y;
@@ -871,6 +899,7 @@ export class BattleView {
   }
 
   private onClick(e: PointerEvent): void {
+    if (this.aim) return;
     if (this.busy || this.battle.phase !== 'player' || this.battle.outcome) return;
     const tile = this.tileAt(e);
     if (!tile) return;
@@ -888,7 +917,7 @@ export class BattleView {
       const def = ABILITIES[this.mode];
       if (def.target === 'enemy' && visibleEnemy) {
         if (!(this.battle.abilityTargets(u, this.mode) as Unit[]).includes(visibleEnemy)) return;
-        if (this.preview?.target === visibleEnemy) return void this.act(this.mode, visibleEnemy);
+        if (this.preview?.target === visibleEnemy) return this.isAimable(this.mode) ? this.startAim(this.mode, visibleEnemy) : void this.act(this.mode, visibleEnemy);
         this.setPreview(this.mode, visibleEnemy);
         return;
       }
@@ -919,6 +948,14 @@ export class BattleView {
   private onKey(e: KeyboardEvent): void {
     if (document.getElementById('overlay')!.classList.contains('show')) return;
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (this.aim) {
+      e.preventDefault();
+      if (e.key === 'Escape') return this.endAim();
+      if (e.key === 'Enter' || e.key.toLowerCase() === 'f') return void this.fireAim();
+      const n = Number(e.key);
+      if (n >= 1 && n <= PART_ORDER.length) this.pickPart(PART_ORDER[n - 1]);
+      return;
+    }
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       this.keys.add(k);
@@ -940,6 +977,7 @@ export class BattleView {
   }
 
   private cancel(): void {
+    if (this.aim) return this.endAim();
     this.mode = null;
     this.preview = null;
     this.refresh();
@@ -990,6 +1028,140 @@ export class BattleView {
     const t = this.tokens.get(u.id);
     if (t) this.face(t, target.pos);
     this.refresh();
+  }
+
+  // ------------------------------------------------------------ aimed shots
+
+  /** Ranged attacks on a single enemy can be aimed at a body part. */
+  private isAimable(id: AbilityId): boolean {
+    const def = ABILITIES[id];
+    return def.target === 'enemy' && def.effects.some((e) => e.kind === 'attack' && !e.melee) && id !== 'blood_curse';
+  }
+
+  /** World position of a bone on a unit's figure, or a height above its tile. */
+  private bonePos(u: Unit, bone: string, fallbackY: number): THREE.Vector3 {
+    const t = this.tokens.get(u.id);
+    const b = t?.fig?.root.getObjectByName(bone);
+    if (b) return b.getWorldPosition(new THREE.Vector3());
+    return new THREE.Vector3(t?.root.position.x ?? u.pos.x, fallbackY, t?.root.position.z ?? u.pos.y);
+  }
+
+  /** Over the shooter's right shoulder, looking at the target's chest. */
+  private shoulderShot(): { pos: THREE.Vector3; look: THREE.Vector3 } | null {
+    const a = this.aimCam;
+    if (!a) return this.lastShot;
+    const st = this.tokens.get(a.shooter.id);
+    const tt = this.tokens.get(a.target.id);
+    if (!st || !tt) return this.lastShot;
+    const s = st.root.position;
+    const look = this.bonePos(a.target, 'spine_03', 0.9);
+    const dir = new THREE.Vector3(look.x - s.x, 0, look.z - s.z).normalize();
+    const right = new THREE.Vector3(-dir.z, 0, dir.x);
+    const head = this.bonePos(a.shooter, 'Head', 1.3);
+    const pos = new THREE.Vector3(s.x, head.y + 0.22, s.z).addScaledVector(dir, -1.25).addScaledVector(right, 0.55);
+    this.lastShot = { pos, look };
+    return this.lastShot;
+  }
+  private lastShot: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+
+  private startAim(ability: AbilityId, target: Unit): void {
+    const u = this.selected;
+    if (!u || this.busy) return;
+    this.endAim();
+    const panel = document.createElement('div');
+    panel.id = 'aimpanel';
+    this.labels.domElement.parentElement!.appendChild(panel);
+    const marks: CSS2DObject[] = [];
+    const bones: Record<BodyPart, [string, number]> = { head: ['Head', 1.1], torso: ['spine_02', 0.95], arms: ['lowerarm_r', 1.0], legs: ['calf_l', 0.35] };
+    const tt = this.tokens.get(target.id);
+    for (const part of PART_ORDER) {
+      const el = document.createElement('button');
+      el.className = 'aim-mark';
+      el.dataset.part = part;
+      el.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation();
+        if (this.aim?.part === part) void this.fireAim();
+        else this.pickPart(part);
+      });
+      const obj = new CSS2DObject(el);
+      const [boneName, y] = bones[part];
+      const bone = tt?.fig?.root.getObjectByName(boneName);
+      if (bone) bone.add(obj);
+      else {
+        obj.position.set(0, y, 0);
+        tt?.root.add(obj);
+      }
+      marks.push(obj);
+    }
+    this.aim = { ability, target, part: 'torso', panel, marks };
+    this.aimCam = { shooter: u, target };
+    document.body.classList.add('aiming');
+    const t = this.tokens.get(u.id);
+    if (t) this.face(t, target.pos);
+    this.renderAim();
+  }
+
+  private pickPart(part: BodyPart): void {
+    if (!this.aim) return;
+    this.aim.part = part;
+    this.renderAim();
+  }
+
+  private renderAim(): void {
+    const a = this.aim;
+    const u = this.selected;
+    if (!a || !u) return;
+    const def = ABILITIES[a.ability];
+    const rows = PART_ORDER.map((part, i) => {
+      const p = PARTS[part];
+      const hc = this.battle.hitChance(u, a.target, { part });
+      const crippled = this.battle.partCrippled(a.target, part);
+      const limit = this.battle.partLimit(a.target, part);
+      const dmg = Math.min(limit, a.target.parts?.[part] ?? 0);
+      const bar = p.cripple ? `<span class="aim-bar"><i style="width:${(100 * dmg) / limit}%"></i></span>` : '';
+      return `<button class="aim-part${part === a.part ? ' on' : ''}${crippled ? ' crippled' : ''}" data-part="${part}">
+        <span class="k">${i + 1}</span><b>${p.name}</b><span class="pct">${hc.chance}%</span>
+        <small>${crippled ? 'Already crippled' : p.effect}${part !== 'torso' ? ` · crit ${hc.crit}%` : ''}</small>${bar}</button>`;
+    }).join('');
+    a.panel.innerHTML = `<div class="aim-head"><span>Aimed ${def.name}</span><b>${a.target.name}</b></div>
+      <div class="aim-parts">${rows}</div>
+      <div class="aim-btns"><button class="deco-btn" data-aim="back">Back <small>Esc</small></button><button class="deco-btn fire" data-aim="fire">Fire <small>Enter</small></button></div>`;
+    a.panel.querySelectorAll<HTMLButtonElement>('.aim-part').forEach((b) => b.addEventListener('click', () => this.pickPart(b.dataset.part as BodyPart)));
+    a.panel.querySelector('[data-aim="back"]')!.addEventListener('click', () => this.endAim());
+    a.panel.querySelector('[data-aim="fire"]')!.addEventListener('click', () => void this.fireAim());
+    for (const m of a.marks) {
+      const el = m.element as HTMLButtonElement;
+      const part = el.dataset.part as BodyPart;
+      const hc = this.battle.hitChance(u, a.target, { part });
+      el.className = `aim-mark${part === a.part ? ' on' : ''}${this.battle.partCrippled(a.target, part) ? ' crippled' : ''}`;
+      el.innerHTML = `<i></i><span>${PARTS[part].name} ${hc.chance}%</span>`;
+    }
+  }
+
+  /** Leaves aiming; the camera stays on the shoulder only if a shot is in flight. */
+  private endAim(keepCamera = false): void {
+    if (!this.aim) return;
+    this.aim.panel.remove();
+    for (const m of this.aim.marks) {
+      m.element.remove();
+      m.removeFromParent();
+    }
+    this.aim = null;
+    if (!keepCamera) this.aimCam = null;
+    document.body.classList.remove('aiming');
+  }
+
+  private async fireAim(): Promise<void> {
+    const a = this.aim;
+    const u = this.selected;
+    if (!a || !u || this.busy) return;
+    this.endAim(true);
+    this.mode = null;
+    this.preview = null;
+    await this.run(this.battle.useAbility(u, a.ability, a.target, a.part));
+    // Hold the shoulder view a beat so the result reads, then pull back.
+    await new Promise((r) => setTimeout(r, 350));
+    this.aimCam = null;
   }
 
   // ------------------------------------------------------------ actions
