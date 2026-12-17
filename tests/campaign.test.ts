@@ -311,3 +311,33 @@ describe('shields', () => {
     expect(handsClash(f, ITEMS.shield)).toBeNull();
   });
 });
+
+describe('enemy forces', () => {
+  it('builds pods from the faction roster, with elites and a champion as difficulty rises', async () => {
+    const { ROSTER, ENEMIES, factionPods } = await import('../src/data/enemies');
+    let seed = 1;
+    const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (const f of Object.keys(ROSTER) as (keyof typeof ROSTER)[]) {
+      const all = [...ROSTER[f].rank, ...ROSTER[f].elite, ...ROSTER[f].champion];
+      for (const id of all) expect(ENEMIES[id], id).toBeTruthy();
+      const easy = factionPods(f, 1, r);
+      expect(easy.length).toBe(2);
+      expect(easy.flat().some((id) => ROSTER[f].champion.includes(id))).toBe(false);
+      const hard = factionPods(f, 6, r);
+      expect(hard.length).toBe(3);
+      for (const pod of hard) expect(pod.length).toBe(5);
+      expect(hard[2]).toContain(ROSTER[f].champion[0]);
+      for (const id of hard.flat()) expect(all).toContain(id);
+    }
+  });
+
+  it('scales enemies with the threat level', async () => {
+    const { ENEMIES, scaleEnemy } = await import('../src/data/enemies');
+    const t = ENEMIES.claw_trooper;
+    expect(scaleEnemy(t, 1)).toBe(t);
+    const big = scaleEnemy(t, 12);
+    expect(big.hp).toBeGreaterThan(t.hp * 3);
+    expect(big.damage[0]).toBe(t.damage[0] + 5);
+    expect(big.aim).toBeGreaterThan(t.aim);
+  });
+});

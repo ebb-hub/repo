@@ -181,7 +181,7 @@ export class BattleView {
     const squad = soldiers.map((s) => ({ template: buildTemplate(s), name: s.name, soldierId: s.id }));
     const map = getMap(mission.mapId);
     this.theme = THEMES[map.theme ?? 'skybridge'];
-    this.battle = new Battle(map, squad, Math.random, mission.pods);
+    this.battle = new Battle(map, squad, Math.random, mission.pods, mission.threat ?? 1);
     this.selected = null;
     this.mode = null;
     this.preview = null;

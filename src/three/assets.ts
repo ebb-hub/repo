@@ -387,6 +387,26 @@ const ENEMY_LOOKS: Record<string, Look> = {
   aurum_guard: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm', 'cuirass'], plate: 0xc9a227, props: ['2H_Crossbow'], cape: 0x1c1a18, leather: 0x1a1612 },
   aurum_duelist: { outfit: 'ranger', pieces: ['belts', 'bracers'], gear: ['mantle'], plate: 0xc9a227, props: ['Rapier'], cape: 0x1c1a18, leather: 0x6a4a1a },
   aurum_mage: { outfit: 'peasant', gear: ['circlet'], glow: 0xffd166, props: ['1H_Wand'], cape: 0x2a2418, leather: 0x1a1612, tint: 0xfff0c8, tintAmount: 0.2 },
+  // Emerald Claw
+  claw_ghoul: { outfit: 'peasant', props: ['Knife', 'Knife_Offhand'], cape: 0x3a4436, leather: 0x1e221c, skin: 0x8a9a80, glow: 0x9aff6a, hair: 'none', idle: 'Zombie_Idle', tint: 0x9ab08a, tintAmount: 0.35 },
+  claw_deadeye: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['goggles'], plate: 0x3a4440, props: ['Rifle'], cape: 0x174a32, leather: 0x161816, idle: 'Idle_Pistol' },
+  claw_vampire: { outfit: 'peasant', gear: ['mantle'], plate: 0x3a1a22, props: ['Knife', 'Knife_Offhand'], cape: 0x4a1020, leather: 0x0e0a0c, skin: 0xe8e4ec, glow: 0xff3a4a, sex: 'm' },
+  claw_bone_knight: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm', 'cuirass', 'mantle', 'horns'], plate: 0xd8d0b8, props: ['2H_Sword'], cape: 0x1f6b45, leather: 0x141414, skin: CORPSE, glow: 0x3ee08f, scale: 1.25, sex: 'm' },
+  // Cults of the Dragon Below
+  cult_thrall: { outfit: 'peasant', hair: 'none', props: ['1H_Axe'], cape: 0x3a3046, leather: 0x1a1620, skin: 0xb8a8b0, glow: 0xc56bff, idle: 'Zombie_Idle' },
+  symbiont_warrior: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['cuirass'], plate: 0x6a3a5e, props: ['1H_Crossbow'], cape: 0x3a1a3e, leather: 0x4a2a3a, glow: 0xff6ad0, idle: 'Idle_Pistol' },
+  gibbering_mouther: { outfit: 'peasant', props: [], cape: 0x8a5a6a, leather: 0x6a3a4a, skin: 0xc88a9a, glow: 0xffe06a, hair: 'none', scale: 1.3, idle: 'Zombie_Idle', tint: 0xd89aaa, tintAmount: 0.5 },
+  daelkyr_halfblood: { outfit: 'peasant', gear: ['horns', 'circlet'], plate: 0x4a1a6a, glow: 0xd07aff, props: ['2H_Staff'], cape: 0x5e1a7a, leather: 0x1a1220, skin: 0x9a8ab8, scale: 1.18, hair: 'none' },
+  // The Pure Flame
+  pf_acolyte: { outfit: 'peasant', gear: ['halo'], glow: 0xffd27a, props: ['1H_Wand'], cape: 0xf2ede0, leather: 0x8a5a2a },
+  pf_crusader: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm', 'cuirass', 'plume'], plate: 0xe8e2d4, props: ['Mace', 'Rectangle_Shield'], cape: 0xf2ede0, leather: 0x8a5a2a, scale: 1.08 },
+  pf_exorcist: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['wide_hat'], props: ['2H_Crossbow'], cape: 0xd8c8a0, leather: 0x5a3a1a, idle: 'Idle_Pistol' },
+  pf_avenger: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm', 'cuirass', 'mantle', 'halo'], plate: 0xffe0a0, glow: 0xffb347, props: ['2H_Sword'], cape: 0xfff4e0, leather: 0x8a5a2a, scale: 1.22, sex: 'm' },
+  // The Aurum
+  aurum_thug: { outfit: 'ranger', pieces: ['bracers', 'belts'], gear: ['bandana'], props: ['Mace'], cape: 0x3a3226, leather: 0x2a2018 },
+  aurum_assassin: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['mask'], plate: 0x1a1612, props: ['1H_Crossbow', 'Knife_Offhand'], cape: 0x141210, leather: 0x0e0c0a, idle: 'Idle_Pistol' },
+  aurum_bodyguard: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['warforged', 'cuirass'], noHead: true, metal: true, plate: 0xa8783a, leather: 0xa8783a, glow: 0x6fd8ff, props: [], cape: 0x1c1a18, scale: 1.15 },
+  aurum_archmage: { outfit: 'peasant', gear: ['circlet', 'mantle'], plate: 0xc9a227, glow: 0xffd166, props: ['2H_Staff'], cape: 0x1c1a18, leather: 0x6a4a1a, scale: 1.15, tint: 0xfff0c8, tintAmount: 0.15 },
 };
 
 /** Picks the body, outfit, gear, and colours for a unit. Constructs return null and are built from primitives. */

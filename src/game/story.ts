@@ -2,7 +2,7 @@ import { ITEMS } from '../data/items';
 import { isValidMapId } from './mapgen';
 import { CAST, ENDINGS, SCENES, type Cond, type Effect, type Line, type Scene, type StoryMissionDef } from '../data/story';
 import { factionPods } from '../data/enemies';
-import type { Campaign, Mission } from './campaign';
+import { threatLevel, type Campaign, type Mission } from './campaign';
 
 export interface StoryState {
   seen: string[];
@@ -101,6 +101,7 @@ export function addStoryMission(c: Campaign, def: StoryMissionDef): void {
     briefing: def.briefing,
     pods: [...factionPods(faction, def.difficulty), ...factionPods(faction, def.difficulty).slice(0, 1)],
     story: def.tag,
+    threat: threatLevel(c),
   };
   c.missions.unshift(mission);
 }

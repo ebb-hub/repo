@@ -1,12 +1,12 @@
 import { BACKGROUNDS } from '../data/dnd';
 import { RACE_LIST } from '../data/races';
 import { CLASS_LIST } from '../data/classes';
-import { FACTIONS, factionPods, type Faction } from '../data/enemies';
+import { FACTIONS, MAX_DIFFICULTY, factionPods, type Faction } from '../data/enemies';
 import { story, type StoryState } from './story';
 import { ITEMS, weaponSlot, type ItemDef } from '../data/items';
 import { FACTION_THEMES } from '../data/themes';
 import { genMapId, isValidMapId } from './mapgen';
-import { POLYMATH_CHANCE, newSoldier, normalizeSoldier, type Soldier } from './soldier';
+import { POLYMATH_CHANCE, newSoldier, normalizeSoldier, totalLevel, type Soldier } from './soldier';
 
 export interface Mission {
   id: string;
@@ -17,6 +17,8 @@ export interface Mission {
   reward: number;
   briefing: string;
   pods: string[][];
+  /** Enemy level (1-12), matched to the squad's strength when the mission is posted. */
+  threat?: number;
   /** Set on story operations: the tag the story waits for. Story operations stay on the board until won. */
   story?: string;
 }
@@ -143,11 +145,18 @@ export function squadSize(c: Campaign): number {
 }
 
 export function difficulty(c: Campaign): number {
-  return Math.min(5, 1 + Math.floor(c.missionsWon / 2));
+  return Math.min(MAX_DIFFICULTY, 1 + Math.floor(c.missionsWon / 3));
+}
+
+/** Enemy level: the average level of your best soldiers, so foes keep pace as the squad grows. */
+export function threatLevel(c: Campaign): number {
+  const levels = c.soldiers.map(totalLevel).sort((a, b) => b - a).slice(0, squadSize(c));
+  if (!levels.length) return 1;
+  return Math.max(1, Math.min(12, Math.round(levels.reduce((a, b) => a + b, 0) / levels.length)));
 }
 
 export function makeMission(c: Campaign, faction: Faction): Mission {
-  const d = Math.min(5, difficulty(c) + (rng() < 0.3 ? 1 : 0));
+  const d = Math.min(MAX_DIFFICULTY, difficulty(c) + (rng() < 0.3 ? 1 : 0));
   const mapId = genMapId(pick(FACTION_THEMES[faction]), Math.floor(rng() * 1e6));
   const bonus = c.research.done.includes('tharashk_contacts') ? 1.25 : 1;
   return {
@@ -158,7 +167,8 @@ export function makeMission(c: Campaign, faction: Faction): Mission {
     difficulty: d,
     reward: Math.round((50 + d * 25) * bonus),
     briefing: pick(BRIEFINGS[faction]),
-    pods: factionPods(faction, d),
+    pods: factionPods(faction, d, rng),
+    threat: threatLevel(c),
   };
 }
 

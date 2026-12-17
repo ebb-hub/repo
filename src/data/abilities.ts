@@ -136,6 +136,9 @@ const LIST: AbilityDef[] = [
   ab('dark_mending', 'Dark Mending', '✚', 'Heal an ally for 4 HP.', [{ kind: 'heal', amount: 4 }], { target: 'ally', range: 7, cooldown: 2 }),
   ab('purifying_flame', 'Purifying Flame', '♨', 'Silver fire in a 15-ft square: 2-4 damage and Burning.', [{ kind: 'blast', damage: [2, 4], radius: 1, status: ['burning', 2] }], { target: 'tile', range: 8, endsTurn: true, cooldown: 3 }),
   ab('aurum_ward', 'Gilded Ward', '⬡', 'Ward an ally for 4 points.', [{ kind: 'shield', amount: 4 }], { target: 'ally', range: 7, cooldown: 2 }),
+  ab('mending_flame', 'Mending Flame', '✚', 'Heal an ally for 4 HP.', [{ kind: 'heal', amount: 4 }], { target: 'ally', range: 7, cooldown: 2 }),
+  ab('holy_brand', 'Holy Brand', '✠', 'Brand an enemy with silver fire: Marked for 2 turns.', [{ kind: 'status', status: 'marked', turns: 2 }], { target: 'enemy', range: 9, cooldown: 3 }),
+  ab('golden_storm', 'Golden Storm', '✦', 'Molten gold rains on a 15-ft square: 3-5 damage and Burning.', [{ kind: 'blast', damage: [3, 5], radius: 1, status: ['burning', 1] }], { target: 'tile', range: 9, endsTurn: true, cooldown: 3 }),
   ab('mind_lash', 'Mind Lash', '✺', 'A psychic scream: the target is Stunned for 1 turn.', [{ kind: 'status', status: 'stunned', turns: 1 }], { target: 'enemy', range: 8, cooldown: 3 }),
 ];
 

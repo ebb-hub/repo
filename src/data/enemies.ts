@@ -39,6 +39,34 @@ export const ENEMIES: Record<string, UnitTemplate> = {
     weapon: 'Rusted Blade', abilities: ['strike'],
   }),
 
+  claw_ghoul: e({
+    id: 'claw_ghoul', className: 'Karrnathi Ghoul', glyph: 'g', color: 0x4a5a44, figure: 'skeleton', undead: true,
+    hp: 5, aim: 68, mobility: 7, defense: 5, damage: [2, 3], range: 1.5, crit: 5, onHit: ['bound', 1],
+    weapon: 'Paralysing Claws', abilities: ['strike'],
+    blurb: 'Starved war-dead from the Last War. Their claws numb the flesh.',
+  }),
+  claw_deadeye: e({
+    id: 'claw_deadeye', className: 'Claw Deadeye', glyph: 'E', color: 0x1f5a3a, figure: 'cloak', flags: ['sharpshooter'],
+    hp: 6, aim: 72, mobility: 5, defense: 5, damage: [3, 5], range: 12, crit: 15, sight: 11,
+    weapon: 'Karrnathi Long Rifle', abilities: ['shoot', 'overwatch'],
+    loot: [['long_rifle', 8], ['claw_cloak', 10]],
+    blurb: 'A marksman who picks off officers from rooftops and bell towers.',
+  }),
+  claw_vampire: e({
+    id: 'claw_vampire', className: 'Vampire Spawn', glyph: 'V', color: 0x5a1a2a, figure: 'noble', undead: true, flags: ['lifesteal', 'regeneration'],
+    hp: 10, aim: 72, mobility: 7, defense: 10, damage: [3, 5], range: 1.5, crit: 15,
+    weapon: 'Claws and Fangs', abilities: ['strike'],
+    loot: [['aurum_silks', 8], ['dagger', 10]],
+    blurb: 'A blood-drinker in Vol’s service. It heals with every bite and knits its wounds each turn.',
+  }),
+  claw_bone_knight: e({
+    id: 'claw_bone_knight', className: 'Bone Knight', glyph: 'B', color: 0xd8d0b8, figure: 'brute', flags: ['unstoppable'],
+    hp: 18, aim: 72, mobility: 5, defense: 20, damage: [4, 6], range: 1.5, crit: 10,
+    weapon: 'Bone Greatsword', abilities: ['strike', 'raise_dead'],
+    loot: [['karrnathi_plate', 30], ['karrnathi_glaive', 25]],
+    blurb: 'A champion of the Emerald Claw sheathed in the bones of the dead. Commands the skeletons it raises.',
+  }),
+
   // ---- Cults of the Dragon Below
   cultist: e({
     id: 'cultist', className: 'Khyber Cultist', glyph: 'C', color: 0x5b2a6e, figure: 'cloak',
@@ -65,6 +93,33 @@ export const ENEMIES: Record<string, UnitTemplate> = {
     loot: [['chitin_armor', 8], ['khyber_dagger', 8]],
   }),
 
+  cult_thrall: e({
+    id: 'cult_thrall', className: 'Mind-Seeded Thrall', glyph: 't', color: 0x5a4a6e, figure: 'cloak',
+    hp: 5, aim: 62, mobility: 6, defense: 0, damage: [2, 3], range: 1.5, crit: 5, onHit: ['frightened', 1],
+    weapon: 'Rusted Hook', abilities: ['strike'],
+    blurb: 'A Sharn labourer with a mind seed behind the eyes. Its screaming unnerves anyone it touches.',
+  }),
+  symbiont_warrior: e({
+    id: 'symbiont_warrior', className: 'Symbiont Warrior', glyph: 'W', color: 0x6a3a5e, figure: 'cloak', flags: ['regeneration'],
+    hp: 8, aim: 64, mobility: 6, defense: 10, damage: [2, 4], range: 7, crit: 10, onHit: ['poisoned', 2],
+    weapon: 'Spine Launcher', abilities: ['shoot', 'overwatch'],
+    loot: [['chitin_armor', 12], ['daelkyr_bonebow', 8]],
+    blurb: 'Wears living Daelkyr symbionts: armour that heals and a gun that grows its own poisoned spines.',
+  }),
+  gibbering_mouther: e({
+    id: 'gibbering_mouther', className: 'Gibbering Mouther', glyph: 'O', color: 0x8a5a6a, figure: 'brute',
+    hp: 14, aim: 66, mobility: 3, defense: 0, damage: [3, 5], range: 1.5, crit: 5, onHit: ['bound', 1],
+    weapon: 'Many Mouths', abilities: ['strike', 'mind_lash'],
+    blurb: 'A heap of eyes and mouths that never stops babbling. Slow, but hard to kill and maddening to hear.',
+  }),
+  daelkyr_halfblood: e({
+    id: 'daelkyr_halfblood', className: 'Daelkyr Half-Blood', glyph: 'H', color: 0x9a3ac8, figure: 'cloak', flags: ['regeneration', 'unstoppable'],
+    hp: 16, aim: 70, mobility: 6, defense: 15, damage: [3, 5], range: 8, crit: 10, onHit: ['frightened', 1],
+    weapon: 'Psychic Scourge', abilities: ['shoot', 'mind_lash', 'dark_mending'],
+    loot: [['chitin_armor', 30], ['khyber_dagger', 25]],
+    blurb: 'Born of a daelkyr’s touch. It mends its followers and breaks minds from across the room.',
+  }),
+
   // ---- The Pure Flame
   pf_zealot: e({
     id: 'pf_zealot', className: 'Pure Flame Zealot', glyph: 'Z', color: 0x9a6a2a, figure: 'zealot',
@@ -83,6 +138,35 @@ export const ENEMIES: Record<string, UnitTemplate> = {
     hp: 8, aim: 64, mobility: 5, defense: 10, damage: [2, 4], range: 8, crit: 5,
     weapon: 'Silver Flame', abilities: ['shoot', 'purifying_flame'],
     loot: [['flamewarded_mail', 10], ['sacred_flame', 10]],
+  }),
+
+  pf_acolyte: e({
+    id: 'pf_acolyte', className: 'Flame Acolyte', glyph: 'a', color: 0xc8a86a, figure: 'zealot',
+    hp: 5, aim: 60, mobility: 6, defense: 5, damage: [2, 3], range: 7, crit: 5,
+    weapon: 'Sacred Flame', abilities: ['shoot', 'mending_flame'],
+    loot: [['sacred_flame', 6], ['robes', 15]],
+    blurb: 'A young believer who heals the faithful in the thick of the fighting.',
+  }),
+  pf_crusader: e({
+    id: 'pf_crusader', className: 'Silver Crusader', glyph: 'X', color: 0xe8e2d4, figure: 'zealot', flags: ['cover_master'], shieldStart: 3,
+    hp: 12, aim: 66, mobility: 5, defense: 20, damage: [3, 5], range: 1.5, crit: 5,
+    weapon: 'Mace and Tower Shield', abilities: ['strike'],
+    loot: [['tower_shield', 14], ['plate', 8], ['mace', 15]],
+    blurb: 'A shield-bearing knight of the Flame. Starts warded and is hard to hit behind cover.',
+  }),
+  pf_exorcist: e({
+    id: 'pf_exorcist', className: 'Exorcist', glyph: 'X', color: 0xd8c07a, figure: 'zealot',
+    hp: 7, aim: 68, mobility: 6, defense: 5, damage: [3, 4], range: 9, crit: 10,
+    weapon: 'Blessed Crossbow', abilities: ['shoot', 'holy_brand', 'overwatch'],
+    loot: [['heavy_crossbow', 12], ['flamewarded_mail', 6]],
+    blurb: 'A hunter of the “unnatural” who brands a target so the whole squad can find it.',
+  }),
+  pf_avenger: e({
+    id: 'pf_avenger', className: 'Flame Avenger', glyph: 'F', color: 0xffd27a, figure: 'zealot', flags: ['unstoppable'], shieldStart: 4,
+    hp: 18, aim: 72, mobility: 6, defense: 20, damage: [4, 6], range: 1.5, crit: 10, onHit: ['burning', 2],
+    weapon: 'Burning Greatsword', abilities: ['strike', 'purifying_flame'],
+    loot: [['flame_lance', 30], ['flamewarded_mail', 30]],
+    blurb: 'A champion touched by the Silver Flame itself. Its blade sets everything it strikes on fire.',
   }),
 
   // ---- The Aurum
@@ -104,6 +188,34 @@ export const ENEMIES: Record<string, UnitTemplate> = {
     weapon: 'Gilded Wand', abilities: ['shoot', 'aurum_ward'],
     loot: [['dragonshard_wand', 10], ['aurum_silks', 10]],
   }),
+  aurum_thug: e({
+    id: 'aurum_thug', className: 'Hired Blade', glyph: 'h', color: 0x5a4a32, figure: 'noble',
+    hp: 6, aim: 62, mobility: 6, defense: 5, damage: [2, 4], range: 1.5, crit: 10,
+    weapon: 'Cudgel', abilities: ['strike'],
+    loot: [['shortsword', 12], ['leather', 12]],
+    blurb: 'Muscle from the Lower Wards, paid in Aurum gold and asked no questions.',
+  }),
+  aurum_assassin: e({
+    id: 'aurum_assassin', className: 'Shadow Cabinet Assassin', glyph: 'S', color: 0x2a2420, figure: 'noble', flags: ['evasive', 'sneak_attack'], reactionDefense: 15,
+    hp: 7, aim: 70, mobility: 7, defense: 15, damage: [2, 4], range: 7, crit: 35, onHit: ['poisoned', 2],
+    weapon: 'Poisoned Hand Crossbow', abilities: ['shoot'],
+    loot: [['hand_crossbow', 15], ['aurum_silks', 12]],
+    blurb: 'A knife in the dark for the Aurum’s inner circle. Slippery, poisonous, and deadly from the flank.',
+  }),
+  aurum_bodyguard: e({
+    id: 'aurum_bodyguard', className: 'Warforged Bodyguard', glyph: 'G', color: 0x8a7a5a, figure: 'brute', flags: ['unstoppable', 'sentinel'],
+    hp: 14, aim: 66, mobility: 5, defense: 20, damage: [3, 5], range: 1.5, crit: 5,
+    weapon: 'Slam Fists', abilities: ['strike', 'hunker'],
+    loot: [['plate', 10], ['warhammer', 12]],
+    blurb: 'A veteran of the Last War, now leased to the rich. Never stunned, never bound.',
+  }),
+  aurum_archmage: e({
+    id: 'aurum_archmage', className: 'Concordian Archmage', glyph: 'M', color: 0xffe08a, figure: 'noble',
+    hp: 14, aim: 70, mobility: 5, defense: 15, damage: [3, 5], range: 9, crit: 10, shieldStart: 4,
+    weapon: 'Staff of Gilded Fire', abilities: ['shoot', 'golden_storm', 'aurum_ward'],
+    loot: [['dragonshard_wand', 30], ['aurum_silks', 30]],
+    blurb: 'An inner-circle wizard of the Aurum. Rains molten gold on the squad and wards its allies.',
+  }),
 };
 
 /** Player-controlled summons. */
@@ -120,34 +232,58 @@ export const SUMMONS: Record<string, UnitTemplate> = {
   },
 };
 
-/** Enemy groups by faction and difficulty (1-5). Each entry is one pod. */
-export function factionPods(f: Faction, difficulty: number): string[][] {
-  const d = Math.max(1, Math.min(5, difficulty));
-  const pick = <T,>(xs: T[]) => xs.slice(0, Math.min(xs.length, 2 + Math.floor(d / 2)));
-  switch (f) {
-    case 'claw':
-      return [
-        pick(['claw_trooper', 'claw_necromancer', 'claw_trooper', 'claw_knight']),
-        pick(['claw_knight', 'claw_trooper', 'skeleton', 'claw_necromancer']),
-        ...(d >= 3 ? [pick(['claw_trooper', 'claw_knight', 'claw_trooper'])] : []),
-      ];
-    case 'dragonbelow':
-      return [
-        pick(['cultist', 'cult_priest', 'cultist', 'dolgrim']),
-        pick(['dolgrim', 'cultist', 'dolgaunt', 'cultist']),
-        ...(d >= 3 ? [pick(['dolgaunt', 'cult_priest', 'dolgrim'])] : []),
-      ];
-    case 'pureflame':
-      return [
-        pick(['pf_archer', 'pf_zealot', 'pf_inquisitor', 'pf_archer']),
-        pick(['pf_zealot', 'pf_archer', 'pf_zealot', 'pf_inquisitor']),
-        ...(d >= 3 ? [pick(['pf_inquisitor', 'pf_zealot', 'pf_archer'])] : []),
-      ];
-    case 'aurum':
-      return [
-        pick(['aurum_guard', 'aurum_mage', 'aurum_duelist', 'aurum_guard']),
-        pick(['aurum_duelist', 'aurum_guard', 'aurum_guard', 'aurum_mage']),
-        ...(d >= 3 ? [pick(['aurum_duelist', 'aurum_mage', 'aurum_guard'])] : []),
-      ];
+/**
+ * Each faction's forces by tier: rank and file, elites, and one champion that leads the
+ * toughest pod later in the campaign.
+ */
+export const ROSTER: Record<Faction, { rank: string[]; elite: string[]; champion: string[] }> = {
+  claw: { rank: ['claw_trooper', 'claw_ghoul', 'claw_trooper'], elite: ['claw_necromancer', 'claw_knight', 'claw_deadeye', 'claw_vampire'], champion: ['claw_bone_knight'] },
+  dragonbelow: { rank: ['cultist', 'cult_thrall', 'dolgrim'], elite: ['cult_priest', 'dolgaunt', 'symbiont_warrior', 'gibbering_mouther'], champion: ['daelkyr_halfblood'] },
+  pureflame: { rank: ['pf_zealot', 'pf_archer', 'pf_acolyte'], elite: ['pf_inquisitor', 'pf_crusader', 'pf_exorcist'], champion: ['pf_avenger'] },
+  aurum: { rank: ['aurum_guard', 'aurum_thug', 'aurum_guard'], elite: ['aurum_duelist', 'aurum_mage', 'aurum_assassin', 'aurum_bodyguard'], champion: ['aurum_archmage'] },
+};
+
+export const MAX_DIFFICULTY = 6;
+
+/**
+ * Enemy groups by faction and difficulty (1-6). Each entry is one pod.
+ * Higher difficulty means more pods, bigger pods, more elites, and a champion from 4 up.
+ */
+export function factionPods(f: Faction, difficulty: number, rng: () => number = Math.random): string[][] {
+  const d = Math.max(1, Math.min(MAX_DIFFICULTY, difficulty));
+  const r = ROSTER[f];
+  const pick = (xs: string[]) => xs[Math.floor(rng() * xs.length)];
+  const podCount = d >= 3 ? 3 : 2;
+  const size = Math.min(5, 2 + Math.floor(d / 2));
+  const eliteChance = Math.min(0.6, 0.05 + d * 0.1);
+  const pods: string[][] = [];
+  for (let p = 0; p < podCount; p++) {
+    const pod: string[] = [];
+    // The last pod is led by the champion on hard missions.
+    if (d >= 4 && p === podCount - 1) pod.push(pick(r.champion));
+    // Every pod after the first gets at least one elite once the campaign warms up.
+    if (d >= 2 && p > 0 && pod.length < size) pod.push(pick(r.elite));
+    while (pod.length < size) pod.push(rng() < eliteChance ? pick(r.elite) : pick(r.rank));
+    pods.push(pod);
   }
+  return pods;
+}
+
+/**
+ * Enemies grow with the campaign: each threat level above 1 adds health, accuracy, damage,
+ * defence and crit, so a level-12 squad still meets a fair fight.
+ */
+export function scaleEnemy(t: UnitTemplate, threat: number): UnitTemplate {
+  const l = Math.max(1, Math.min(12, Math.round(threat))) - 1;
+  if (l === 0) return t;
+  const bump = Math.floor(l / 2);
+  return {
+    ...t,
+    hp: Math.round(t.hp * (1 + l * 0.28)),
+    aim: t.aim + Math.round(l * 1.5),
+    defense: t.defense + Math.floor(l / 3) * 2,
+    damage: [t.damage[0] + bump, t.damage[1] + bump],
+    crit: t.crit + l,
+    shieldStart: t.shieldStart ? t.shieldStart + bump : t.shieldStart,
+  };
 }

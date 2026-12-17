@@ -1,5 +1,5 @@
 import { ABILITIES } from '../data/abilities';
-import { ENEMIES, SUMMONS } from '../data/enemies';
+import { scaleEnemy, ENEMIES, SUMMONS } from '../data/enemies';
 import type { MapDef } from '../data/maps';
 import { STATUSES } from '../data/statuses';
 import { CARDINALS, EIGHT_DIRS, Grid, chebyshev, dist, key, samePos } from './grid';
@@ -84,8 +84,12 @@ export class Battle {
   private rng: () => number;
   private nextId = 1;
 
-  constructor(map: MapDef, squad: SquadMember[], rng: () => number = Math.random, pods: string[][] = DEFAULT_PODS) {
+  /** Enemy level (1-12): every enemy, summons included, is scaled to it. */
+  threat: number;
+
+  constructor(map: MapDef, squad: SquadMember[], rng: () => number = Math.random, pods: string[][] = DEFAULT_PODS, threat = 1) {
     this.rng = rng;
+    this.threat = threat;
     const parsed = parseMap(map);
     this.grid = parsed.grid;
     squad.forEach((m, i) => {
@@ -107,6 +111,7 @@ export class Battle {
   // ---------------------------------------------------------------- units
 
   spawn(template: UnitTemplate, pos: Pos, team: Team, pod: number, name?: string): Unit {
+    if (team === 'enemy') template = scaleEnemy(template, this.threat);
     const charges: Unit['charges'] = {};
     for (const a of template.abilities) {
       const c = ABILITIES[a]?.charges;
