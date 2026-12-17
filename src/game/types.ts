@@ -28,7 +28,14 @@ export type StatusId =
   | 'concussed'
   | 'disarmed'
   | 'hobbled'
-  | 'sharpened';
+  | 'sharpened'
+  | 'chilled'
+  | 'outlined'
+  | 'held'
+  | 'charmed'
+  | 'hasted'
+  | 'sanctuary'
+  | 'agathys';
 
 /** Where an aimed shot lands. */
 export type BodyPart = 'torso' | 'head' | 'arms' | 'legs';
@@ -185,8 +192,30 @@ export type Effect =
       status?: [StatusId, number];
       /** Overrides the weapon's damage type (a fire spell through any focus). */
       dtype?: DamageType;
+      /** Wild magic: a random elemental damage type each cast. */
+      randomType?: boolean;
+      /** Knocks the target this many tiles away from the attacker. */
+      push?: number;
+      /** The attacker heals for the damage dealt. */
+      drain?: boolean;
+      /** After a hit, arcs to this many more enemies near the target. */
+      chain?: number;
     }
-  | { kind: 'blast'; damage: [number, number]; radius: number; dtype?: DamageType; destroysCover?: boolean; status?: [StatusId, number]; friendlyFire?: boolean }
+  | {
+      kind: 'blast';
+      damage: [number, number];
+      radius: number;
+      dtype?: DamageType;
+      destroysCover?: boolean;
+      status?: [StatusId, number];
+      friendlyFire?: boolean;
+      /** Knocks everyone hit this many tiles away from the centre. */
+      push?: number;
+      /** Leaves a lingering zone that hurts enemies who start their turn in it. */
+      zone?: { turns: number; damage: [number, number]; status?: [StatusId, number] };
+    }
+  /** Raises a short wall across the target tile, at right angles to the caster. */
+  | { kind: 'wall'; length: number; tile: 'wall' | 'low'; look: 'force' | 'thorns' | 'stone' }
   | { kind: 'heal'; amount: number }
   | { kind: 'squad_heal'; amount: number; radius: number }
   | { kind: 'shield'; amount: number }
@@ -221,6 +250,9 @@ export interface AbilityDef {
 export type BattleEvent =
   | { type: 'move'; unit: string; path: Pos[] }
   | { type: 'teleport'; unit: string; to: Pos }
+  | { type: 'push'; unit: string; to: Pos; slam: boolean }
+  | { type: 'zone'; id: number; tiles: Pos[]; dtype: DamageType; name: string }
+  | { type: 'zone_end'; id: number }
   | {
       type: 'attack';
       attacker: string;
@@ -233,6 +265,8 @@ export type BattleEvent =
       melee: boolean;
       roll?: D20Roll;
       dtype?: DamageType;
+      /** Chain spells: the unit the arc jumped from, instead of the attacker. */
+      from?: string;
       /** 'vulnerable', 'resisted' or 'immune' when the target's defences changed the damage. */
       note?: 'vulnerable' | 'resisted' | 'immune';
       hpAfter: number;
@@ -243,7 +277,7 @@ export type BattleEvent =
   | { type: 'shield'; unit: string; amount: number; shieldAfter: number }
   | { type: 'status'; unit: string; text: string }
   | { type: 'death'; unit: string }
-  | { type: 'aoe'; center: Pos; radius: number; color?: number }
+  | { type: 'aoe'; center: Pos; radius: number; color?: number; dtype?: DamageType; self?: string }
   | { type: 'tile'; pos: Pos; tile: TileType }
   | { type: 'spawn'; unit: string }
   | { type: 'loot'; unit: string; item: string }

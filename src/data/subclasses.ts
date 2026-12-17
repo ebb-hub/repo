@@ -27,7 +27,7 @@ const S = (cls: string, id: string, name: string, blurb: string, title: string, 
 export const MORE_SUBCLASSES: SubclassSpec[] = [
   // ---------------------------------------------------------------- Artificer
   S('artificer', 'alchemist', 'Alchemist', 'Elixirs, acids, and restorative draughts.', 'Alchemist', 'Elixirs', 'Alchemical', [
-    ['Experimental Elixir', '@healing_word'], ['Alchemical Savant', 'dmg1'], ['Restorative Reagents', '!healer hp2'], ['Chemical Mastery', '@fireball'], ['Greater Elixirs', 'hp3 !regeneration']]),
+    ['Experimental Elixir', '@healing_word'], ['Alchemical Savant', '@thunder_grenade'], ['Restorative Reagents', '!healer hp2'], ['Chemical Mastery', '@fireball'], ['Greater Elixirs', 'hp3 !regeneration']]),
   S('artificer', 'armorer', 'Armorer', 'Wears a suit of arcane plate built by hand.', 'Armorer', 'Plate', 'Armored', [
     ['Arcane Armor', 'def10 hp2'], ['Guardian Model', '!unstoppable'], ['Armor Modifications', 'def5 aim5'], ['Infiltrator Model', 'mob2 !evasive'], ['Perfected Armor', 'dmg1 def10']]),
 
@@ -47,7 +47,7 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
 
   // ---------------------------------------------------------------- Bard
   S('bard', 'glamour', 'College of Glamour', 'Taught by the fey to dazzle and command.', 'Glamourist', 'Glamour', 'Enthralling', [
-    ['Mantle of Inspiration', 'def10'], ['Enthralling Performance', '@countercharm'], ['Mantle of Majesty', 'aim10'], ['Beguiling Presence', '!evasive'], ['Unbreakable Majesty', 'def15']]),
+    ['Mantle of Inspiration', 'def10'], ['Enthralling Performance', '@countercharm'], ['Mantle of Majesty', '@dissonant_whispers'], ['Beguiling Presence', '!evasive'], ['Unbreakable Majesty', 'def15']]),
   S('bard', 'swords', 'College of Swords', 'Blade-jugglers and duelling entertainers.', 'Blade Dancer', 'Blades', 'Flourishing', [
     ['Blade Flourish', 'dmg1'], ['Extra Attack', '!quick_draw'], ['Defensive Flourish', 'def10'], ['Mobile Flourish', 'mob2'], ['Master’s Flourish', 'crit15']]),
   S('bard', 'whispers', 'College of Whispers', 'Spies who sell secrets and steal faces.', 'Whisperer', 'Whispers', 'Whispering', [
@@ -63,15 +63,15 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
   S('cleric', 'knowledge', 'Knowledge Domain', 'Priests of the Library and of Aureon.', 'Sage', 'Knowledge', 'Learned', [
     ['Blessings of Knowledge', 'aim10'], ['Read Thoughts', 'sight3'], ['Potent Spellcasting', 'dmg1'], ['Visions of the Past', '!evasive'], ['Knowing Mind', 'crit10 aim5']]),
   S('cleric', 'light', 'Light Domain', 'The Silver Flame’s burning radiance.', 'Lightbringer', 'Radiance', 'Radiant', [
-    ['Warding Flare', 'def10'], ['Radiance of the Dawn', '@scorching_ray'], ['Improved Flare', 'def5 ward2'], ['Potent Spellcasting', 'dmg1'], ['Corona of Light', '@fireball']]),
+    ['Warding Flare', 'def10'], ['Radiance of the Dawn', '@turn_undead'], ['Improved Flare', 'def5 ward2'], ['Potent Spellcasting', 'dmg1'], ['Corona of Light', '@fireball']]),
   S('cleric', 'nature', 'Nature Domain', 'Speaks for the Sovereign Arawai.', 'Hierophant', 'the Green', 'Verdant', [
     ['Acolyte of Nature', '@entangle'], ['Dampen Elements', 'hp3'], ['Divine Strike', 'dmg1'], ['Thorn Ward', 'def10'], ['Master of Nature', '@call_lightning']]),
   S('cleric', 'tempest', 'Tempest Domain', 'Thunder and wave in the name of Kol Korran.', 'Stormcaller', 'Thunder', 'Tempestuous', [
-    ['Wrath of the Storm', '@lightning_bolt'], ['Destructive Wrath', 'dmg1'], ['Thunderbolt Strike', 'crit10'], ['Divine Strike', 'dmg1'], ['Stormborn', 'mob2 def5']]),
+    ['Wrath of the Storm', '@lightning_bolt'], ['Destructive Wrath', '@thunderwave'], ['Thunderbolt Strike', 'crit10'], ['Divine Strike', 'dmg1'], ['Stormborn', 'mob2 def5']]),
   S('cleric', 'trickery', 'Trickery Domain', 'Servants of the Traveler, the shapeshifting god.', 'Trickster', 'Tricks', 'Beguiling', [
     ['Blessing of the Trickster', 'def10'], ['Invoke Duplicity', '!evasive'], ['Cloak of Shadows', 'mob2'], ['Divine Strike', 'dmg1 !sneak_attack'], ['Improved Duplicity', 'crit10 aim5']]),
   S('cleric', 'death', 'Death Domain', 'Priests of the Keeper and the Blood of Vol.', 'Deathpriest', 'Death', 'Deathly', [
-    ['Reaper', 'dmg1'], ['Touch of Death', '!lifesteal'], ['Inescapable Destruction', 'crit10'], ['Divine Strike', 'dmg1'], ['Improved Reaper', '@mind_shatter']]),
+    ['Reaper', 'dmg1'], ['Touch of Death', '!lifesteal'], ['Inescapable Destruction', 'crit10'], ['Divine Strike', 'dmg1'], ['Improved Reaper', '@vampiric_touch']]),
   S('cleric', 'arcana', 'Arcana Domain', 'Wizards’ priests of Aureon’s mysteries.', 'Arcanist', 'Arcana', 'Arcane', [
     ['Arcane Initiate', '@magic_missile'], ['Spell Breaker', '@counterspell'], ['Potent Spellcasting', 'dmg1'], ['Arcane Abjuration', 'ward3'], ['Arcane Mastery', '@fireball']]),
   S('cleric', 'forge', 'Forge Domain', 'Smith-priests of Onatar.', 'Forgepriest', 'the Anvil', 'Forge-Blessed', [
@@ -91,9 +91,9 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
   S('druid', 'shepherd', 'Circle of the Shepherd', 'Calls spirits of beasts to guard the flock.', 'Shepherd', 'Beasts', 'Spirit-Led', [
     ['Spirit Totem', '@wolf_totem'], ['Mighty Summoner', 'hp3'], ['Guardian Spirit', '!regeneration'], ['Bear Spirit', 'def10'], ['Faithful Summons', 'hp3 def5']]),
   S('druid', 'spores', 'Circle of Spores', 'Rot and renewal, and the fungus of Khyber.', 'Sporecaller', 'Rot', 'Fungal', [
-    ['Halo of Spores', 'dmg1'], ['Symbiotic Entity', 'hp4'], ['Fungal Infestation', '!lifesteal'], ['Spreading Spores', 'crit10'], ['Fungal Body', '!unstoppable def5']]),
+    ['Halo of Spores', 'dmg1'], ['Symbiotic Entity', 'hp4'], ['Fungal Infestation', '!lifesteal'], ['Spreading Spores', '@stinking_cloud'], ['Fungal Body', '!unstoppable def5']]),
   S('druid', 'stars', 'Circle of Stars', 'Star-charts and constellations as weapons.', 'Starseer', 'the Stars', 'Starlit', [
-    ['Starry Form: Archer', 'aim10'], ['Cosmic Omen', 'crit10'], ['Starry Form: Chalice', '!healer'], ['Twinkling Constellations', 'mob2'], ['Full of Stars', 'def15']]),
+    ['Starry Form: Archer', '@guiding_bolt'], ['Cosmic Omen', 'crit10'], ['Starry Form: Chalice', '!healer'], ['Twinkling Constellations', 'mob2'], ['Full of Stars', 'def15']]),
   S('druid', 'wildfire', 'Circle of Wildfire', 'Burns the old so the new can grow.', 'Wildfire', 'Wildfire', 'Blazing', [
     ['Summon Wildfire Spirit', '@scorching_ray'], ['Enhanced Bond', 'dmg1'], ['Cauterizing Flames', '!healer'], ['Flame Seed', '@fireball'], ['Blazing Revival', 'hp3 !regeneration']]),
 
@@ -185,7 +185,7 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
   S('sorcerer', 'shadowmagic', 'Shadow Magic', 'Born of the Shadowfell’s chill.', 'Shadowborn', 'Shade', 'Shadowborn', [
     ['Eyes of the Dark', 'sight3'], ['Strength of the Grave', 'hp3 !regeneration'], ['Hound of Ill Omen', 'crit10'], ['Shadow Walk', '@shadow_step'], ['Umbral Form', 'def15']]),
   S('sorcerer', 'storm', 'Storm Sorcery', 'Lightning in the veins, the sea in the soul.', 'Tempest', 'Lightning', 'Stormborn', [
-    ['Tempestuous Magic', 'mob2'], ['Heart of the Storm', '@lightning_bolt'], ['Storm Guide', 'sight2 def5'], ['Storm’s Fury', 'dmg1'], ['Wind Soul', 'mob2 crit10']]),
+    ['Tempestuous Magic', 'mob2'], ['Heart of the Storm', '@lightning_bolt'], ['Storm Guide', 'sight2 def5'], ['Storm’s Fury', '@chain_lightning'], ['Wind Soul', 'mob2 crit10']]),
   S('sorcerer', 'aberrant', 'Aberrant Mind', 'Touched by the Dreaming Dark or the Far Realm.', 'Mindbender', 'Madness', 'Aberrant', [
     ['Telepathic Speech', 'aim10'], ['Psionic Sorcery', '@mind_shatter'], ['Psychic Defenses', '!unstoppable'], ['Revelation in Flesh', 'mob2'], ['Warping Implosion', 'dmg1 crit10']]),
   S('sorcerer', 'clockwork', 'Clockwork Soul', 'Order itself, ticking in the heart.', 'Clockwork Soul', 'Gears', 'Clockwork', [
@@ -195,13 +195,13 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
 
   // ---------------------------------------------------------------- Warlock
   S('warlock', 'archfey', 'The Archfey', 'A pact with a lord or lady of Thelanis.', 'Feybound', 'the Archfey', 'Fey-Pacted', [
-    ['Fey Presence', '@intimidating_presence'], ['Misty Escape', '@misty_step'], ['Beguiling Defenses', '!unstoppable'], ['Fey Glamour', 'def10'], ['Dark Delirium', 'crit15']]),
+    ['Fey Presence', '@faerie_fire'], ['Misty Escape', '@misty_step'], ['Beguiling Defenses', '!unstoppable'], ['Fey Glamour', 'def10'], ['Dark Delirium', '@hypnotic_pattern']]),
   S('warlock', 'celestial', 'The Celestial', 'A pact with a being of light from Irian.', 'Lightbound', 'Celestial Light', 'Celestial', [
-    ['Healing Light', '@healing_word'], ['Radiant Soul', 'dmg1'], ['Celestial Resilience', 'ward3'], ['Searing Vengeance', 'hp3 !regeneration'], ['Divine Fire', '@fireball']]),
+    ['Healing Light', '@healing_word'], ['Radiant Soul', 'dmg1'], ['Celestial Resilience', 'ward3'], ['Searing Vengeance', '@guiding_bolt'], ['Divine Fire', '@fireball']]),
   S('warlock', 'hexblade', 'The Hexblade', 'A pact with a sentient weapon from the Shadowfell.', 'Hexblade', 'the Hexblade', 'Hexed', [
     ['Hex Warrior', 'aim10'], ['Hexblade’s Curse', 'crit10'], ['Accursed Specter', '@raise_dead'], ['Armor of Hexes', 'def10'], ['Master of Hexes', 'dmg1 !lifesteal']]),
   S('warlock', 'fathomless', 'The Fathomless', 'A pact with something vast beneath the sea.', 'Deepbound', 'the Deep', 'Drowned', [
-    ['Tentacle of the Deeps', '@thorn_whip'], ['Oceanic Soul', 'hp3'], ['Guardian Coil', 'def10'], ['Grasping Tentacles', '@entangle'], ['Fathomless Plunge', '@misty_step']]),
+    ['Tentacle of the Deeps', '@ensnaring_strike'], ['Oceanic Soul', 'hp3'], ['Guardian Coil', 'def10'], ['Grasping Tentacles', '@entangle'], ['Fathomless Plunge', '@misty_step']]),
   S('warlock', 'genie', 'The Genie', 'A pact with a noble genie of the elemental planes.', 'Geniebound', 'Wishes', 'Wish-Bound', [
     ['Genie’s Wrath', 'dmg1'], ['Elemental Gift', 'mob2'], ['Sanctuary Vessel', 'ward3'], ['Elemental Fury', '@elemental_fury'], ['Limited Wish', 'crit10 aim10']]),
   S('warlock', 'undead', 'The Undead', 'A pact with a lich or a deathless sage.', 'Lichbound', 'the Grave', 'Deathless', [
@@ -213,13 +213,13 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
   S('wizard', 'conjuration', 'School of Conjuration', 'Calls things, and people, from elsewhere.', 'Conjurer', 'Summons', 'Summoning', [
     ['Minor Conjuration', 'ward2 aim5'], ['Benign Transposition', '@misty_step'], ['Focused Conjuration', '!unstoppable'], ['Durable Summons', '@steel_defender'], ['Conjured Storm', '@lightning_bolt']]),
   S('wizard', 'enchantment', 'School of Enchantment', 'Minds bend at a word.', 'Enchanter', 'Charms', 'Charming', [
-    ['Hypnotic Gaze', '@stunning_strike'], ['Instinctive Charm', '!evasive'], ['Split Enchantment', 'aim10'], ['Alter Memories', 'def10'], ['Mass Suggestion', '@mind_shatter']]),
+    ['Hypnotic Gaze', '@hold_person'], ['Instinctive Charm', '!evasive'], ['Split Enchantment', 'aim10'], ['Alter Memories', 'def10'], ['Mass Suggestion', '@hypnotic_pattern']]),
   S('wizard', 'evocation', 'School of Evocation', 'Fire and lightning on command.', 'Evoker', 'Fire', 'Fiery', [
     ['Sculpt Spells', 'aim10'], ['Potent Cantrip', 'dmg1'], ['Empowered Evocation', 'dmg1'], ['Scorching Ray', '@scorching_ray'], ['Overchannel', 'crit15 dmg1']]),
   S('wizard', 'illusion', 'School of Illusion', 'Nothing is quite where it appears.', 'Illusionist', 'Illusions', 'Illusory', [
-    ['Improved Minor Illusion', 'def10'], ['Malleable Illusions', '!evasive'], ['Illusory Self', 'def10'], ['Phantasmal Killer', '@mind_shatter'], ['Illusory Reality', 'crit10 aim10']]),
+    ['Improved Minor Illusion', 'def10'], ['Malleable Illusions', '!evasive'], ['Illusory Self', 'def10'], ['Phantasmal Killer', '@phantasmal_killer'], ['Illusory Reality', 'crit10 aim10']]),
   S('wizard', 'necromancy', 'School of Necromancy', 'Mastery over life, death, and unlife.', 'Necromancer', 'Bones', 'Necrotic', [
-    ['Grim Harvest', '!lifesteal'], ['Undead Thralls', '@raise_dead'], ['Inured to Undeath', 'hp3'], ['Vampiric Touch', 'dmg1'], ['Command Undead', '@mind_shatter']]),
+    ['Grim Harvest', '!lifesteal'], ['Undead Thralls', '@raise_dead'], ['Inured to Undeath', 'hp3'], ['Vampiric Touch', '@vampiric_touch'], ['Command Undead', '@mind_shatter']]),
   S('wizard', 'transmutation', 'School of Transmutation', 'Changes matter, flesh, and stone.', 'Transmuter', 'Change', 'Transmuted', [
     ['Minor Alchemy', 'hp3'], ['Transmuter’s Stone', 'def5 mob1'], ['Shapechanger', '@wild_shape'], ['Alchemical Fire', '@scorching_ray'], ['Master Transmuter', 'hp3 !regeneration']]),
   S('wizard', 'bladesinging', 'Bladesinging', 'The elven dance of blade and spell.', 'Bladesinger', 'the Bladesong', 'Bladesung', [
@@ -227,9 +227,9 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
   S('wizard', 'warmagic', 'School of War Magic', 'Battle magic drilled in the Last War.', 'War Mage', 'War', 'Battle-Hardened', [
     ['Arcane Deflection', 'def10'], ['Tactical Wit', 'aim10'], ['Power Surge', 'dmg1'], ['Durable Magic', 'def5 ward2'], ['Deflecting Shroud', 'crit10 def5']]),
   S('wizard', 'chronurgy', 'Chronurgy Magic', 'Manipulates the flow of time itself.', 'Chronomancer', 'Time', 'Timeless', [
-    ['Chronal Shift', '!evasive'], ['Temporal Awareness', 'mob2'], ['Momentary Stasis', '@stunning_strike'], ['Arcane Abeyance', 'ward3'], ['Convergent Future', 'crit15 aim5']]),
+    ['Chronal Shift', '!evasive'], ['Temporal Awareness', 'mob2'], ['Momentary Stasis', '@hold_person'], ['Arcane Abeyance', 'ward3'], ['Convergent Future', 'crit15 aim5']]),
   S('wizard', 'graviturgy', 'Graviturgy Magic', 'Bends gravity to crush or lift.', 'Graviturge', 'Gravity', 'Gravitic', [
-    ['Adjust Density', 'def10'], ['Gravity Well', '@trip_attack'], ['Violent Attraction', 'dmg1'], ['Crushing Pull', 'aim10'], ['Event Horizon', 'crit10 def5']]),
+    ['Adjust Density', 'def10'], ['Gravity Well', '@thunderwave'], ['Violent Attraction', 'dmg1'], ['Crushing Pull', 'aim10'], ['Event Horizon', 'crit10 def5']]),
   S('wizard', 'scribes', 'Order of Scribes', 'Their spellbook is alive and opinionated.', 'Scribe', 'Ink', 'Inked', [
     ['Wizardly Quill', 'aim5 sight2'], ['Awakened Spellbook', 'dmg1'], ['Manifest Mind', 'sight3'], ['Master Scrivener', '@counterspell'], ['One with the Word', 'ward4 crit5']]),
 ];

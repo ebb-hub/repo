@@ -23,6 +23,7 @@ import { STATUSES } from '../data/statuses';
 import { DAMAGE_ICON, DAMAGE_LABEL, type DamageType } from '../data/damage';
 import { armorClass, fmtBonus, toHitBonus } from '../game/d20';
 import { gfx } from './quality';
+import { MAGICAL, SpellFx, conjuredWall, zoneMesh } from './spellfx';
 
 export interface BattleData {
   mission: Mission;
@@ -171,6 +172,15 @@ export class BattleView {
   private revealBlend = 0;
   private lastReveal: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private shake = 0;
+  private fx = new SpellFx(
+    this.scene,
+    tween,
+    (c, d) => this.fxLight(c, d),
+    (a, b, c, big) => this.bolt(a, b, c, big),
+    (p, c, size, y) => this.burst(p, c, size, y),
+    (n) => (this.shake = Math.max(this.shake, n)),
+  );
+  private zoneFx = new Map<number, THREE.Group>();
   private keys = new Set<string>();
   private dragging: { x: number; y: number } | null = null;
   private pointer = new THREE.Vector2();
@@ -488,6 +498,13 @@ export class BattleView {
         const edge = x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1;
         const tall = t === 'wall' && !edge;
         const seed = x * 31 + y * 17;
+        const look = this.battle.conjured.get(key({ x, y }));
+        if (look) {
+          const c = conjuredWall(look, seed + 1);
+          c.position.set(x, 0, y);
+          this.propLayer.add(c);
+          continue;
+        }
         const g = t === 'wall' ? themeWall(this.theme, edge ? EDGE_H : WALL_H, seed) : coverProp(coverFor(this.theme, x, y), seed);
         g.position.set(x, 0, y);
         if (tall) {
@@ -795,6 +812,7 @@ export class BattleView {
       t.fig?.mixer.update(dt * this.timeScale);
       for (const c of t.root.children) c.userData.animate?.(now);
     }
+    for (const z of this.zoneFx.values()) z.userData.animate?.(now);
 
     // Camera: keyboard pan relative to view, then ease toward the goal.
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -1598,8 +1616,36 @@ export class BattleView {
           break;
         }
         case 'aoe':
-          await this.explosion(ev.center, ev.color ?? 0xff8a3d);
+          if (ev.dtype && MAGICAL.has(ev.dtype) && !ev.color) await this.fx.blast(ev.dtype, ev.center, ev.radius);
+          else await this.explosion(ev.center, ev.color ?? 0xff8a3d);
           break;
+        case 'push': {
+          if (!tok || !unit) break;
+          const a = tok.root.position.clone();
+          const o = this.off(unit);
+          const b = new THREE.Vector3(ev.to.x + o, 0, ev.to.y + o);
+          await tween(260, (t) => {
+            tok.root.position.copy(a).lerp(b, t);
+            tok.root.position.y = Math.sin(t * Math.PI) * 0.25;
+          }, easeOut);
+          this.place(tok, ev.to, unit);
+          if (ev.slam) this.shake = Math.max(this.shake, 0.2);
+          tok.root.visible = this.shown(unit, unit.pos);
+          break;
+        }
+        case 'zone': {
+          const g = zoneMesh(ev.tiles, ev.dtype, ev.dtype === 'piercing');
+          this.scene.add(g);
+          this.zoneFx.set(ev.id, g);
+          this.hud.log(`${ev.name} lingers.`);
+          break;
+        }
+        case 'zone_end': {
+          const g = this.zoneFx.get(ev.id);
+          if (g) this.scene.remove(g);
+          this.zoneFx.delete(ev.id);
+          break;
+        }
         case 'tile':
           this.buildProps();
           break;
@@ -1648,7 +1694,7 @@ export class BattleView {
     this.face(at, tgt.pos);
     if (!tgt.dead) this.face(tt, att.pos);
     if (att.team === 'enemy') this.focus({ x: (att.pos.x + tgt.pos.x) / 2, y: (att.pos.y + tgt.pos.y) / 2 });
-    if (ev.roll) await showD20(ev.roll, { who: `${att.name} → ${tgt.name}`, enemy: att.team === 'enemy', hit: ev.hit, crit: ev.crit, fast: ev.reaction });
+    if (ev.roll && !ev.from) await showD20(ev.roll, { who: `${att.name} → ${tgt.name}`, enemy: att.team === 'enemy', hit: ev.hit, crit: ev.crit, fast: ev.reaction });
     const clip = attackClip(att, ev.melee);
     if (ev.melee) {
       const o = at.root.position.clone();
@@ -1659,15 +1705,22 @@ export class BattleView {
       void tween(220, (t) => at.root.position.copy(o).addScaledVector(toward, 1 - t), easeInOut);
       await Promise.race([swing, sleep(250)]);
     } else {
-      void at.fig?.play(clip, { speed: 1.2 });
-      await sleep(at.fig ? 380 : 120);
+      const arc = ev.from ? this.tokens.get(ev.from) : undefined;
+      if (!arc) {
+        void at.fig?.play(clip, { speed: 1.2 });
+        await sleep(at.fig ? 380 : 120);
+      }
       const caster = isCaster(att);
       const color = att.team === 'player' ? (caster ? 0xff8a3d : 0xffd27a) : att.template.id.startsWith('claw') ? 0x3ee08f : att.template.id.startsWith('pf') ? 0xfff0c0 : 0xc56bff;
-      const from = at.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)).add(new THREE.Vector3(Math.sin(at.root.rotation.y), 0, Math.cos(at.root.rotation.y)).multiplyScalar(0.3));
-      const to = tt.root.position.clone().add(new THREE.Vector3(0, 0.55, 0));
+      const from = arc
+        ? arc.root.position.clone().add(new THREE.Vector3(0, 0.6, 0))
+        : at.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)).add(new THREE.Vector3(Math.sin(at.root.rotation.y), 0, Math.cos(at.root.rotation.y)).multiplyScalar(0.3));
+      const to = tt.root.position.clone().add(new THREE.Vector3(0, 0.55 * (tgt.template.size ?? 1), 0));
       if (!ev.hit) to.add(new THREE.Vector3((Math.random() - 0.5) * 1.4, Math.random() * 0.6, (Math.random() - 0.5) * 1.4));
-      await this.bolt(from, to, color, caster);
+      if (ev.dtype && MAGICAL.has(ev.dtype) && (caster || att.team === 'enemy' || arc)) await this.fx.cast(ev.dtype, from, to);
+      else await this.bolt(from, to, color, caster);
     }
+    if (ev.melee && ev.hit && ev.dtype && MAGICAL.has(ev.dtype)) this.fx.flare(ev.dtype, tt.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)));
     tt.hp = ev.hpAfter;
     tt.shield = ev.shieldAfter;
     this.drawBar(tgt, tt);

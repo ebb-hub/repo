@@ -183,7 +183,10 @@ export class Hud {
     if (this.hover) {
       const def = ABILITIES[this.hover.id];
       const cost = def.bonus ? '▲ Bonus action' : def.apCost === 0 ? 'Free' : def.endsTurn ? 'Ends turn' : `${def.apCost} action`;
-      return show(`<h3>${def.name} <small>${cost}</small></h3><div>${def.description}</div>${this.hover.reason && this.hover.reason !== 'Wait' ? `<div class="neg">${escapeHtml(this.hover.reason)}</div>` : ''}`);
+      const dt = def.effects.map((e) => (e.kind === 'attack' || e.kind === 'blast' ? e.dtype : undefined)).find(Boolean);
+      const chaos = def.effects.some((e) => e.kind === 'attack' && e.randomType);
+      const dtLine = chaos ? '<div class="dt-line">✺ Random element</div>' : dt && dt !== 'piercing' ? `<div class="dt-line">${DAMAGE_ICON[dt]} ${DAMAGE_LABEL[dt]}</div>` : '';
+      return show(`<h3>${def.name} <small>${cost}</small></h3><div>${def.description}</div>${dtLine}${this.hover.reason && this.hover.reason !== 'Wait' ? `<div class="neg">${escapeHtml(this.hover.reason)}</div>` : ''}`);
     }
     if (s.danger && !s.mode) return show(`<h3 class="danger">⚠ Overwatch</h3><div>${escapeHtml(s.danger)} will fire while you cross the red tiles.</div>`);
     if (s.mode) {

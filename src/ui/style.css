@@ -1507,3 +1507,4 @@ body.aiming #side {
 #reveal .rv-trait { font-size: 13px; color: var(--cream); margin-top: 8px; line-height: 1.4; }
 #reveal .rv-trait b { color: var(--gold); margin-right: 4px; }
 #reveal .rv-hint { margin-top: 12px; font-size: 10.5px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); }
+.dt-line { margin-top: 4px; color: #e8c872; font-size: 0.9em; letter-spacing: 0.04em; }

@@ -320,3 +320,102 @@ describe('large monsters and damage types', () => {
     expect(b.typedDamage(s, 6, 'fire')).toEqual({ damage: 6 });
   });
 });
+
+describe('spells', () => {
+  const open: MapDef = { id: 'open', name: 'open', location: 'test', layout: ['##############', '#P...........#', '#............#', '#.........111#', '#............#', '##############'] };
+  const caster = (cls: string, ...extra: string[]) => {
+    const t = buildTemplate(newSoldier('c' + cls, 'Caster', cls));
+    t.abilities.push(...extra);
+    return { template: t, name: 'Caster', soldierId: 'c' + cls };
+  };
+  const setup = (cls: string, abilities: string[], enemies: string[], rng: () => number = () => 0.99) => {
+    const b = new Battle(open, [caster(cls, ...abilities)], rng, [enemies]);
+    const [c] = b.living('player');
+    const foes = b.living('enemy');
+    c.pos = { x: 2, y: 2 };
+    foes.forEach((f, i) => (f.pos = { x: 5 + i, y: 2 }));
+    for (const f of foes) f.alerted = true;
+    return { b, c, foes };
+  };
+
+  it('every casting class starts with at least two spells of its own', () => {
+    for (const cls of ['wizard', 'cleric', 'druid', 'warlock', 'bard']) {
+      const t = buildTemplate(newSoldier('x', 'X', cls));
+      const spells = t.abilities.filter((a) => !['shoot', 'strike', 'overwatch', 'hunker', 'offhand'].includes(a));
+      expect(spells.length, cls).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('Thunderwave hurls nearby enemies away', () => {
+    const { b, c, foes } = setup('wizard', ['thunderwave'], ['gibbering_mouther']);
+    foes[0].pos = { x: 3, y: 2 };
+    const ev = b.useAbility(c, 'thunderwave');
+    expect(ev.some((e) => e.type === 'push')).toBe(true);
+    expect(foes[0].pos.x).toBe(5);
+  });
+
+  it('Chain Lightning arcs between enemies', () => {
+    const { b, c } = setup('sorcerer', ['chain_lightning'], ['gibbering_mouther', 'gibbering_mouther', 'gibbering_mouther']);
+    const target = b.living('enemy')[0];
+    const ev = b.useAbility(c, 'chain_lightning', target);
+    const hits = ev.filter((e) => e.type === 'attack');
+    expect(hits.length).toBe(3);
+    expect(hits.slice(1).every((h) => h.type === 'attack' && h.from)).toBe(true);
+  });
+
+  it('Vampiric Touch heals the caster', () => {
+    const { b, c, foes } = setup('warlock', ['vampiric_touch'], ['skeleton']);
+    foes[0].pos = { x: 3, y: 2 };
+    c.hp = 2;
+    b.useAbility(c, 'vampiric_touch', foes[0]);
+    expect(c.hp).toBeGreaterThan(2);
+  });
+
+  it('zones hurt enemies that start their turn inside, then fade', () => {
+    const { b, c, foes } = setup('druid', ['moonbeam'], ['skeleton']);
+    const hp = foes[0].hp;
+    b.useAbility(c, 'moonbeam', foes[0].pos);
+    const afterCast = foes[0].hp;
+    expect(afterCast).toBeLessThan(hp);
+    expect(b.zones).toHaveLength(1);
+    b.endPhase();
+    expect(foes[0].dead || foes[0].hp < afterCast).toBe(true);
+    for (let i = 0; i < 6; i++) b.endPhase();
+    expect(b.zones).toHaveLength(0);
+  });
+
+  it('Wall of Force raises solid tiles across the line', () => {
+    const { b, c } = setup('wizard', ['wall_of_force'], ['skeleton']);
+    const ev = b.useAbility(c, 'wall_of_force', { x: 4, y: 2 });
+    expect(ev.filter((e) => e.type === 'tile')).toHaveLength(3);
+    expect(b.grid.tile({ x: 4, y: 1 })).toBe('wall');
+    expect(b.grid.tile({ x: 4, y: 3 })).toBe('wall');
+    expect(b.conjured.get('4,2')).toBe('force');
+  });
+
+  it('Charmed enemies lose their turn until they are hurt', () => {
+    const { b, c, foes } = setup('bard', ['hypnotic_pattern'], ['skeleton']);
+    b.useAbility(c, 'hypnotic_pattern', foes[0].pos);
+    expect(foes[0].statuses.some((s) => s.id === 'charmed')).toBe(true);
+    b.endPhase();
+    expect(foes[0].ap).toBe(0);
+    b.endPhase();
+    b.resolveAttack(c, foes[0], { autoHit: true });
+    expect(foes[0].statuses.some((s) => s.id === 'charmed')).toBe(false);
+  });
+
+  it('Haste grants an extra action each turn', () => {
+    const { b, c } = setup('sorcerer', ['haste'], ['skeleton']);
+    b.useAbility(c, 'haste', c);
+    b.endPhase();
+    b.endPhase();
+    expect(c.ap).toBe(3);
+  });
+
+  it('large monsters cannot be pushed', () => {
+    const { b, c, foes } = setup('warlock', ['repelling_blast'], ['bone_colossus']);
+    const before = { ...foes[0].pos };
+    b.useAbility(c, 'repelling_blast', foes[0]);
+    expect(foes[0].pos).toEqual(before);
+  });
+});

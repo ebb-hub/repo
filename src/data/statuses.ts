@@ -17,6 +17,12 @@ export interface StatusDef {
   exposed?: number;
   /** Removed at the start of the unit's own next turn instead of counting down. */
   untilNextTurn?: boolean;
+  /** Extra actions at the start of the unit's turn. */
+  apGain?: number;
+  /** Ends as soon as the unit takes damage. */
+  breakOnDamage?: boolean;
+  /** Melee attackers that hit this unit take this much cold damage. */
+  retaliate?: number;
 }
 
 export const STATUSES: Record<StatusId, StatusDef> = {
@@ -35,4 +41,11 @@ export const STATUSES: Record<StatusId, StatusDef> = {
   disarmed: { name: 'Disarmed', good: false, aim: -25, damage: -2 },
   sharpened: { name: 'Sharpened', good: true, damage: 2 },
   hobbled: { name: 'Hobbled', good: false, mobility: 0.5, defense: -10 },
+  chilled: { name: 'Chilled', good: false, mobility: 0.5, defense: -5 },
+  outlined: { name: 'Outlined', good: false, exposed: 15, defense: -5 },
+  held: { name: 'Held', good: false, apLoss: 2, exposed: 20 },
+  charmed: { name: 'Charmed', good: false, apLoss: 2, breakOnDamage: true },
+  hasted: { name: 'Hasted', good: true, apGain: 1, defense: 10, mobility: 1.5 },
+  sanctuary: { name: 'Sanctuary', good: true, defense: 40, untilNextTurn: true },
+  agathys: { name: 'Armor of Agathys', good: true, retaliate: 3 },
 };

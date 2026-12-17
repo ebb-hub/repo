@@ -44,7 +44,23 @@ export interface MoveOption {
 
 export type Outcome = 'victory' | 'defeat' | null;
 
+export interface Zone {
+  id: number;
+  name: string;
+  tiles: Pos[];
+  team: Team;
+  dtype: DamageType;
+  damage: [number, number];
+  status?: [StatusId, number];
+  turns: number;
+}
+
+/** Elemental types Chaos Bolt and other wild magic pick from. */
+const WILD_TYPES: DamageType[] = ['fire', 'cold', 'lightning', 'thunder', 'acid', 'poison', 'psychic', 'force'];
+
 interface AttackOpts {
+  /** Chain spells: the unit the arc jumps from. */
+  arcFrom?: string;
   reaction?: boolean;
   melee?: boolean;
   aim?: number;
@@ -97,6 +113,11 @@ export class Battle {
   threat: number;
   /** Uses left of each party item ability, shared by the whole squad this mission. */
   partyCharges: Record<string, number> = {};
+  /** Lingering spell zones (Spike Growth, Moonbeam...): they hurt the other side at the start of its turn. */
+  zones: Zone[] = [];
+  /** Tiles raised by spells, and how they should look. */
+  conjured = new Map<string, 'force' | 'thorns' | 'stone'>();
+  private nextZone = 1;
 
   constructor(map: MapDef, squad: SquadMember[], rng: () => number = Math.random, pods: string[][] = DEFAULT_PODS, threat = 1) {
     this.rng = rng;
@@ -506,6 +527,7 @@ export class Battle {
     const absorbed = Math.min(tgt.shield, amount);
     tgt.shield -= absorbed;
     tgt.hp = Math.max(0, tgt.hp - (amount - absorbed));
+    if (amount > 0) tgt.statuses = tgt.statuses.filter((s) => !STATUSES[s.id].breakOnDamage);
     return { hpAfter: tgt.hp, shieldAfter: tgt.shield };
   }
 
@@ -571,6 +593,13 @@ export class Battle {
         extra.push({ type: 'heal', unit: att.id, amount: 1, hpAfter: att.hp });
       }
       if (tgt.hp > 0 && opts.part && !opts.melee) extra.push(...this.hitPart(tgt, opts.part, damage));
+      const thorns = opts.melee ? tgt.statuses.reduce((n, s) => n + (STATUSES[s.id].retaliate ?? 0), 0) : 0;
+      if (thorns > 0 && !att.dead) {
+        const t = this.typedDamage(att, thorns, 'cold');
+        const a2 = this.applyDamage(att, t.damage);
+        extra.push({ type: 'damage', unit: att.id, damage: t.damage, note: t.note, ...a2 }, { type: 'log', text: `${att.name} is bitten by frost for ${t.damage}.` });
+        extra.push(...this.afterDamage(att, tgt));
+      }
       if (tgt.hp > 0) {
         const onHit = this.profile(att, opts.melee).onHit;
         if (onHit) extra.push(...this.applyStatus(tgt, ...onHit));
@@ -590,6 +619,7 @@ export class Battle {
         melee: !!opts.melee,
         roll,
         dtype,
+        from: opts.arcFrom,
         note,
         ...after,
       },
@@ -840,7 +870,27 @@ export class Battle {
             if (u.dead || tUnit.dead) break;
           }
           const dmg = (e.damage ?? 0) < 0 && id === 'offhand' && this.hasFlag(u, 'dual_wielder') ? 0 : e.damage;
-          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status, dtype: e.dtype, part: e.melee ? undefined : part }));
+          const dtype = e.randomType ? WILD_TYPES[Math.floor(this.rng() * WILD_TYPES.length)] : e.dtype;
+          const opts: AttackOpts = { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status, dtype, part: e.melee ? undefined : part };
+          const first = this.resolveAttack(u, tUnit, opts);
+          events.push(...first);
+          const hit = first.find((ev): ev is Extract<BattleEvent, { type: 'attack' }> => ev.type === 'attack');
+          if (!hit?.hit) break;
+          if (e.drain && hit.damage > 0 && !u.dead && u.hp < u.maxHp) events.push(this.heal(u, hit.damage));
+          if (e.push && !tUnit.dead) events.push(...this.push(tUnit, u.pos, e.push, u));
+          if (e.chain) {
+            const struck = new Set([tUnit.id]);
+            let from = tUnit;
+            for (let i = 0; i < e.chain; i++) {
+              const next = this.living(tUnit.team)
+                .filter((f) => !struck.has(f.id) && dist(f.pos, from.pos) <= 3.5)
+                .sort((a, b) => dist(a.pos, from.pos) - dist(b.pos, from.pos))[0];
+              if (!next) break;
+              struck.add(next.id);
+              events.push(...this.resolveAttack(u, next, { ...opts, part: undefined, damage: (dmg ?? 0) - 1, arcFrom: from.id }));
+              from = next;
+            }
+          }
           break;
         }
         case 'blast':
@@ -874,6 +924,9 @@ export class Battle {
         case 'self_damage':
           u.hp = Math.max(1, u.hp - e.amount);
           events.push({ type: 'damage', unit: u.id, damage: e.amount, hpAfter: u.hp, shieldAfter: u.shield });
+          break;
+        case 'wall':
+          if (tPos) events.push(...this.raiseWall(u, tPos, e, def.name));
           break;
         case 'teleport':
           if (!tPos) break;
@@ -917,11 +970,14 @@ export class Battle {
   }
 
   private blast(caster: Unit, center: Pos, e: Extract<Effect, { kind: 'blast' }>, def: AbilityDef): BattleEvent[] {
-    const events: BattleEvent[] = [{ type: 'aoe', center, radius: e.radius }];
+    const dtype = e.dtype ?? 'fire';
+    const events: BattleEvent[] = [{ type: 'aoe', center, radius: e.radius, dtype, self: samePos(center, caster.pos) ? caster.id : undefined }];
     const hurt: Unit[] = [];
+    const area: Pos[] = [];
     for (let dy = -e.radius; dy <= e.radius; dy++) {
       for (let dx = -e.radius; dx <= e.radius; dx++) {
         const p = { x: center.x + dx, y: center.y + dy };
+        if (this.grid.inBounds(p) && this.grid.tile(p) !== 'wall' && this.grid.tile(p) !== 'void') area.push(p);
         if (e.destroysCover && this.grid.tile(p) === 'low') {
           this.grid.setTile(p, 'floor');
           events.push({ type: 'tile', pos: p, tile: 'floor' });
@@ -934,13 +990,68 @@ export class Battle {
     for (const v of hurt) {
       const [lo, hi] = e.damage;
       if (hi > 0) {
-        const typed = this.typedDamage(v, lo + Math.floor(this.rng() * (hi - lo + 1)), e.dtype ?? 'fire');
+        const typed = this.typedDamage(v, lo + Math.floor(this.rng() * (hi - lo + 1)), dtype);
         const after = this.applyDamage(v, typed.damage);
         events.push({ type: 'damage', unit: v.id, damage: typed.damage, note: typed.note, ...after });
       }
       if (e.status && v.hp > 0) events.push(...this.applyStatus(v, ...e.status));
       events.push(...this.afterDamage(v, caster));
+      if (e.push && !v.dead && v !== caster) events.push(...this.push(v, samePos(v.pos, center) ? caster.pos : center, e.push, caster));
     }
+    if (hurt.some((v) => v.team !== caster.team && !v.alerted)) {
+      for (const pod of new Set(hurt.filter((v) => v.team !== caster.team && !v.alerted).map((v) => v.pod))) events.push(...this.alertPod(pod));
+    }
+    if (e.zone && area.length) {
+      const z: Zone = { id: this.nextZone++, name: def.name, tiles: area, team: caster.team, dtype, damage: e.zone.damage, status: e.zone.status, turns: e.zone.turns };
+      this.zones.push(z);
+      events.push({ type: 'zone', id: z.id, tiles: z.tiles, dtype, name: z.name });
+    }
+    return events;
+  }
+
+  /** Shoves a unit up to n tiles straight away from a point. Hitting something solid costs 1 HP. Large monsters don't budge. */
+  private push(u: Unit, from: Pos, n: number, by: Unit): BattleEvent[] {
+    if (this.size(u) > 1) return [{ type: 'status', unit: u.id, text: 'Too big to move' }];
+    const d = { x: Math.sign(u.pos.x - from.x), y: Math.sign(u.pos.y - from.y) };
+    if (!d.x && !d.y) return [];
+    let to = u.pos;
+    let slam = false;
+    for (let i = 0; i < n; i++) {
+      const p = { x: to.x + d.x, y: to.y + d.y };
+      if (!this.grid.inBounds(p) || this.grid.tile(p) !== 'floor' || !this.isFree(p, u)) {
+        slam = true;
+        break;
+      }
+      to = p;
+    }
+    const events: BattleEvent[] = [];
+    if (!samePos(to, u.pos)) {
+      u.pos = { ...to };
+      events.push({ type: 'push', unit: u.id, to: u.pos, slam });
+    }
+    if (slam) {
+      const after = this.applyDamage(u, 1);
+      events.push({ type: 'damage', unit: u.id, damage: 1, ...after }, { type: 'log', text: `${u.name} slams into cover.` });
+      events.push(...this.afterDamage(u, by));
+    }
+    return events;
+  }
+
+  /** A short wall at right angles to the caster's line, centred on the target tile. */
+  private raiseWall(u: Unit, at: Pos, e: Extract<Effect, { kind: 'wall' }>, name: string): BattleEvent[] {
+    const dx = at.x - u.pos.x;
+    const dy = at.y - u.pos.y;
+    const across = Math.abs(dx) >= Math.abs(dy) ? { x: 0, y: 1 } : { x: 1, y: 0 };
+    const half = Math.floor(e.length / 2);
+    const events: BattleEvent[] = [];
+    for (let i = -half; i <= e.length - 1 - half; i++) {
+      const p = { x: at.x + across.x * i, y: at.y + across.y * i };
+      if (!this.grid.inBounds(p) || this.grid.tile(p) !== 'floor' || this.unitAt(p)) continue;
+      this.grid.setTile(p, e.tile);
+      this.conjured.set(key(p), e.look);
+      events.push({ type: 'tile', pos: p, tile: e.tile });
+    }
+    events.push({ type: 'log', text: `${u.name} casts ${name}.` });
     return events;
   }
 
@@ -965,6 +1076,7 @@ export class Battle {
           u.ap = Math.max(0, u.ap - def.apLoss);
           events.push({ type: 'status', unit: u.id, text: def.name });
         }
+        if (def.apGain) u.ap += def.apGain;
         if (def.dot && u.hp > 0) {
           const after = this.applyDamage(u, def.dot);
           events.push({ type: 'damage', unit: u.id, damage: def.dot, ...after });
@@ -974,6 +1086,31 @@ export class Battle {
       }
       if (!u.dead && this.hasFlag(u, 'regeneration') && u.hp < u.maxHp) events.push(this.heal(u, 1));
     }
+    events.push(...this.tickZones(team));
+    return events;
+  }
+
+  /** Zones hurt the side that starts its turn in them; a caster's zones fade at the start of the caster's turn. */
+  private tickZones(team: Team): BattleEvent[] {
+    const events: BattleEvent[] = [];
+    for (const z of this.zones) {
+      if (z.team === team) continue;
+      for (const u of this.living(team)) {
+        if (!z.tiles.some((t) => this.footprint(u).some((f) => samePos(f, t)))) continue;
+        const [lo, hi] = z.damage;
+        if (hi > 0) {
+          const typed = this.typedDamage(u, lo + Math.floor(this.rng() * (hi - lo + 1)), z.dtype);
+          const after = this.applyDamage(u, typed.damage);
+          events.push({ type: 'damage', unit: u.id, damage: typed.damage, note: typed.note, ...after });
+          events.push({ type: 'log', text: `${u.name} takes ${typed.damage} ${z.dtype} from ${z.name}.` });
+        }
+        if (z.status && u.hp > 0) events.push(...this.applyStatus(u, ...z.status));
+        events.push(...this.afterDamage(u));
+      }
+    }
+    for (const z of this.zones) if (z.team === team) z.turns--;
+    for (const z of this.zones.filter((z) => z.turns <= 0)) events.push({ type: 'zone_end', id: z.id });
+    this.zones = this.zones.filter((z) => z.turns > 0);
     return events;
   }
 

@@ -558,7 +558,13 @@ export class BaseView {
     };
     const row = (label: string, talents: Talent[], mark?: string) =>
       `<div class="tree-row${mark ? ` ${mark}` : ''}"><div class="tree-label">${esc(label)}</div>${cols
-        .map((l) => node(talents.find((t) => t.tier === l), l))
+        .map((l) => {
+          const at = talents.filter((t) => t.tier === l);
+          if (at.length < 2) return node(at[0], l);
+          // Several spells on offer at one level: show them together; the soldier learns one per level.
+          const pick = at.find((t) => taken.has(t.id)) ?? at[0];
+          return node({ ...pick, name: at.map((t) => t.name).join(' / '), description: at.map((t) => `${t.name}: ${t.description}`).join('\n') }, l);
+        })
         .join('')}</div>`;
     const starters = def.starters.map((id) => ABILITIES[id]);
     const core = def.talents.filter((t) => !t.subclass);

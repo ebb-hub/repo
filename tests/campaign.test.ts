@@ -12,7 +12,8 @@ describe('class data', () => {
     expect(CLASS_LIST).toHaveLength(13);
     for (const c of CLASS_LIST) {
       expect(c.subclasses.length).toBeGreaterThanOrEqual(4);
-      expect(c.talents).toHaveLength(4 + 5 * c.subclasses.length);
+      expect(c.talents.filter((t) => t.subclass)).toHaveLength(5 * c.subclasses.length);
+      expect(c.talents.filter((t) => !t.subclass).length).toBeGreaterThanOrEqual(4);
       expect(new Set(c.talents.map((t) => t.id)).size, `${c.id} talent ids are unique`).toBe(c.talents.length);
       expect(new Set(c.subclasses.map((x) => x.id)).size).toBe(c.subclasses.length);
       expect(Math.max(...c.talents.map((t) => t.tier))).toBe(11);
