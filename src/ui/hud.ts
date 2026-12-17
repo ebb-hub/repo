@@ -229,7 +229,7 @@ export class Hud {
        <p>${escapeHtml(mission.briefing)}</p>
        <p class="muted">${escapeHtml(f.blurb)}</p>
        <button class="deco-btn" data-act="start">Deploy</button>
-       <div class="hint">Half cover is −20 to hit, full cover −40. Flanked targets take +40% crit chance. Fallen enemies may drop gear.</div>`,
+       <div class="hint">Half cover is +2 AC, full cover +5 AC. Flanked targets crit more often, and some enemies are weak to certain damage types. Fallen enemies may drop gear.</div>`,
       () => this.cb.onStart(),
     );
   }
