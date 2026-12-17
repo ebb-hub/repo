@@ -90,6 +90,8 @@ export class Battle {
 
   /** Enemy level (1-12): every enemy, summons included, is scaled to it. */
   threat: number;
+  /** Uses left of each party item ability, shared by the whole squad this mission. */
+  partyCharges: Record<string, number> = {};
 
   constructor(map: MapDef, squad: SquadMember[], rng: () => number = Math.random, pods: string[][] = DEFAULT_PODS, threat = 1) {
     this.rng = rng;
@@ -650,6 +652,7 @@ export class Battle {
     const cd = u.cooldowns[id] ?? 0;
     if (cd > 0) return `Ready in ${cd} turn${cd > 1 ? 's' : ''}`;
     if (def.charges !== undefined && (u.charges[id] ?? 0) <= 0) return 'No uses left';
+    if (def.party && (this.partyCharges[id] ?? 0) <= 0) return 'No uses left';
     if (def.target === 'none' && def.effects.every((e) => e.kind === 'heal') && u.hp >= u.maxHp) return 'Already at full health';
     if (def.effects.some((e) => e.kind === 'overwatch') && u.overwatch) return 'Already on overwatch';
     if (def.target !== 'none' || def.effects.some((e) => e.kind === 'summon')) {
@@ -687,6 +690,7 @@ export class Battle {
     else u.ap = Math.max(0, u.ap - def.apCost);
     if (def.cooldown) u.cooldowns[id] = def.cooldown;
     if (def.charges !== undefined) u.charges[id] = (u.charges[id] ?? 1) - 1;
+    if (def.party) this.partyCharges[id] = Math.max(0, (this.partyCharges[id] ?? 1) - 1);
     const isAttack = ATTACKS(def).length > 0;
     if (def.apCost > 0 || isAttack) u.actedThisTurn = true;
     const heal = (n: number) => n + (this.hasFlag(u, 'healer') ? 2 : 0);

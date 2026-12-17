@@ -17,6 +17,7 @@ function ab(id: string, name: string, icon: string, description: string, effects
     range: o.range,
     freeWhenSpent: o.freeWhenSpent,
     bonus: o.bonus,
+    party: o.party,
   };
 }
 
@@ -124,6 +125,21 @@ const LIST: AbilityDef[] = [
   ab('repelling_blast', 'Repelling Blast', '⇥', 'An eldritch blast that Binds the target for 1 turn.', [attack({ status: ['bound', 1] })], enemy({ cooldown: 2 })),
   ab('hurl_through_hell', 'Hurl Through Hell', '♆', 'Send an enemy screaming through the Lower Planes: +5 damage. Once per mission.', [attack({ autoHit: true, damage: 5 })], enemy({ charges: 1 })),
   ab('mind_shatter', 'Mind Shatter', '✺', 'Stun an enemy for 2 turns.', [{ kind: 'status', status: 'stunned', turns: 2 }], { target: 'enemy', range: 9, cooldown: 4 }),
+
+  // ---- Consumables and charged magic items (uses are shared by the squad; see Battle.partyCharges)
+  ab('use_healing_draught', 'Healing Draught', '⚗', 'Bonus action: drink a Jorasco draught and heal 6 HP.', [{ kind: 'heal', amount: 6 }], { ...BONUS, party: true }),
+  ab('use_alchemist_fire', 'Alchemist’s Fire', '🜂', 'Throw a flask: 2-4 damage and Burning in a 5-ft splash.', [{ kind: 'blast', damage: [2, 4], radius: 0, status: ['burning', 2] }], { target: 'tile', range: 6, party: true }),
+  ab('use_thunderstone', 'Thunderstone', '✹', 'Throw a thunderstone: 1-3 damage and Stunned in a 15-ft square.', [{ kind: 'blast', damage: [1, 3], radius: 1, status: ['stunned', 1] }], { target: 'tile', range: 6, party: true }),
+  ab('use_smoke', 'Smoke Pellet', '☁', 'You and allies within 10 ft: +25 defense until your next turn.', [{ kind: 'squad_status', status: 'dodging', turns: 1, radius: 2 }], { party: true }),
+  ab('use_speed', 'Potion of Speed', '⚡', 'Free: gain one extra action this turn.', [{ kind: 'gain_ap', amount: 1 }], { apCost: 0, freeWhenSpent: true, party: true }),
+  ab('use_oil', 'Oil of Sharpness', '⚔', 'Bonus action: +2 damage for 3 turns.', [{ kind: 'status', status: 'sharpened', turns: 3, self: true }], { ...BONUS, party: true }),
+  ab('use_scroll_fireball', 'Scroll of Fireball', '☄', 'A 20-ft fireball: 4-7 damage and Burning.', [{ kind: 'blast', damage: [4, 7], radius: 2, status: ['burning', 1] }], { target: 'tile', range: 9, endsTurn: true, party: true }),
+  ab('use_scroll_heal', 'Scroll of Mass Healing', '✚', 'You and allies within 15 ft heal 5 HP.', [{ kind: 'squad_heal', amount: 5, radius: 3 }], { party: true }),
+  ab('use_wand_missiles', 'Wand of Magic Missiles', '➶', 'Force darts that never miss, +1 damage.', [attack({ autoHit: true, damage: 1 })], enemy({ party: true })),
+  ab('use_wand_web', 'Wand of Web', '#', 'Bind an enemy for 2 turns.', [{ kind: 'status', status: 'bound', turns: 2 }], { target: 'enemy', range: 8, party: true }),
+  ab('use_staff_heal', 'Staff of Healing', '✚', 'Heal an ally within 35 ft for 8 HP.', [{ kind: 'heal', amount: 8 }], { target: 'ally', range: 7, party: true }),
+  ab('use_shard_ward', 'Dragonshard Ward', '⬡', 'Ward an ally for 6 points.', [{ kind: 'shield', amount: 6 }], { target: 'ally', range: 7, party: true }),
+  ab('use_horn', 'Horn of the Last War', '♫', 'You and allies within 15 ft are Blessed for 2 turns.', [{ kind: 'squad_status', status: 'blessed', turns: 2, radius: 3 }], { party: true }),
 
   // ---- Enemy abilities
   ab('raise_dead', 'Raise Dead', '☠', 'Raise a skeleton beside the caster.', [{ kind: 'summon', template: 'skeleton' }], { cooldown: 3, charges: 2 }),

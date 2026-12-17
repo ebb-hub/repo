@@ -1,6 +1,6 @@
 import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, findTalent, type ClassDef, type Talent } from '../data/classes';
 import { BACKGROUND, BACKGROUNDS, CLASS_RULES, FEAT, FEATS, MAX_SCORE, SKILL_ABILITY, mod, profBonus, startingScores, type Ability, type FeatDef, type Scores, type Skill } from '../data/dnd';
-import { ITEMS, type ArmorCategory, type ArmorDef, type ShieldDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
+import { ITEMS, USER_CLASSES, type ItemUsers, type ArmorCategory, type ArmorDef, type ShieldDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
 import { RACES, raceForId } from '../data/races';
 import type { AttackProfile, PassiveFlag, Stats, UnitTemplate } from './types';
 
@@ -210,6 +210,7 @@ export function proficiencies(s: Soldier): Proficiencies {
 export function canUse(s: Soldier, item: ItemDef, p = proficiencies(s)): boolean {
   if (item.slot === 'armor') return p.armor.has(item.category);
   if (item.slot === 'shield') return p.shields;
+  if (item.slot === 'consumable') return item.users === 'anyone' || s.classes.some((c) => USER_CLASSES[item.users as Exclude<ItemUsers, 'anyone'>].includes(c.classId));
   return p.weapons.has(item.prof) || p.extra.has(item.id);
 }
 

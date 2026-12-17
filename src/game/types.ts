@@ -24,7 +24,8 @@ export type StatusId =
   | 'poisoned'
   | 'concussed'
   | 'disarmed'
-  | 'hobbled';
+  | 'hobbled'
+  | 'sharpened';
 
 /** Where an aimed shot lands. */
 export type BodyPart = 'torso' | 'head' | 'arms' | 'legs';
@@ -178,6 +179,8 @@ export type Effect =
 
 export interface AbilityDef {
   id: AbilityId;
+  /** Granted by a stash item: uses come from the party's shared pool, not the unit. */
+  party?: boolean;
   name: string;
   description: string;
   icon: string;

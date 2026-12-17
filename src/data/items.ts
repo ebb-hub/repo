@@ -62,7 +62,66 @@ export interface ArmorDef {
   category: ArmorCategory;
 }
 
-export type ItemDef = WeaponDef | ArmorDef | ShieldDef;
+/** Who can use a consumable or magic item. */
+export type ItemUsers = 'anyone' | 'arcane' | 'divine' | 'caster' | 'martial';
+
+/**
+ * Consumables and charged magic items. They live in the party stash for good; each copy gives
+ * its uses again at the start of every mission, shared by the whole squad.
+ */
+export interface ConsumableDef {
+  id: string;
+  slot: 'consumable';
+  name: string;
+  rarity: Rarity;
+  value: number;
+  /** Uses per mission for each copy owned. */
+  uses: number;
+  /** The battle ability it grants. */
+  ability: string;
+  users: ItemUsers;
+  /** Magic items are charged wands, staves and amulets; the rest are potions, bombs and scrolls. Both restock every mission. */
+  magic?: boolean;
+  description: string;
+}
+
+export type ItemDef = WeaponDef | ArmorDef | ShieldDef | ConsumableDef;
+
+export const USERS_LABEL: Record<ItemUsers, string> = {
+  anyone: 'Anyone',
+  arcane: 'Arcane casters (Artificer, Bard, Sorcerer, Warlock, Wizard)',
+  divine: 'Divine casters (Cleric, Druid, Paladin, Ranger)',
+  caster: 'Any spellcaster',
+  martial: 'Martial classes (Barbarian, Fighter, Monk, Paladin, Ranger, Rogue)',
+};
+
+export const USER_CLASSES: Record<Exclude<ItemUsers, 'anyone'>, string[]> = {
+  arcane: ['artificer', 'bard', 'sorcerer', 'warlock', 'wizard'],
+  divine: ['cleric', 'druid', 'paladin', 'ranger'],
+  caster: ['artificer', 'bard', 'sorcerer', 'warlock', 'wizard', 'cleric', 'druid', 'paladin', 'ranger'],
+  martial: ['barbarian', 'fighter', 'monk', 'paladin', 'ranger', 'rogue'],
+};
+
+const c = (id: string, name: string, rarity: Rarity, value: number, uses: number, ability: string, users: ItemUsers, description: string, magic = false): ConsumableDef => ({
+  id, slot: 'consumable', name, rarity, value, uses, ability, users, magic, description,
+});
+
+/** Potions, bombs, scrolls and charged wands. */
+export const CONSUMABLES: ConsumableDef[] = [
+  c('healing_draught', 'Jorasco Healing Draught', 'common', 25, 2, 'use_healing_draught', 'anyone', 'A House Jorasco potion. Bonus action: drink to heal 6 HP.'),
+  c('alchemist_fire', 'Alchemist’s Fire', 'common', 30, 2, 'use_alchemist_fire', 'anyone', 'A flask of sticky fire: 2-4 damage and Burning in a 5-ft splash.'),
+  c('thunderstone', 'Cannith Thunderstone', 'common', 35, 1, 'use_thunderstone', 'anyone', 'A thrown charge that bursts in a 15-ft square: 1-3 damage and Stunned.'),
+  c('smoke_pellet', 'Smoke Pellet', 'common', 20, 2, 'use_smoke', 'anyone', 'Choking smoke: you and allies within 10 ft get +25 defense until your next turn.'),
+  c('potion_speed', 'Potion of Speed', 'rare', 80, 1, 'use_speed', 'anyone', 'Free: gain one extra action this turn.'),
+  c('oil_sharpness', 'Oil of Sharpness', 'rare', 60, 1, 'use_oil', 'martial', 'Bonus action: coat your weapons for +2 damage for 3 turns.'),
+  c('scroll_fireball', 'Scroll of Fireball', 'rare', 90, 1, 'use_scroll_fireball', 'arcane', 'Read aloud: a 20-ft fireball for 4-7 damage and Burning.'),
+  c('scroll_mass_heal', 'Scroll of Mass Healing', 'rare', 90, 1, 'use_scroll_heal', 'divine', 'Read aloud: you and every ally within 15 ft heal 5 HP.'),
+  c('wand_missiles', 'Wand of Magic Missiles', 'rare', 140, 3, 'use_wand_missiles', 'arcane', 'Charged wand: darts of force that never miss, +1 damage. Recharges between missions.', true),
+  c('wand_web', 'Wand of Web', 'rare', 140, 2, 'use_wand_web', 'arcane', 'Charged wand: sticky webs Bind an enemy for 2 turns. Recharges between missions.', true),
+  c('staff_healing', 'Staff of Healing', 'epic', 220, 3, 'use_staff_heal', 'divine', 'Charged staff: heal an ally within 35 ft for 8 HP. Recharges between missions.', true),
+  c('dragonshard_amulet', 'Dragonshard Amulet', 'epic', 200, 2, 'use_shard_ward', 'caster', 'An Eberron shard that wards an ally for 6 points. Recharges between missions.', true),
+  c('horn_valhalla', 'Horn of the Last War', 'epic', 240, 1, 'use_horn', 'martial', 'Sound it: you and allies within 15 ft are Blessed for 2 turns. Recharges between missions.', true),
+];
 
 // Categories follow D&D: [proficiency group, ability score]. Filled in from WEAPON_TAGS below.
 const w = (id: string, name: string, rarity: Rarity, value: number, melee: boolean, damage: [number, number], range: number, crit: number, aim: number, description: string, extra: Partial<WeaponDef> = {}): WeaponDef => ({
@@ -75,7 +134,7 @@ const a = (id: string, name: string, rarity: Rarity, value: number, hp: number, 
   id, slot: 'armor', name, rarity, value, hp, defense, mobility, description, category: 'light', ...extra,
 });
 
-const LIST: ItemDef[] = [
+const LIST: (WeaponDef | ArmorDef | ShieldDef)[] = [
   // ---- Standard weapons
   w('repeating_crossbow', 'Repeating Crossbow', 'common', 30, false, [3, 5], 7, 10, 0, 'Reliable Cannith design used by veterans of the Last War.'),
   w('heavy_crossbow', 'Heavy Crossbow', 'common', 30, false, [3, 5], 9, 5, -5, 'Hits hard at long range but is awkward up close.'),
@@ -201,7 +260,7 @@ for (const i of LIST) {
   if (i.slot === 'armor' && ARMOR_TAGS[i.id]) i.category = ARMOR_TAGS[i.id];
 }
 
-export const ITEMS: Record<string, ItemDef> = Object.fromEntries(LIST.map((i) => [i.id, i]));
+export const ITEMS: Record<string, ItemDef> = Object.fromEntries([...LIST, ...CONSUMABLES].map((i) => [i.id, i]));
 
 export const PROF_LABEL: Record<WeaponProf, string> = { simple: 'Simple', martial: 'Martial', focus: 'Spellcasting focus', firearm: 'Firearm' };
 export const ARMOR_LABEL: Record<ArmorCategory, string> = { none: 'Clothing', light: 'Light', medium: 'Medium', heavy: 'Heavy' };
@@ -224,6 +283,9 @@ export function describeItem(i: ItemDef): string {
     if (i.flag) parts.push(i.flag.replace('_', ' '));
     return parts.join(' · ');
   }
+  if (i.slot === 'consumable') {
+    return [i.magic ? 'Magic item' : 'Consumable', `${i.uses} use${i.uses > 1 ? 's' : ''} per mission`, i.users === 'anyone' ? 'anyone' : `${i.users} only`].join(' · ');
+  }
   if (i.slot === 'shield') {
     const parts = [`Shield`, `+${i.defense} def`];
     if (i.ward) parts.push(`${i.ward}-point ward`);
@@ -236,4 +298,17 @@ export function describeItem(i: ItemDef): string {
   if (i.aim) parts.push(`+${i.aim} aim`);
   if (i.flag) parts.push(i.flag.replace('_', ' '));
   return parts.join(' · ');
+}
+
+/** The squad's shared kit for one mission: which party items it carries, and the uses each ability has. */
+export function partyKit(stash: string[]): { items: ConsumableDef[]; charges: Record<string, number> } {
+  const items: ConsumableDef[] = [];
+  const charges: Record<string, number> = {};
+  for (const id of stash) {
+    const it = ITEMS[id];
+    if (it?.slot !== 'consumable') continue;
+    if (!items.includes(it)) items.push(it);
+    charges[it.ability] = (charges[it.ability] ?? 0) + it.uses;
+  }
+  return { items, charges };
 }

@@ -51,6 +51,7 @@ async function launch(mission: Mission, soldiers: Soldier[]): Promise<void> {
     mission,
     // Fresh copies so the battle can't change campaign data until the result is applied.
     soldiers: soldiers.map((s) => JSON.parse(JSON.stringify(s)) as Soldier),
+    stash: [...campaign.inventory],
     onEnd: (result) => {
       const notes = applyResult(campaign, result);
       saveCampaign(campaign);

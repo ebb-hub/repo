@@ -400,6 +400,16 @@ body {
   color: #e8a33d;
 }
 
+/* Party items: a dashed teal frame so the shared stash reads apart from class powers. */
+.ability.item {
+  border-style: dashed;
+  border-color: #4fc3b0;
+}
+
+.ability.item .icon {
+  color: #7fe0cf;
+}
+
 .tags {
   display: flex;
   gap: 4px;

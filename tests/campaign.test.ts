@@ -376,3 +376,29 @@ describe('campaign length and squad size', () => {
     expect(seats * 4.5).toBeGreaterThanOrEqual(6 * XP_TABLE[11]);
   });
 });
+
+describe('party stash', () => {
+  it('sells starter consumables, keeps them in the stash and never equips them', () => {
+    const c = newCampaign();
+    c.crowns = 500;
+    expect(buy(c, 'healing_draught')).toBeNull();
+    expect(buy(c, 'healing_draught')).toBeNull();
+    expect(c.inventory.filter((x) => x === 'healing_draught')).toHaveLength(2);
+    expect(equip(c, c.soldiers[0].id, c.inventory.indexOf('healing_draught'))).toMatch(/stash/);
+    expect(buy(c, 'wand_missiles')).toBe('Not for sale');
+  });
+
+  it('pools uses per copy and limits who can use each item', async () => {
+    const { partyKit, CONSUMABLES } = await import('../src/data/items');
+    const kit = partyKit(['healing_draught', 'healing_draught', 'wand_web', 'longsword']);
+    expect(kit.items.map((i) => i.id)).toEqual(['healing_draught', 'wand_web']);
+    expect(kit.charges).toEqual({ use_healing_draught: 4, use_wand_web: 2 });
+    for (const it of CONSUMABLES) expect(ABILITIES[it.ability]?.party, it.id).toBe(true);
+    const wiz = newSoldier('w', 'W', 'wizard');
+    const fig = newSoldier('f', 'F', 'fighter');
+    expect(canUse(wiz, ITEMS.wand_web)).toBe(true);
+    expect(canUse(fig, ITEMS.wand_web)).toBe(false);
+    expect(canUse(fig, ITEMS.oil_sharpness)).toBe(true);
+    expect(canUse(fig, ITEMS.healing_draught)).toBe(true);
+  });
+});

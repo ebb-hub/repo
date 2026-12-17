@@ -67,14 +67,14 @@ export const RECRUIT_COST = 60;
 const SAVE_KEY = 'sharn-tactics-campaign-v1';
 
 /** Gear for sale in the quartermaster from the start. Research adds more. */
-export const BASE_SHOP = ['shield', 'pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes'];
+export const BASE_SHOP = ['shield', 'pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes', 'healing_draught', 'alchemist_fire', 'thunderstone', 'smoke_pellet'];
 
 export const RESEARCH: ResearchDef[] = [
   { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour, precision arbalests, and long rifles.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow', 'long_rifle', 'tower_shield'] },
-  { id: 'warded_cloth', name: 'Warded Cloth', description: 'Abjuration-lined coats for the whole squad.', cost: 100, duration: 2, unlocks: ['warded_coat', 'warded_shield'] },
-  { id: 'karrnathi_salvage', name: 'Karrnathi Salvage', description: 'Reverse-engineer the Emerald Claw’s war gear.', cost: 120, duration: 2, unlocks: ['karrnathi_glaive', 'karrnathi_plate'], requires: 'cannith_forgecraft' },
-  { id: 'dragonshard_focus', name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands and rods.', cost: 160, duration: 3, unlocks: ['dragonshard_wand'], requires: 'warded_cloth' },
-  { id: 'field_medicine', name: 'Jorasco Field Medicine', description: 'House Jorasco healers patch up our wounded faster. Injuries last one mission less.', cost: 90, duration: 1 },
+  { id: 'warded_cloth', name: 'Warded Cloth', description: 'Abjuration-lined coats for the whole squad.', cost: 100, duration: 2, unlocks: ['warded_coat', 'warded_shield', 'scroll_fireball', 'oil_sharpness'] },
+  { id: 'karrnathi_salvage', name: 'Karrnathi Salvage', description: 'Reverse-engineer the Emerald Claw’s war gear.', cost: 120, duration: 2, unlocks: ['karrnathi_glaive', 'karrnathi_plate', 'horn_valhalla'], requires: 'cannith_forgecraft' },
+  { id: 'dragonshard_focus', name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands, staves and amulets.', cost: 160, duration: 3, unlocks: ['dragonshard_wand', 'wand_missiles', 'wand_web', 'staff_healing', 'dragonshard_amulet'], requires: 'warded_cloth' },
+  { id: 'field_medicine', name: 'Jorasco Field Medicine', description: 'House Jorasco healers patch up our wounded faster. Injuries last one mission less, and the shop stocks Potions of Speed and Scrolls of Mass Healing.', cost: 90, duration: 1, unlocks: ['potion_speed', 'scroll_mass_heal'] },
   { id: 'tharashk_contacts', name: 'Tharashk Contacts', description: 'Bounty brokers pay us more. Mission rewards +25%.', cost: 110, duration: 2 },
   { id: 'airship_berth', name: 'Lyrandar Airship Berth', description: 'A bigger airship lets us field a fifth soldier. Offered after Operation Cathedral Fire.', cost: 200, duration: 2, requiresFlag: 'berth_offer' },
   { id: 'galleon_berth', name: 'Lyrandar War Galleon', description: 'A war galleon with room for a sixth soldier. Offered after Operation Drowned Necropolis.', cost: 350, duration: 3, requires: 'airship_berth', requiresFlag: 'galleon_offer' },
@@ -238,10 +238,11 @@ export function equip(c: Campaign, soldierId: string, index: number): string | n
   const id = c.inventory[index];
   const item = id ? ITEMS[id] : undefined;
   if (!s || !item) return 'Nothing to equip';
+  if (item.slot === 'consumable') return 'Kept in the party stash: the whole squad shares it';
   const clash = handsClash(s, item);
   if (clash) return clash;
   c.inventory.splice(index, 1);
-  const slot = gearSlot(item);
+  const slot = gearSlot(item) as GearSlot;
   const old = s[slot];
   if (old && old !== 'unarmed') c.inventory.push(old);
   s[slot] = id;
@@ -262,8 +263,8 @@ export function handsClash(s: Soldier, item: ItemDef): string | null {
 }
 
 export type GearSlot = 'ranged' | 'melee' | 'armor' | 'shield';
-export function gearSlot(item: ItemDef): GearSlot {
-  return item.slot === 'armor' ? 'armor' : item.slot === 'shield' ? 'shield' : weaponSlot(item);
+export function gearSlot(item: ItemDef): GearSlot | 'consumable' {
+  return item.slot === 'armor' ? 'armor' : item.slot === 'shield' ? 'shield' : item.slot === 'consumable' ? 'consumable' : weaponSlot(item);
 }
 
 /** Takes an item off and returns it to the stores. Bare fists just vanish. */

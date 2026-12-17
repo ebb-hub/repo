@@ -131,11 +131,12 @@ export class Hud {
       if (!def) return;
       const reason = s.busy ? 'Wait' : s.battle.cannotUse(u, id);
       const btn = document.createElement('button');
-      btn.className = `ability${def.bonus ? ' bonus' : ''}${s.mode === id ? ' active' : ''}`;
+      btn.className = `ability${def.bonus ? ' bonus' : ''}${def.party ? ' item' : ''}${s.mode === id ? ' active' : ''}`;
       btn.disabled = !!reason;
       btn.setAttribute('aria-label', def.name);
-      const badge =
-        def.charges !== undefined ? `<span class="badge">×${u.charges[id] ?? 0}</span>` : (u.cooldowns[id] ?? 0) > 0 ? `<span class="badge">${u.cooldowns[id]}</span>` : '';
+      const badge = def.party
+        ? `<span class="badge">×${s.battle.partyCharges[id] ?? 0}</span>`
+        : def.charges !== undefined ? `<span class="badge">×${u.charges[id] ?? 0}</span>` : (u.cooldowns[id] ?? 0) > 0 ? `<span class="badge">${u.cooldowns[id]}</span>` : '';
       btn.innerHTML = `<kbd>${i + 1}</kbd>${badge}${def.bonus ? '<span class="bonus-mark">▲</span>' : ''}<span class="icon">${def.icon}</span>`;
       btn.addEventListener('click', () => this.cb.onAbility(id));
       // Hovering names the ability in the panel above the bar; the bar itself stays icon-only.

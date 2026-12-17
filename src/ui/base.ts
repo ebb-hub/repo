@@ -2,7 +2,17 @@ import { ABILITIES } from '../data/abilities';
 import { RACES } from '../data/races';
 import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, type ClassDef, type Talent } from '../data/classes';
 import { ENEMIES, FACTIONS, MAX_DIFFICULTY } from '../data/enemies';
-import { ARMOR_LABEL, ITEMS, PROF_LABEL, RARITY_COLOR, describeItem, type ArmorCategory, type ItemDef } from '../data/items';
+import { ARMOR_LABEL, ITEMS, PROF_LABEL, RARITY_COLOR, USERS_LABEL, describeItem, type ArmorCategory, type ItemDef, type Rarity } from '../data/items';
+
+type ArmoryTab = 'all' | 'weapons' | 'armor' | 'consumables' | 'magic';
+const ARMORY_TABS: Record<ArmoryTab, { label: string; test: (it: ItemDef) => boolean }> = {
+  all: { label: 'All', test: () => true },
+  weapons: { label: 'Weapons', test: (it) => it.slot === 'weapon' },
+  armor: { label: 'Armour & shields', test: (it) => it.slot === 'armor' || it.slot === 'shield' },
+  consumables: { label: 'Consumables', test: (it) => it.slot === 'consumable' && !it.magic },
+  magic: { label: 'Magic items', test: (it) => it.slot === 'consumable' && !!it.magic },
+};
+const RARITY_RANK: Record<Rarity, number> = { common: 0, rare: 1, epic: 2 };
 import { getMap } from '../game/mapgen';
 import {
   RECRUIT_COST,
@@ -129,6 +139,10 @@ export class BaseView {
   private slotPick: number | null = null;
   private levelUp: LevelUpState | null = null;
   private slotPicker: GearSlot | null = null;
+  private armoryTab: ArmoryTab = 'all';
+  /** Show only items this soldier can use ('' for everything). */
+  private armoryFor = '';
+  private armorySort: 'value' | 'rarity' | 'name' = 'value';
   private modal: string | null = null;
   private flash = '';
 
@@ -775,25 +789,63 @@ export class BaseView {
 
   private armoryHtml(): string {
     const c = this.c;
-    const stores = c.inventory.length
-      ? c.inventory
-          .map((id, i) => [ITEMS[id], i] as const)
-          .filter(([it]) => it)
-          .sort(([a], [b]) => a.slot.localeCompare(b.slot) || b.value - a.value)
-          .map(([it, i]) => `<div class="item-row">${itemLine(it)}<button class="link-btn" data-act="sell" data-id="${i}">Sell ⚜${Math.floor(it.value / 2)}</button></div>`)
+    const tab = this.armoryTab;
+    const who = c.soldiers.find((x) => x.id === this.armoryFor) ?? null;
+    const keep = (it: ItemDef) => ARMORY_TABS[tab].test(it) && (!who || canUse(who, it));
+    const order = (a: ItemDef, b: ItemDef) =>
+      this.armorySort === 'name' ? a.name.localeCompare(b.name)
+      : this.armorySort === 'rarity' ? RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity] || b.value - a.value
+      : b.value - a.value;
+
+    // The stash groups copies: party items show how many uses they bring to each mission.
+    const counts = new Map<string, number>();
+    for (const id of c.inventory) if (ITEMS[id]) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const owned = [...counts.keys()].map((id) => ITEMS[id]).filter(keep).sort(order);
+    const stores = owned.length
+      ? owned
+          .map((it) => {
+            const n = counts.get(it.id)!;
+            const qty = n > 1 ? `<span class="qty">×${n}</span>` : '';
+            const uses = it.slot === 'consumable' && n > 1 ? `<span class="uses">${n * it.uses} uses / mission</span>` : '';
+            return `<div class="item-row shop-row">${itemLine(it)}<span class="meta">${qty}${uses}${this.usersHtml(it)}</span>
+              <button class="link-btn" data-act="sell" data-id="${c.inventory.indexOf(it.id)}">Sell ⚜${Math.floor(it.value / 2)}</button></div>`;
+          })
           .join('')
-      : '<p class="muted">The stores are empty. Gear the enemy drops is brought here after a victory.</p>';
-    const shop = shopItems(c)
-      .map((id) => ITEMS[id])
-      .map(
-        (it) =>
-          `<div class="item-row">${itemLine(it)}<button class="link-btn" data-act="buy" data-id="${it.id}" ${c.crowns < it.value ? 'disabled' : ''}>Buy ⚜${it.value}</button></div>`,
-      )
+      : `<p class="muted">${c.inventory.length ? 'Nothing here matches the filter.' : 'The stores are empty. Gear the enemy drops is brought here after a victory.'}</p>`;
+    const forSale = shopItems(c).map((id) => ITEMS[id]).filter((it) => it && keep(it)).sort(order);
+    const shop = forSale.length
+      ? forSale
+          .map(
+            (it) => `<div class="item-row shop-row">${itemLine(it)}<span class="meta">${counts.get(it.id) ? `<span class="qty owned">own ${counts.get(it.id)}</span>` : ''}${this.usersHtml(it)}</span>
+              <button class="link-btn" data-act="buy" data-id="${it.id}" ${c.crowns < it.value ? 'disabled' : ''}>Buy ⚜${it.value}</button></div>`,
+          )
+          .join('')
+      : '<p class="muted">The quartermaster has nothing like that. The Workshop can open new suppliers.</p>';
+    const tabs = (Object.keys(ARMORY_TABS) as ArmoryTab[])
+      .map((t) => `<button class="arm-tab${t === tab ? ' on' : ''}" data-act="arm-tab" data-id="${t}">${ARMORY_TABS[t].label}</button>`)
       .join('');
+    const opt = (v: string, label: string, cur: string) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+    const forSel = [opt('', 'Anyone', this.armoryFor), ...c.soldiers.map((x) => opt(x.id, x.name, this.armoryFor))].join('');
+    const sortSel = [opt('value', 'Price', this.armorySort), opt('rarity', 'Rarity', this.armorySort), opt('name', 'Name', this.armorySort)].join('');
     return `<h1 class="room-title">Armory</h1>
-      <p class="room-sub">Equip soldiers from their dossier in the Barracks.</p>
-      <div class="two-col"><section class="panel"><h2>Stores</h2>${stores}</section>
+      <p class="room-sub">Equip weapons and armour from a soldier’s dossier in the Barracks. Consumables and magic items stay in the party stash: every copy restocks its uses at the start of each mission, and any soldier who can use one carries it into battle. Hover an item to see who can use it.</p>
+      <div class="arm-bar"><div class="arm-tabs">${tabs}</div>
+        <label class="arm-filter">Usable by <select data-act="arm-for">${forSel}</select></label>
+        <label class="arm-filter">Sort <select data-act="arm-sort">${sortSel}</select></label></div>
+      <div class="two-col"><section class="panel"><h2>Stores &amp; party stash</h2>${stores}</section>
       <section class="panel"><h2>Quartermaster</h2>${shop}</section></div>`;
+  }
+
+  /** "4 of 6 can use" on the row, with names in a popup on hover. */
+  private usersHtml(it: ItemDef): string {
+    const all = this.c.soldiers;
+    const yes = all.filter((x) => canUse(x, it));
+    const rule = it.slot === 'consumable' ? USERS_LABEL[it.users] : it.slot === 'weapon' ? `${PROF_LABEL[it.prof]} weapon proficiency` : it.slot === 'armor' ? `${ARMOR_LABEL[it.category]} armour proficiency` : 'Shield proficiency';
+    const names = all
+      .map((x) => `<li class="${canUse(x, it) ? 'ok' : 'no'}">${canUse(x, it) ? '✓' : '✗'} ${esc(x.name)} <small>${esc(classSummary(x))}</small></li>`)
+      .join('');
+    return `<span class="who-count ${yes.length ? '' : 'none'}">${yes.length}/${all.length} can use
+      <span class="who-pop"><b>${esc(rule)}</b><ul>${names}</ul></span></span>`;
   }
 
   private researchHtml(): string {
@@ -854,6 +906,12 @@ export class BaseView {
 
   private onChange(e: Event): void {
     const t = e.target as HTMLInputElement;
+    if (t.dataset.act === 'arm-for' || t.dataset.act === 'arm-sort') {
+      if (t.dataset.act === 'arm-for') this.armoryFor = t.value;
+      else this.armorySort = t.value as typeof this.armorySort;
+      this.render();
+      return;
+    }
     if (t.dataset.act === 'rename' && this.selectedSoldier) {
       const s = this.c.soldiers.find((x) => x.id === this.selectedSoldier);
       const name = t.value.trim().slice(0, 24);
@@ -1064,6 +1122,9 @@ export class BaseView {
         }
         break;
       }
+      case 'arm-tab':
+        this.armoryTab = id as ArmoryTab;
+        break;
       case 'buy':
         err(buy(c, id));
         this.save();

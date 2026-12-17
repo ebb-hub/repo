@@ -242,3 +242,16 @@ describe('abilities and statuses', () => {
     expect(f.kills).toBe(1);
   });
 });
+
+describe('party items', () => {
+  it('shares uses across the squad and runs out', () => {
+    const team = squad.slice(0, 2).map((m) => ({ ...m, template: { ...m.template, abilities: [...m.template.abilities, 'use_smoke'] } }));
+    const b = new Battle(SKYBRIDGE, team, seeded(3));
+    b.partyCharges = { use_smoke: 1 };
+    const [a, c] = b.living('player');
+    expect(b.cannotUse(a, 'use_smoke')).toBeNull();
+    expect(b.useAbility(a, 'use_smoke').length).toBeGreaterThan(0);
+    expect(b.partyCharges.use_smoke).toBe(0);
+    expect(b.cannotUse(c, 'use_smoke')).toBe('No uses left');
+  });
+});

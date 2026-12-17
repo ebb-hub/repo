@@ -33,5 +33,6 @@ export const STATUSES: Record<StatusId, StatusDef> = {
   poisoned: { name: 'Poisoned', good: false, dot: 1, aim: -10 },
   concussed: { name: 'Concussed', good: false, aim: -20, defense: -10 },
   disarmed: { name: 'Disarmed', good: false, aim: -25, damage: -2 },
+  sharpened: { name: 'Sharpened', good: true, damage: 2 },
   hobbled: { name: 'Hobbled', good: false, mobility: 0.5, defense: -10 },
 };

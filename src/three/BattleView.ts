@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ABILITIES } from '../data/abilities';
-import { ITEMS, RARITY_COLOR } from '../data/items';
+import { ITEMS, RARITY_COLOR, partyKit } from '../data/items';
 import { getMap } from '../game/mapgen';
 import { PARTS, PART_ORDER } from '../data/bodyparts';
 import { THEMES, type ThemeDef } from '../data/themes';
@@ -11,7 +11,7 @@ import { takeEnemyTurn } from '../game/ai';
 import { Battle } from '../game/battle';
 import type { BattleResult, Mission } from '../game/campaign';
 import { key, samePos } from '../game/grid';
-import { buildTemplate, type Soldier } from '../game/soldier';
+import { buildTemplate, canUse, type Soldier } from '../game/soldier';
 import type { AbilityId, BattleEvent, BodyPart, HitChance, Pos, Unit } from '../game/types';
 import { Hud } from '../ui/hud';
 import { COLORS, hex } from '../ui/theme';
@@ -23,6 +23,8 @@ import { gfx } from './quality';
 export interface BattleData {
   mission: Mission;
   soldiers: Soldier[];
+  /** The party stash: consumables and magic items in it are shared by the squad. */
+  stash?: string[];
   onEnd(result: BattleResult): void;
 }
 
@@ -186,10 +188,17 @@ export class BattleView {
   start(data: BattleData): void {
     this.cfg = data;
     const { mission, soldiers } = data;
-    const squad = soldiers.map((s) => ({ template: buildTemplate(s), name: s.name, soldierId: s.id }));
+    const kit = partyKit(data.stash ?? []);
+    const squad = soldiers.map((s) => {
+      const template = buildTemplate(s);
+      const usable = kit.items.filter((it) => canUse(s, it)).map((it) => it.ability);
+      template.abilities = [...template.abilities, ...new Set(usable)];
+      return { template, name: s.name, soldierId: s.id };
+    });
     const map = getMap(mission.mapId);
     this.theme = THEMES[map.theme ?? 'skybridge'];
     this.battle = new Battle(map, squad, Math.random, mission.pods, mission.threat ?? 1);
+    this.battle.partyCharges = kit.charges;
     this.selected = null;
     this.mode = null;
     this.preview = null;
