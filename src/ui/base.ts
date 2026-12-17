@@ -17,7 +17,9 @@ import { getMap } from '../game/mapgen';
 import {
   RECRUIT_COST,
   RESEARCH,
-  availableResearch,
+  researchStatus,
+  materialsOf,
+  type ResearchDef,
   buy,
   equip,
   gearSlot,
@@ -34,6 +36,7 @@ import {
   type GearSlot,
   type Mission,
 } from '../game/campaign';
+import { MATERIALS } from '../data/materials';
 import {
   MAX_LEVEL,
   featsOf,
@@ -68,6 +71,7 @@ import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
 import { armorClass, d20Text, fmtBonus, toHitBonus } from '../game/d20';
 import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
+import { ItemView } from '../three/itemview';
 import { ABILITY_LIST, ABILITY_NAME, BACKGROUND, CLASS_RULES, FEAT, SKILL_ABILITY, SKILL_EFFECT, fmtMod, mod } from '../data/dnd';
 import type { AttackProfile } from '../game/types';
 import { chapterLabel, storyProgress } from '../game/story';
@@ -140,11 +144,16 @@ export class BaseView {
   private slotPick: number | null = null;
   private levelUp: LevelUpState | null = null;
   private slotPicker: GearSlot | null = null;
+  /** The soldier whose gear is open on the squad screen. */
+  private ssGear: string | null = null;
   private armoryTab: ArmoryTab = 'all';
   /** Show only items this soldier can use ('' for everything). */
   private armoryFor = '';
   private armorySort: 'value' | 'rarity' | 'name' = 'value';
   private modal: string | null = null;
+  /** The item open in the 3D inspector, and its viewer. */
+  private inspect: string | null = null;
+  private itemView: ItemView | null = null;
   private flash = '';
 
   constructor(root: HTMLElement, campaign: Campaign, cb: BaseCallbacks) {
@@ -153,9 +162,34 @@ export class BaseView {
     this.cb = cb;
     root.addEventListener('click', (e) => this.onClick(e));
     root.addEventListener('change', (e) => this.onChange(e));
+    // "Who can use" lists show in one tooltip on the page, so a panel's edge never clips them.
+    const tip = document.createElement('div');
+    tip.className = 'who-tip';
+    document.body.appendChild(tip);
+    root.addEventListener('mouseover', (e) => {
+      const row = (e.target as HTMLElement).closest('.shop-row, .insp-who');
+      const pop = row?.querySelector('.who-pop');
+      const anchor = row?.querySelector('.who-count') as HTMLElement | null;
+      if (!pop || !anchor || row!.classList.contains('insp-who')) {
+        tip.style.display = 'none';
+        return;
+      }
+      tip.innerHTML = pop.innerHTML;
+      tip.style.display = 'block';
+      const a = anchor.getBoundingClientRect();
+      const t = tip.getBoundingClientRect();
+      const left = Math.max(8, Math.min(a.right - t.width, window.innerWidth - t.width - 8));
+      const below = a.bottom + 6;
+      const top = below + t.height > window.innerHeight - 8 ? Math.max(8, a.top - t.height - 6) : below;
+      tip.style.left = `${left}px`;
+      tip.style.top = `${top}px`;
+    });
+    root.addEventListener('mouseleave', () => (tip.style.display = 'none'));
+    root.addEventListener('click', () => (tip.style.display = 'none'), true);
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || root.style.display === 'none' || this.modal) return;
-      if (this.levelUp) this.levelUp = null;
+      if (this.inspect) this.inspect = null;
+      else if (this.levelUp) this.levelUp = null;
       else if (this.slotPick !== null) this.slotPick = null;
       else if (this.squadScreen) this.squadScreen = false;
       else if (this.panelOpen) {
@@ -190,6 +224,9 @@ export class BaseView {
   }
 
   hide(): void {
+    this.itemView?.dispose();
+    this.itemView = null;
+    this.inspect = null;
     this.root.style.display = 'none';
   }
 
@@ -219,8 +256,19 @@ export class BaseView {
       <main class="room room-${this.room}${this.panelOpen ? '' : ' closed'}"><button class="panel-close" data-act="close-panel" aria-label="Close panel">✕</button>${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}${this.roomHtml()}</main>
       ${this.modal ? `<div class="modal-back"><div class="modal">${this.modal}</div></div>` : ''}
       ${this.squadScreen && this.selectedMission ? this.squadSelectHtml() : ''}
-      ${this.levelUp ? this.levelUpHtml() : ''}`;
+      ${this.levelUp ? this.levelUpHtml() : ''}
+      ${this.inspect ? this.inspectHtml(this.inspect) : ''}`;
     this.flash = '';
+    this.itemView?.dispose();
+    this.itemView = null;
+    const stage = this.inspect ? this.root.querySelector<HTMLElement>('.insp-stage') : null;
+    if (stage && ITEMS[this.inspect!]) {
+      try {
+        this.itemView = new ItemView(stage, ITEMS[this.inspect!]);
+      } catch {
+        stage.innerHTML = '<p class="muted">3D preview unavailable.</p>';
+      }
+    }
     this.cb.onView?.(this.panelOpen ? this.room : null, this.panelOpen);
     this.cb.onBadges?.({ barracks: ready });
   }
@@ -376,6 +424,15 @@ export class BaseView {
         <button class="link-btn" data-act="slot-cancel">Close</button>
       </aside>`;
     }
+    const gearFor = this.ssGear ? c.soldiers.find((x) => x.id === this.ssGear) : undefined;
+    if (gearFor) {
+      picker = `<aside class="ss-picker ss-gear-drawer">
+        <h3>${esc(gearFor.name)}’s gear</h3>
+        <p class="muted">Swap weapons, shield and armour from the stores without leaving the briefing.</p>
+        ${this.gearEditorHtml(gearFor)}
+        <button class="deco-btn" data-act="ss-gear-close">Done</button>
+      </aside>`;
+    }
     return `<div class="squad-screen" style="--fc:${f.color}">
       <header class="ss-head">
         <div class="ss-op"><small>${esc(f.name)}</small><h1>${esc(m.name)}</h1><span>${esc(map.name)} · ${esc(map.location)}</span></div>
@@ -412,18 +469,9 @@ export class BaseView {
       <div class="barracks"><div class="roster-list">${list}</div>${s ? this.soldierHtml(s) : ''}</div>`;
   }
 
-  private soldierHtml(s: Soldier): string {
-    const st = computeStats(s);
-    const pend = pendingLevelUps(s);
-    const x = xpToNext(s);
-    const stat = (label: string, v: string | number) => `<div class="stat"><span>${label}</span><b>${v}</b></div>`;
-    const abilities = st.abilities
-      .map((id) => ABILITIES[id])
-      .filter(Boolean)
-      .map((a) => `<span class="ab" title="${esc(a.description)}"><i>${a.icon}</i>${esc(a.name)}</span>`)
-      .join('');
-    const flags = st.flags.map((f) => `<li>${esc(FLAG_TEXT[f])}</li>`).join('');
-    const p = st.prof;
+  /** The four gear slots with Change/Remove, and the stores picker. Used in the Barracks and on the squad screen. */
+  private gearEditorHtml(s: Soldier): string {
+    const p = computeStats(s).prof;
     const SLOT_NAME: Record<GearSlot, string> = { ranged: 'Ranged weapon', melee: 'Melee weapon', armor: 'Armor', shield: 'Shield' };
     const slot = (kind: GearSlot, id: string | null) => {
       const item = id ? ITEMS[id] : null;
@@ -454,6 +502,21 @@ export class BaseView {
           })
           .join('') || '<p class="muted">Nothing suitable in the stores. Buy gear in the Armory or take it from the enemy.</p>'
       }<button class="link-btn" data-act="pick-slot" data-id="">Close</button></div>`;
+    return `<div class="slots four">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('shield', s.shield)}${slot('armor', s.armor)}</div>${picker || ''}`;
+  }
+
+  private soldierHtml(s: Soldier): string {
+    const st = computeStats(s);
+    const pend = pendingLevelUps(s);
+    const x = xpToNext(s);
+    const stat = (label: string, v: string | number) => `<div class="stat"><span>${label}</span><b>${v}</b></div>`;
+    const abilities = st.abilities
+      .map((id) => ABILITIES[id])
+      .filter(Boolean)
+      .map((a) => `<span class="ab" title="${esc(a.description)}"><i>${a.icon}</i>${esc(a.name)}</span>`)
+      .join('');
+    const flags = st.flags.map((f) => `<li>${esc(FLAG_TEXT[f])}</li>`).join('');
+    const p = st.prof;
     const attack = (label: string, a: AttackProfile | null) =>
       a
         ? `<div class="atk"><small>${label}</small><b>${esc(a.name)}</b><span>${fmtBonus(toHitBonus(a.aim))} to hit · ${a.damage[0]}-${a.damage[1]} dmg · ${a.crit}% crit${
@@ -519,9 +582,8 @@ export class BaseView {
       <div class="scores">${scores}<div class="score pb" title="Proficiency bonus"><small>PROF</small><b>+${st.profBonus}</b><em>bonus</em></div></div>
       <div class="stats">${stat('HP', st.hp)}${stat('Defense', st.defense)}${stat('Move', `${st.mobility * 5} ft`)}${stat('Sight', `${st.sight * 5} ft`)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
       <div class="attacks">${attack('Ranged attack', st.ranged)}${attack('Melee attack', st.melee)}</div>
-      <div class="slots four">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('shield', s.shield)}${slot('armor', s.armor)}</div>
+      ${this.gearEditorHtml(s)}
       ${loadoutHtml}
-      ${picker || ''}
       ${raceHtml}
       ${bgHtml}
       ${s.polymath ? '<h3>Rare perk: Polymath <small class="muted">May study a third class.</small></h3>' : ''}
@@ -815,7 +877,8 @@ export class BaseView {
             const qty = n > 1 ? `<span class="qty">×${n}</span>` : '';
             const uses = it.slot === 'consumable' && n > 1 ? `<span class="uses">${n * it.uses} uses / mission</span>` : '';
             return `<div class="item-row shop-row">${itemLine(it)}<span class="meta">${qty}${uses}${this.usersHtml(it)}</span>
-              <button class="link-btn" data-act="sell" data-id="${c.inventory.indexOf(it.id)}">Sell ⚜${Math.floor(it.value / 2)}</button></div>`;
+              <span class="row-btns"><button class="link-btn" data-act="inspect" data-id="${it.id}">Inspect</button>
+              <button class="link-btn" data-act="sell" data-id="${c.inventory.indexOf(it.id)}">Sell ⚜${Math.floor(it.value / 2)}</button></span></div>`;
           })
           .join('')
       : `<p class="muted">${c.inventory.length ? 'Nothing here matches the filter.' : 'The stores are empty. Gear the enemy drops is brought here after a victory.'}</p>`;
@@ -823,8 +886,9 @@ export class BaseView {
     const shop = forSale.length
       ? forSale
           .map(
-            (it) => `<div class="item-row shop-row">${itemLine(it)}<span class="meta">${counts.get(it.id) ? `<span class="qty owned">own ${counts.get(it.id)}</span>` : ''}${this.usersHtml(it)}</span>
-              <button class="link-btn" data-act="buy" data-id="${it.id}" ${c.crowns < it.value ? 'disabled' : ''}>Buy ⚜${it.value}</button></div>`,
+            (it) => `<div class="item-row shop-row">${itemLine(it)}<span class="meta">${this.ownedHtml(it.id)}${this.usersHtml(it)}</span>
+              <span class="row-btns"><button class="link-btn" data-act="inspect" data-id="${it.id}">Inspect</button>
+              <button class="link-btn" data-act="buy" data-id="${it.id}" ${c.crowns < it.value ? 'disabled' : ''}>Buy ⚜${it.value}</button></span></div>`,
           )
           .join('')
       : '<p class="muted">The quartermaster has nothing like that. The Workshop can open new suppliers.</p>';
@@ -835,12 +899,50 @@ export class BaseView {
     const forSel = [opt('', 'Anyone', this.armoryFor), ...c.soldiers.map((x) => opt(x.id, x.name, this.armoryFor))].join('');
     const sortSel = [opt('value', 'Price', this.armorySort), opt('rarity', 'Rarity', this.armorySort), opt('name', 'Name', this.armorySort)].join('');
     return `<h1 class="room-title">Armory</h1>
-      <p class="room-sub">Equip weapons and armour from a soldier’s dossier in the Barracks. Consumables and magic items stay in the party stash: every copy restocks its uses at the start of each mission, and any soldier who can use one carries it into battle. Hover an item to see who can use it.</p>
+      <p class="room-sub">Equip weapons and armour from a soldier’s dossier in the Barracks. Consumables and magic items stay in the party stash: every copy restocks its uses at the start of each mission, and any soldier who can use one carries it into battle. Hover an item to see who can use it, or inspect it to see it up close.</p>
       <div class="arm-bar"><div class="arm-tabs">${tabs}</div>
         <label class="arm-filter">Usable by <select data-act="arm-for">${forSel}</select></label>
         <label class="arm-filter">Sort <select data-act="arm-sort">${sortSel}</select></label></div>
       <div class="two-col"><section class="panel"><h2>Stores &amp; party stash</h2>${stores}</section>
       <section class="panel"><h2>Quartermaster</h2>${shop}</section></div>`;
+  }
+
+  /** Copies of an item in the stores, and copies carried by soldiers. */
+  private ownedOf(id: string): { stash: number; equipped: number } {
+    const stash = this.c.inventory.filter((x) => x === id).length;
+    let equipped = 0;
+    for (const s of this.c.soldiers) for (const g of [s.ranged, s.melee, s.armor, s.shield]) if (g === id) equipped++;
+    return { stash, equipped };
+  }
+
+  private ownedHtml(id: string): string {
+    const o = this.ownedOf(id);
+    const n = o.stash + o.equipped;
+    if (!n) return '<span class="own-badge none">Not owned</span>';
+    return `<span class="own-badge">Owned ${n}${o.equipped ? ` <small>(${o.equipped} equipped)</small>` : ''}</span>`;
+  }
+
+  private inspectHtml(id: string): string {
+    const it = ITEMS[id];
+    if (!it) return '';
+    const forSale = shopItems(this.c).includes(id);
+    const stashAt = this.c.inventory.indexOf(id);
+    return `<div class="insp-back" data-act="inspect-close"><div class="insp" data-act="">
+      <div class="insp-stage"></div>
+      <div class="insp-side">
+        <div class="insp-rarity" style="color:${RARITY_COLOR[it.rarity]}">${esc(it.rarity)}</div>
+        <h2 style="color:${RARITY_COLOR[it.rarity]}">${esc(it.name)}</h2>
+        <p class="insp-stats">${esc(describeItem(it))}</p>
+        ${it.description ? `<p class="insp-desc">${esc(it.description)}</p>` : ''}
+        ${this.ownedHtml(id)}
+        <div class="insp-who">${this.usersHtml(it)}</div>
+        <div class="insp-btns">
+          ${forSale ? `<button class="deco-btn" data-act="buy" data-id="${id}" ${this.c.crowns < it.value ? 'disabled' : ''}>Buy ⚜${it.value}</button>` : ''}
+          ${stashAt >= 0 ? `<button class="link-btn" data-act="sell" data-id="${stashAt}">Sell ⚜${Math.floor(it.value / 2)}</button>` : ''}
+          <button class="link-btn" data-act="inspect-close">Close</button>
+        </div>
+        <p class="muted insp-hint">Drag to turn it.</p>
+      </div></div></div>`;
   }
 
   /** "4 of 6 can use" on the row, with names in a popup on hover. */
@@ -857,23 +959,54 @@ export class BaseView {
 
   private researchHtml(): string {
     const c = this.c;
-    const active = c.research.active ? RESEARCH.find((r) => r.id === c.research.active!.id) : null;
-    const list = availableResearch(c)
-      .filter((r) => r.id !== active?.id)
-      .map(
-        (r) => `<div class="project"><div><b>${esc(r.name)}</b><small>${esc(r.description)}${
-          r.unlocks ? ` Unlocks: ${r.unlocks.map((u) => esc(ITEMS[u].name)).join(', ')}.` : ''
-        }</small><small class="muted">${r.duration} mission${r.duration > 1 ? 's' : ''}</small></div>
-        <button class="link-btn" data-act="research" data-id="${r.id}" ${active || c.crowns < r.cost ? 'disabled' : ''}>Fund ⚜${r.cost}</button></div>`,
-      )
+    const activeDef = c.research.active ? RESEARCH.find((r) => r.id === c.research.active!.id) : null;
+    const mats = materialsOf(c);
+    const matBar = Object.entries(MATERIALS)
+      .map(([id, m]) => `<span class="mat${mats[id] ? '' : ' none'}" title="${esc(m.name)}: ${esc(m.description)}"><i>${m.icon}</i><b>${mats[id] ?? 0}</b><small>${esc(m.name)}</small></span>`)
       .join('');
-    const done = RESEARCH.filter((r) => c.research.done.includes(r.id));
+    const card = (r: ResearchDef) => {
+      const st = researchStatus(c, r);
+      const rivals = RESEARCH.filter((x) => r.excludes?.includes(x.id) || x.excludes?.includes(r.id)).map((x) => x.name);
+      const unlocks = r.unlocks?.length ? `<div class="rs-unlocks">${r.unlocks.map((u) => `<span>${esc(ITEMS[u]?.name ?? u)}</span>`).join('')}</div>` : '';
+      const needs = st.needs.length ? `<ul class="rs-needs">${st.needs.map((n) => `<li class="${n.ok ? 'ok' : 'no'}">${n.ok ? '✓' : '✗'} ${esc(n.text)}</li>`).join('')}</ul>` : '';
+      const tag =
+        st.state === 'done' ? '<em class="rs-tag done">Complete</em>'
+        : st.state === 'active' ? '<em class="rs-tag active">In progress</em>'
+        : st.state === 'closed' ? `<em class="rs-tag closed">Closed: you chose ${esc(st.closedBy!)}</em>`
+        : st.state === 'locked' ? '<em class="rs-tag locked">Locked</em>' : '';
+      const fund =
+        st.state === 'open'
+          ? `<button class="link-btn" data-act="research" data-id="${r.id}" ${activeDef || c.crowns < r.cost ? 'disabled' : ''}>Fund ⚜${r.cost}</button>`
+          : '';
+      return `<div class="rs-card ${st.state}">
+        <div class="rs-head"><b>${esc(r.name)}</b>${tag}</div>
+        <small>${esc(r.description)}</small>
+        ${unlocks}
+        ${rivals.length && st.state !== 'done' && st.state !== 'closed' ? `<div class="rs-either">Either/or: funding this closes off ${esc(rivals.join(', '))}</div>` : ''}
+        ${needs}
+        <div class="rs-foot"><span class="muted">⚜${r.cost} · ${r.duration} mission${r.duration > 1 ? 's' : ''}</span>${fund}</div>
+      </div>`;
+    };
+    const TIER = ['', 'Contacts', 'Salvage', 'Allegiances', 'Monster Parts'];
+    const cols = ([1, 2, 3, 4] as const)
+      .map((t) => {
+        // Story-gated branches stay hidden until the story has offered them or one is chosen, so the tree doesn't spoil the plot.
+        const list = RESEARCH.filter((r) => r.tier === t).filter((r) => {
+          const st = researchStatus(c, r);
+          return !r.requiresFlag || st.state !== 'locked' || st.needs.some((n) => n.ok && n.text.startsWith('Story'));
+        });
+        const hidden = RESEARCH.filter((r) => r.tier === t).length - list.length;
+        return `<div class="rs-col"><h3><span>Tier ${t}</span>${TIER[t]}</h3>${list.map(card).join('')}${
+          hidden ? `<div class="rs-hidden">${hidden} more project${hidden > 1 ? 's' : ''} depend on choices you haven’t made yet.</div>` : ''
+        }</div>`;
+      })
+      .join('');
     return `<h1 class="room-title">Workshop</h1>
-      <p class="room-sub">Our artificers turn crowns and captured secrets into an edge. Projects advance one step per mission.</p>
-      ${active ? `<section class="panel"><h2>In progress</h2><div class="project"><div><b>${esc(active.name)}</b><small>${esc(active.description)}</small></div>
-        <div class="progress"><i style="width:${(c.research.active!.progress / active.duration) * 100}%"></i></div></div></section>` : ''}
-      <section class="panel"><h2>Projects</h2>${list || '<p class="muted">Nothing left to research for now.</p>'}</section>
-      ${done.length ? `<section class="panel"><h2>Completed</h2>${done.map((r) => `<div>✓ ${esc(r.name)}</div>`).join('')}</section>` : ''}`;
+      <p class="room-sub">Projects advance one step per mission, one at a time. Most need victories, earlier projects and salvage from operations, and some are either/or. Story choices open different branches.</p>
+      ${activeDef ? `<section class="panel"><h2>In progress</h2><div class="project"><div><b>${esc(activeDef.name)}</b><small>${esc(activeDef.description)}</small></div>
+        <div class="progress"><i style="width:${(c.research.active!.progress / activeDef.duration) * 100}%"></i></div><small class="muted">${c.research.active!.progress}/${activeDef.duration} missions</small></div></section>` : ''}
+      <section class="panel"><h2>Salvage</h2><div class="mat-bar">${matBar}</div><p class="muted">Every won operation brings home the enemy faction’s salvage. Great monsters drop rare parts.</p></section>
+      <div class="rs-tree">${cols}</div>`;
   }
 
   private recruitsHtml(): string {
@@ -932,7 +1065,7 @@ export class BaseView {
 
   private onClick(e: Event): void {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-    if (!el || (el as HTMLButtonElement).disabled) return;
+    if (!el || (el as HTMLButtonElement).disabled || !el.dataset.act) return;
     const id = el.dataset.id ?? '';
     const c = this.c;
     const err = (msg: string | null) => {
@@ -1018,10 +1151,15 @@ export class BaseView {
         }
         break;
       case 'ss-gear':
-        this.squadScreen = false;
+        // Edit gear right on the squad screen instead of detouring to the Barracks.
+        this.ssGear = id;
         this.selectedSoldier = id;
-        this.room = 'barracks';
-        this.panelOpen = true;
+        this.slotPick = null;
+        this.slotPicker = null;
+        break;
+      case 'ss-gear-close':
+        this.ssGear = null;
+        this.slotPicker = null;
         break;
       case 'toggle-squad':
         if (this.squad.has(id)) this.squad.delete(id);
@@ -1139,6 +1277,13 @@ export class BaseView {
       case 'sell':
         sell(c, Number(id));
         this.save();
+        if (this.inspect && !c.inventory.includes(this.inspect) && !shopItems(c).includes(this.inspect)) this.inspect = null;
+        break;
+      case 'inspect':
+        this.inspect = id;
+        break;
+      case 'inspect-close':
+        this.inspect = null;
         break;
       case 'research':
         err(startResearch(c, id));

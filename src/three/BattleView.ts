@@ -24,6 +24,7 @@ import { DAMAGE_ICON, DAMAGE_LABEL, type DamageType } from '../data/damage';
 import { armorClass, fmtBonus, toHitBonus } from '../game/d20';
 import { gfx } from './quality';
 import { MAGICAL, SpellFx, conjuredWall, zoneMesh } from './spellfx';
+import { MAT, MATERIALS } from '../data/materials';
 
 export interface BattleData {
   mission: Mission;
@@ -1669,6 +1670,15 @@ export class BattleView {
           await this.revealPod(ev.pod);
           break;
         case 'loot': {
+          if (unit && ev.item.startsWith(MAT)) {
+            const m = MATERIALS[ev.item.slice(MAT.length)];
+            if (m) {
+              this.float(unit.pos, `${m.icon} ${m.name}`, COLORS.gold);
+              this.hud.log(`${unit.name} yields ${m.name}.`);
+              await sleep(400);
+            }
+            break;
+          }
           const item = ITEMS[ev.item];
           if (!unit || !item) break;
           this.float(unit.pos, `⚜ ${item.name}`, parseInt(RARITY_COLOR[item.rarity].slice(1), 16));

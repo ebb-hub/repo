@@ -13,6 +13,7 @@ export const PROPS = [
   '1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Rapier', 'Badge_Shield', 'Round_Shield', 'Spike_Shield', 'Rectangle_Shield',
   '1H_Axe', '2H_Axe', '1H_Axe_Offhand', 'Barbarian_Round_Shield', 'Mace', 'Warhammer', 'Glaive', 'Mug',
   'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife', 'Knife_Offhand', '1H_Crossbow', '1H_Crossbow_Offhand', '2H_Crossbow', 'Pistol', 'Pistol_Offhand', 'Rifle', 'Longbow', 'Throwable',
+  'Katana', 'Wakizashi',
 ] as const;
 export type PropId = (typeof PROPS)[number];
 
@@ -108,6 +109,44 @@ function sword(len: number, width: number): Part[] {
   return [...grip(len > 0.9 ? 0.24 : 0.11), ...guard(len > 0.9 ? 0.13 : 0.065, len > 0.9 ? 0.26 : 0.18), [blade(len > 0.9 ? 0.15 : 0.085, len, width, 0.01, width * 1.6), steel()],
     // A fuller groove reads as a dark line down the blade.
     [box(len * 0.55, width * 0.18, 0.022, len * 0.45), darkSteel()]];
+}
+
+/** A gently curved, single-edged blade with a round guard and a long wrapped grip. */
+function curvedSword(len: number, gripLen: number, width: number): Part[] {
+  const x0 = 0.03;
+  const sag = len * 0.06;
+  const curve = (x: number) => sag * ((x - x0) / (len - x0)) ** 2;
+  const s = new THREE.Shape();
+  const w = width / 2;
+  const n = 12;
+  // Back of the blade, then the edge back toward the guard; the tip is clipped at an angle.
+  s.moveTo(x0, w);
+  for (let i = 1; i <= n; i++) {
+    const x = x0 + ((len - 0.08 - x0) * i) / n;
+    s.lineTo(x, curve(x) + w);
+  }
+  s.quadraticCurveTo(len - 0.02, curve(len) + w * 0.4, len, curve(len) - w * 0.2);
+  s.lineTo(len - 0.07, curve(len - 0.07) - w);
+  for (let i = n; i >= 0; i--) {
+    const x = x0 + ((len - 0.07 - x0) * i) / n;
+    s.lineTo(x, curve(x) - w);
+  }
+  s.closePath();
+  const thick = 0.009;
+  const edge = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelThickness: thick * 0.4, bevelSize: Math.min(w * 0.3, 0.006), bevelSegments: 1 }).translate(0, 0, -thick / 2);
+  const parts: Part[] = [
+    [edge, steel()],
+    // A round brass guard and a collar.
+    [new THREE.CylinderGeometry(width * 1.45, width * 1.45, 0.012, 20).rotateZ(Math.PI / 2).translate(0.006, 0, 0), brass()],
+    [box(0.03, width * 1.05, 0.024, 0.026), brass()],
+    // The wrapped grip: dark cord over a pale core, diamonds of the core showing through.
+    [rod(0.017, gripLen, -gripLen / 2), leather()],
+    [new THREE.CylinderGeometry(0.019, 0.019, 0.012, 8).rotateZ(Math.PI / 2).translate(-gripLen - 0.006, 0, 0), brass()],
+  ];
+  for (let i = 0; i < Math.round(gripLen / 0.035); i++) {
+    parts.push([new THREE.OctahedronGeometry(0.011).scale(0.9, 1, 1.7).translate(-0.02 - i * 0.035, 0, 0), darkSteel()]);
+  }
+  return parts;
 }
 
 function axe(len: number, big: boolean): Part[] {
@@ -208,6 +247,8 @@ const builders: Record<PropId, () => Part[]> = {
   '1H_Sword_Offhand': () => sword(0.7, 0.045),
   '2H_Sword': () => sword(1.35, 0.065),
   Rapier: () => [...grip(0.11), [new THREE.TorusGeometry(0.06, 0.007, 6, 16, Math.PI).rotateY(Math.PI / 2).translate(0.05, 0, 0), brass()], ...guard(0.06, 0.2), [blade(0.07, 0.95, 0.016, 0.006, 0.05), steel()]],
+  Katana: () => curvedSword(0.92, 0.26, 0.036),
+  Wakizashi: () => curvedSword(0.58, 0.15, 0.032),
   Knife: () => [...grip(0.09, false), ...guard(0.05, 0.08), [blade(0.06, 0.34, 0.035, 0.008, 0.06), steel()]],
   Knife_Offhand: () => [...grip(0.09, false), ...guard(0.05, 0.08), [blade(0.06, 0.34, 0.035, 0.008, 0.06), steel()]],
   '1H_Axe': () => axe(0.62, false),

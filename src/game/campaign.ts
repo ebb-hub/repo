@@ -4,6 +4,7 @@ import { CLASS_LIST } from '../data/classes';
 import { FACTIONS, MAX_DIFFICULTY, factionPods, type Faction } from '../data/enemies';
 import { story, type StoryState } from './story';
 import { ITEMS, weaponSlot, type ItemDef } from '../data/items';
+import { FACTION_MATERIAL, MAT, MATERIALS } from '../data/materials';
 import { FACTION_THEMES } from '../data/themes';
 import { genMapId, isValidMapId } from './mapgen';
 import { POLYMATH_CHANCE, newSoldier, normalizeSoldier, totalLevel, type Soldier } from './soldier';
@@ -33,9 +34,18 @@ export interface ResearchDef {
   /** Missions it takes to finish. */
   duration: number;
   unlocks?: string[];
-  requires?: string;
-  /** A story flag that must be set first (story operations open these up). */
-  requiresFlag?: string;
+  /** Projects that must be finished first. */
+  requires?: string[];
+  /** Story flags that must all be set (choices made in story operations). */
+  requiresFlag?: string[];
+  /** Victories the cell needs before the project is offered: keeps the Workshop in step with the war. */
+  wins?: number;
+  /** Salvage spent when the project is funded (see src/data/materials.ts). */
+  materials?: Record<string, number>;
+  /** Either/or: funding this project closes these off for the rest of the campaign, and the other way round. */
+  excludes?: string[];
+  /** Tier, for laying out the tree. */
+  tier: 1 | 2 | 3 | 4;
 }
 
 export interface Campaign {
@@ -48,6 +58,8 @@ export interface Campaign {
   /** Enemy types already met: the first sighting of a new one gets a slow-motion reveal. */
   seenEnemies?: string[];
   research: { done: string[]; active: { id: string; progress: number } | null };
+  /** Salvage from operations, spent in the Workshop. Missing in old saves. */
+  materials?: Record<string, number>;
   missions: Mission[];
   recruits: { name: string; classId: string; race?: string; background?: string; polymath?: boolean }[];
   log: string[];
@@ -69,18 +81,44 @@ export const RECRUIT_COST = 60;
 const SAVE_KEY = 'sharn-tactics-campaign-v1';
 
 /** Gear for sale in the quartermaster from the start. Research adds more. */
-export const BASE_SHOP = ['shield', 'pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'plate', 'padded_coat', 'robes', 'healing_draught', 'alchemist_fire', 'thunderstone', 'smoke_pellet'];
+export const BASE_SHOP = ['shield', 'pepperbox', 'repeating_crossbow', 'heavy_crossbow', 'hand_crossbow', 'longbow', 'shortbow', 'javelins', 'dagger', 'quarterstaff', 'mace', 'shortsword', 'rapier', 'wakizashi', 'longsword', 'warhammer', 'greataxe', 'leather', 'hide', 'chain', 'padded_coat', 'robes', 'healing_draught', 'alchemist_fire', 'smoke_pellet'];
 
+/**
+ * The Workshop tree. Projects need earlier projects, a number of victories, story choices and
+ * salvage from operations; some are either/or, and story choices open different branches.
+ */
 export const RESEARCH: ResearchDef[] = [
-  { id: 'cannith_forgecraft', name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour, precision arbalests, and long rifles.', cost: 80, duration: 1, unlocks: ['plate', 'cannith_crossbow', 'long_rifle', 'tower_shield'] },
-  { id: 'warded_cloth', name: 'Warded Cloth', description: 'Abjuration-lined coats for the whole squad.', cost: 100, duration: 2, unlocks: ['warded_coat', 'warded_shield', 'scroll_fireball', 'oil_sharpness'] },
-  { id: 'karrnathi_salvage', name: 'Karrnathi Salvage', description: 'Reverse-engineer the Emerald Claw’s war gear.', cost: 120, duration: 2, unlocks: ['karrnathi_glaive', 'karrnathi_plate', 'horn_valhalla'], requires: 'cannith_forgecraft' },
-  { id: 'dragonshard_focus', name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands, staves and amulets.', cost: 160, duration: 3, unlocks: ['dragonshard_wand', 'wand_missiles', 'wand_web', 'staff_healing', 'dragonshard_amulet'], requires: 'warded_cloth' },
-  { id: 'field_medicine', name: 'Jorasco Field Medicine', description: 'House Jorasco healers patch up our wounded faster. Injuries last one mission less, and the shop stocks Potions of Speed and Scrolls of Mass Healing.', cost: 90, duration: 1, unlocks: ['potion_speed', 'scroll_mass_heal'] },
-  { id: 'tharashk_contacts', name: 'Tharashk Contacts', description: 'Bounty brokers pay us more. Mission rewards +25%.', cost: 110, duration: 2 },
-  { id: 'airship_berth', name: 'Lyrandar Airship Berth', description: 'A bigger airship lets us field a fifth soldier. Offered after Operation Cathedral Fire.', cost: 200, duration: 2, requiresFlag: 'berth_offer' },
-  { id: 'galleon_berth', name: 'Lyrandar War Galleon', description: 'A war galleon with room for a sixth soldier. Offered after Operation Drowned Necropolis.', cost: 350, duration: 3, requires: 'airship_berth', requiresFlag: 'galleon_offer' },
+  // ---- Tier 1: what a new cell can arrange
+  { id: 'cannith_forgecraft', tier: 1, name: 'Cannith Forgecraft', description: 'Contacts in Cannith South sell us plate armour, precision arbalests and thunderstones.', cost: 120, duration: 2, unlocks: ['plate', 'cannith_crossbow', 'thunderstone'] },
+  { id: 'field_medicine', tier: 1, name: 'Jorasco Field Medicine', description: 'House Jorasco healers patch up our wounded faster. Injuries last one mission less.', cost: 100, duration: 2, unlocks: ['potion_speed'] },
+  { id: 'sarlonan_smiths', tier: 1, name: 'Sarlonan Bladesmiths', description: 'Exiled Riedran smiths in Little Sarlona forge katanas to order.', cost: 110, duration: 2, wins: 1, unlocks: ['katana'] },
+  { id: 'warded_cloth', tier: 1, name: 'Warded Cloth', description: 'Abjuration-lined coats and bucklers, and oils that keep an edge keen.', cost: 140, duration: 2, wins: 2, unlocks: ['warded_coat', 'warded_shield', 'oil_sharpness'] },
+
+  // ---- Tier 2: needs salvage from the enemy, and the first either/or choice
+  { id: 'cannith_rifling', tier: 2, name: 'Cannith Rifling', description: 'Rifled barrels from Cannith’s secret works.', cost: 160, duration: 2, wins: 3, requires: ['cannith_forgecraft'], materials: { karrnathi_steel: 2 }, unlocks: ['long_rifle', 'tower_shield'] },
+  { id: 'karrnathi_salvage', tier: 2, name: 'Karrnathi Salvage', description: 'Reverse-engineer the Emerald Claw’s war gear. Using necromancers’ steel will never sit well with the Silver Flame.', cost: 180, duration: 3, wins: 4, requires: ['cannith_forgecraft'], materials: { karrnathi_steel: 3 }, excludes: ['silver_consecration'], unlocks: ['karrnathi_glaive', 'karrnathi_plate', 'claw_crossbow', 'horn_valhalla'] },
+  { id: 'silver_consecration', tier: 2, name: 'Silver Consecration', description: 'Templar armourers bless our steel against the dead. They will not work beside Karrnathi salvage.', cost: 180, duration: 3, wins: 4, requires: ['warded_cloth'], materials: { silver_reliquary: 3 }, excludes: ['karrnathi_salvage'], unlocks: ['flame_lance', 'pf_longbow', 'scroll_mass_heal'] },
+  { id: 'tharashk_contacts', tier: 2, name: 'Tharashk Contacts', description: 'Bounty brokers pay us more. Mission rewards +25%.', cost: 150, duration: 2, wins: 3, materials: { gilded_filigree: 1 } },
+
+  // ---- Tier 3: story choices open different branches
+  { id: 'flame_armoury', tier: 3, name: 'Templar Armoury', description: 'Our alliance with the Silver Flame opens their vaults: flamewarded mail for the squad.', cost: 220, duration: 3, wins: 6, requiresFlag: ['flame_ally'], requires: ['silver_consecration'], unlocks: ['flamewarded_mail'] },
+  { id: 'pyre_plunder', tier: 3, name: 'Pyre Plunder', description: 'We crossed the Pure Flame, so we strip their shrines instead: templar bows and flamewarded mail, at a price.', cost: 200, duration: 3, wins: 6, requiresFlag: ['flame_enemy'], materials: { silver_reliquary: 4 }, unlocks: ['flamewarded_mail', 'pf_longbow'] },
+  { id: 'aurum_contracts', tier: 3, name: 'Aurum Contracts', description: 'Our deal with the Aurum pays out: their duelling blades and silks, and richer bounties.', cost: 200, duration: 2, wins: 5, requiresFlag: ['aurum_deal'], unlocks: ['aurum_rapier', 'aurum_silks'] },
+  { id: 'phiarlan_shadows', tier: 3, name: 'Phiarlan Shadow Network', description: 'We turned the Aurum down, so House Phiarlan’s spies came calling instead: cloaks, smoke and a Khyber-shard blade.', cost: 200, duration: 2, wins: 5, requiresFlag: ['aurum_refused'], materials: { gilded_filigree: 2 }, unlocks: ['claw_cloak', 'khyber_dagger', 'wand_web'] },
+  { id: 'dragonshard_focus', tier: 3, name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands, staves and amulets. The shard we kept makes it possible.', cost: 240, duration: 3, wins: 6, requires: ['warded_cloth'], requiresFlag: ['shard_kept'], materials: { siberys_shard: 1 }, unlocks: ['dragonshard_wand', 'wand_missiles', 'staff_healing', 'dragonshard_amulet'] },
+  { id: 'shard_wardings', tier: 3, name: 'Shard-Ash Wardings', description: 'The shard was destroyed, but its ash still holds power: wards woven into scrolls and amulets.', cost: 220, duration: 3, wins: 6, requires: ['warded_cloth'], requiresFlag: ['shard_destroyed'], materials: { siberys_shard: 1 }, unlocks: ['dragonshard_amulet', 'scroll_fireball', 'staff_healing'] },
+  { id: 'moon_forging', tier: 3, name: 'Moon-Forging', description: 'The Sarlonan smiths fold a Siberys shard into the steel under all twelve moons.', cost: 260, duration: 3, wins: 6, requires: ['sarlonan_smiths'], materials: { siberys_shard: 1, karrnathi_steel: 2 }, unlocks: ['moon_katana'] },
+
+  // ---- Tier 4: monster parts
+  { id: 'aberrant_grafting', tier: 4, name: 'Aberrant Grafting', description: 'Grow armour and bows from daelkyr flesh. Grim work, and the Silver Flame would burn us for it.', cost: 280, duration: 3, wins: 8, requires: ['cannith_rifling'], materials: { khyber_chitin: 4, chuul_carapace: 1 }, excludes: ['silver_consecration', 'flame_armoury'], unlocks: ['chitin_armor', 'daelkyr_bonebow'] },
+  { id: 'elemental_binding', tier: 4, name: 'Zil Elemental Binding', description: 'Bind a captured fire elemental core into a forge: scrolls of fire and enchanted thunder.', cost: 300, duration: 3, wins: 8, requires: ['cannith_rifling'], materials: { elemental_core: 1, siberys_shard: 1 }, unlocks: ['scroll_fireball', 'wand_missiles'] },
+  { id: 'titan_plating', tier: 4, name: 'Titan Plating', description: 'Hammer a titan’s power core and plates into war-armour.', cost: 320, duration: 4, wins: 9, requires: ['karrnathi_salvage'], materials: { titan_core: 1, karrnathi_steel: 3 }, unlocks: ['karrnathi_plate', 'tower_shield'] },
+
+  // ---- The airship: offered by the story
+  { id: 'airship_berth', tier: 2, name: 'Lyrandar Airship Berth', description: 'A bigger airship lets us field a fifth soldier. Offered after Operation Cathedral Fire.', cost: 220, duration: 2, requiresFlag: ['berth_offer'] },
+  { id: 'galleon_berth', tier: 4, name: 'Lyrandar War Galleon', description: 'A war galleon with room for a sixth soldier. Offered after Operation Drowned Necropolis.', cost: 380, duration: 3, requires: ['airship_berth'], requiresFlag: ['galleon_offer'] },
 ];
+
 
 const NAMES = [
   'Dara Venn', 'Corrin Dask', 'Halden Rook', 'Sable', 'Brother Ammon', 'Kess Morrow', 'Vix', 'Ilsa d’Velaren', 'Torvak', 'Wren Calloway',
@@ -278,18 +316,62 @@ export function unequip(c: Campaign, soldierId: string, slot: GearSlot): void {
   s[slot] = null;
 }
 
+export function materialsOf(c: Campaign): Record<string, number> {
+  return (c.materials ??= {});
+}
+
+export interface ResearchStatus {
+  state: 'done' | 'active' | 'open' | 'locked' | 'closed';
+  /** Each requirement and whether it is met, for the tree's checklist. */
+  needs: { text: string; ok: boolean }[];
+  /** For 'closed': the project whose choice closed this one. */
+  closedBy?: string;
+}
+
+/** Where a project stands, and what it still needs. */
+export function researchStatus(c: Campaign, r: ResearchDef): ResearchStatus {
+  const done = c.research.done;
+  if (done.includes(r.id)) return { state: 'done', needs: [] };
+  if (c.research.active?.id === r.id) return { state: 'active', needs: [] };
+  const rival = RESEARCH.find((x) => (r.excludes?.includes(x.id) || x.excludes?.includes(r.id)) && (done.includes(x.id) || c.research.active?.id === x.id));
+  if (rival) return { state: 'closed', needs: [], closedBy: rival.name };
+  const flags = story(c).flags;
+  const mats = materialsOf(c);
+  const needs: { text: string; ok: boolean }[] = [];
+  for (const id of r.requires ?? []) needs.push({ text: RESEARCH.find((x) => x.id === id)?.name ?? id, ok: done.includes(id) });
+  if (r.wins) needs.push({ text: `${r.wins} victories (${Math.min(c.missionsWon, r.wins)}/${r.wins})`, ok: c.missionsWon >= r.wins });
+  for (const f of r.requiresFlag ?? []) needs.push({ text: FLAG_TEXT[f] ?? f, ok: (flags[f] ?? 0) > 0 });
+  for (const [m, n] of Object.entries(r.materials ?? {})) needs.push({ text: `${n}× ${MATERIALS[m]?.name ?? m} (have ${mats[m] ?? 0})`, ok: (mats[m] ?? 0) >= n });
+  return { state: needs.every((n) => n.ok) ? 'open' : 'locked', needs };
+}
+
+/** The story choice behind each flag, as the Workshop explains it. */
+const FLAG_TEXT: Record<string, string> = {
+  flame_ally: 'Story: ally with the Silver Flame',
+  flame_enemy: 'Story: defy the Pure Flame',
+  aurum_deal: 'Story: take the Aurum’s deal',
+  aurum_refused: 'Story: refuse the Aurum',
+  shard_kept: 'Story: keep the dragonshard',
+  shard_destroyed: 'Story: destroy the dragonshard',
+  berth_offer: 'Story: Operation Cathedral Fire',
+  galleon_offer: 'Story: Operation Drowned Necropolis',
+};
+
 export function availableResearch(c: Campaign): ResearchDef[] {
-  return RESEARCH.filter(
-    (r) => !c.research.done.includes(r.id) && (!r.requires || c.research.done.includes(r.requires)) && (!r.requiresFlag || (story(c).flags[r.requiresFlag] ?? 0) > 0),
-  );
+  return RESEARCH.filter((r) => researchStatus(c, r).state === 'open');
 }
 
 export function startResearch(c: Campaign, id: string): string | null {
   const r = RESEARCH.find((x) => x.id === id);
   if (!r) return 'Unknown project';
   if (c.research.active) return 'Already researching';
+  const st = researchStatus(c, r);
+  if (st.state === 'closed') return `Closed off by ${st.closedBy}`;
+  if (st.state !== 'open') return 'Requirements not met';
   if (c.crowns < r.cost) return 'Not enough crowns';
   c.crowns -= r.cost;
+  const mats = materialsOf(c);
+  for (const [m, n] of Object.entries(r.materials ?? {})) mats[m] = (mats[m] ?? 0) - n;
   c.research.active = { id, progress: 0 };
   return null;
 }
@@ -321,9 +403,18 @@ export function applyResult(c: Campaign, r: BattleResult): string[] {
       if (!st.completed.includes(r.mission.story)) st.completed.push(r.mission.story);
       c.missions = c.missions.filter((m) => m.story !== r.mission.story);
     }
-    c.inventory.push(...r.loot);
+    const mats = materialsOf(c);
+    const gain = (m: string, n = 1) => {
+      mats[m] = (mats[m] ?? 0) + n;
+      notes.push(`Salvaged: ${n > 1 ? `${n}× ` : ''}${MATERIALS[m]?.name ?? m}.`);
+    };
+    c.inventory.push(...r.loot.filter((id) => !id.startsWith(MAT)));
     notes.unshift(`Victory! +${r.mission.reward} crowns.`);
-    for (const id of r.loot) notes.push(`Recovered: ${ITEMS[id]?.name ?? id}.`);
+    for (const id of r.loot) if (id.startsWith(MAT)) gain(id.slice(MAT.length));
+    else notes.push(`Recovered: ${ITEMS[id]?.name ?? id}.`);
+    // Every won operation brings home the faction's salvage; harder ones bring more, and sometimes a dragonshard.
+    gain(FACTION_MATERIAL[r.mission.faction], r.mission.difficulty >= 3 ? 2 : 1);
+    if (r.mission.difficulty >= 3 && rng() < 0.2 + 0.1 * r.mission.difficulty) gain('siberys_shard');
   } else {
     notes.unshift('The mission failed. Any gear the enemy dropped is lost.');
   }

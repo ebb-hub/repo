@@ -54,6 +54,9 @@ const HOLDS: Partial<Record<PropId, Omit<Hold, 'hand'>>> = {
   Mace: blade(SHOULDER),
   Rapier: blade(LOW_READY),
   Knife: blade(LOW_READY),
+  Wakizashi: blade(LOW_READY),
+  // A katana is held in both hands, blade raised before the body.
+  Katana: blade({ at: [0.05, -0.28, 0.3], dir: [-0.2, 1, 0.25], up: [1, 0, 0] }, [-0.1, 0, 0]),
   // A greatsword stands before the body in both hands, blade up.
   '2H_Sword': blade({ at: [0.03, -0.3, 0.3], dir: [-0.18, 1, 0.1], up: [1, 0, 0] }, [-0.11, 0, 0]),
   '2H_Axe': { ...blade({ at: [0.17, 0.0, 0.14], dir: [-0.3, 0.5, -1], up: [0, 1, 0] }), off: undefined },

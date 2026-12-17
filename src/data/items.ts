@@ -154,6 +154,9 @@ const LIST: (WeaponDef | ArmorDef | ShieldDef)[] = [
   w('mace', 'Mace', 'common', 15, true, [3, 5], 1.5, 5, 0, 'A flanged iron head on a stout haft.'),
   w('shortsword', 'Shortsword', 'common', 25, true, [3, 5], 1.5, 15, 5, 'A light blade for close work.'),
   w('rapier', 'Rapier', 'common', 30, true, [3, 5], 1.5, 20, 5, 'A duellist’s thrusting blade.'),
+  w('wakizashi', 'Wakizashi', 'common', 30, true, [2, 4], 1.5, 20, 10, 'A short Sarlonan companion blade: quick, light, and good in either hand.'),
+  w('katana', 'Katana', 'common', 70, true, [3, 6], 1.5, 20, 5, 'A curved Sarlonan longblade, folded steel with a razor edge. Finesse: strike with Strength or Dexterity.'),
+  w('moon_katana', 'Moon-Forged Katana', 'rare', 160, true, [4, 6], 1.5, 25, 10, 'Quenched under all twelve moons by a Riedran exile. Its edge glows faintly in the dark.'),
   w('warhammer', 'Warhammer', 'common', 30, true, [3, 6], 1.5, 10, 0, 'Made for denting plate.'),
   w('javelins', 'Javelins', 'common', 15, false, [3, 5], 5, 10, 0, 'A bundle of throwing spears.'),
   w('pepperbox', 'Cannith Pepperbox', 'common', 30, false, [3, 5], 7, 20, 0, 'Six spinning barrels and a dragonshard igniter. Loud, quick, and a little dangerous.'),
@@ -209,6 +212,9 @@ const WEAPON_TAGS: Record<string, [WeaponProf, WeaponStat, ('crossbow' | undefin
   mace: ['simple', 'str'],
   shortsword: ['martial', 'finesse'],
   rapier: ['martial', 'finesse'],
+  wakizashi: ['martial', 'finesse'],
+  katana: ['martial', 'finesse'],
+  moon_katana: ['martial', 'finesse'],
   warhammer: ['martial', 'str'],
   javelins: ['simple', 'str'],
   shortbow: ['simple', 'dex'],
@@ -239,7 +245,7 @@ const ARMOR_TAGS: Record<string, ArmorCategory> = {
   chitin_armor: 'medium',
 };
 /** Light weapons make a nimble loadout; heavy ones hit harder but weigh you down. */
-const LIGHT = new Set(['pepperbox', 'dagger', 'shortsword', 'hand_crossbow', 'khyber_dagger', 'unarmed', 'aurum_rapier', 'rapier', 'shortbow']);
+const LIGHT = new Set(['wakizashi', 'pepperbox', 'dagger', 'shortsword', 'hand_crossbow', 'khyber_dagger', 'unarmed', 'aurum_rapier', 'rapier', 'shortbow']);
 const HEAVY = new Set(['long_rifle', 'greataxe', 'heavy_crossbow', 'karrnathi_glaive', 'cannith_crossbow', 'longbow', 'pf_longbow', 'daelkyr_bonebow', 'flame_lance']);
 /** D&D two-handed weapons: bows, heavy crossbows, great weapons, polearms, rifles. */
 const TWO_HANDED = new Set(['longbow', 'shortbow', 'pf_longbow', 'daelkyr_bonebow', 'heavy_crossbow', 'cannith_crossbow', 'repeating_crossbow', 'claw_crossbow', 'greataxe', 'karrnathi_glaive', 'flame_lance', 'long_rifle']);

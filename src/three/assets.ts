@@ -481,7 +481,7 @@ function withRace(look: Look, raceId: string | undefined, seed: string): Look {
 }
 
 /** Soldiers can swap weapons, so the prop in hand follows what they actually carry. */
-function propsForWeapon(weapon: string, fallback: PropId[], shield?: boolean): PropId[] {
+export function propsForWeapon(weapon: string, fallback: PropId[], shield?: boolean): PropId[] {
   const w = weapon.toLowerCase();
   // Shields show only when the soldier actually carries one.
   const off: PropId[] = [...fallback.filter((p) => /Offhand|Spellbook/.test(p)), ...(shield ? [fallback.find((p) => /Shield/.test(p)) ?? 'Round_Shield'] : [])];
@@ -493,6 +493,8 @@ function propsForWeapon(weapon: string, fallback: PropId[], shield?: boolean): P
     if (/crossbow|arbalest|cannon/.test(w)) return /hand/.test(w) ? '1H_Crossbow' : '2H_Crossbow';
     if (/staff/.test(w)) return '2H_Staff';
     if (/wand|bolt|flame|blast|focus|orb|shard/.test(w)) return '1H_Wand';
+    if (/katana/.test(w)) return 'Katana';
+    if (/wakizashi/.test(w)) return 'Wakizashi';
     if (/glaive|halberd|pike|spear/.test(w)) return 'Glaive';
     if (/great.?axe/.test(w)) return '2H_Axe';
     if (/great.?sword/.test(w)) return '2H_Sword';
@@ -506,7 +508,7 @@ function propsForWeapon(weapon: string, fallback: PropId[], shield?: boolean): P
     return fallback.find((p) => !off.includes(p)) ?? null;
   };
   const m = main();
-  const twoHanded = m === '2H_Crossbow' || m === 'Rifle' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Warhammer';
+  const twoHanded = m === '2H_Crossbow' || m === 'Rifle' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Warhammer' || m === 'Katana';
   return [...(m ? [m] : []), ...(twoHanded && !shield ? [] : off)];
 }
 

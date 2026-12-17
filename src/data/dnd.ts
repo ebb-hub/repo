@@ -72,7 +72,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
   },
   bard: {
     priority: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
-    armor: ['light'], shields: false, weapons: ['simple'], extraWeapons: ['hand_crossbow', 'longsword', 'rapier', 'shortsword', 'aurum_rapier'],
+    armor: ['light'], shields: false, weapons: ['simple'], extraWeapons: ['hand_crossbow', 'longsword', 'rapier', 'shortsword', 'aurum_rapier', 'wakizashi'],
     multi: { armor: ['light'], weapons: [], skills: 1 },
     skills: ['Performance', 'Persuasion', 'Deception'], expertise: [['Persuasion', 3], ['Performance', 3]],
     spell: 'cha', kit: { ranged: 'hand_crossbow', melee: 'rapier' }, asi: ASI,
@@ -100,8 +100,8 @@ export const CLASS_RULES: Record<string, ClassRules> = {
   },
   monk: {
     priority: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
-    armor: [], shields: false, weapons: ['simple'], extraWeapons: ['shortsword'],
-    multi: { armor: [], weapons: ['simple'], extraWeapons: ['shortsword'], skills: 0 },
+    armor: [], shields: false, weapons: ['simple'], extraWeapons: ['shortsword', 'wakizashi', 'katana', 'moon_katana'],
+    multi: { armor: [], weapons: ['simple'], extraWeapons: ['shortsword', 'wakizashi'], skills: 0 },
     skills: ['Acrobatics', 'Insight'],
     kit: { ranged: 'javelins', melee: 'unarmed' }, asi: ASI,
   },
@@ -121,7 +121,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
   },
   rogue: {
     priority: ['dex', 'con', 'wis', 'int', 'cha', 'str'],
-    armor: ['light'], shields: false, weapons: ['simple'], extraWeapons: ['hand_crossbow', 'longsword', 'rapier', 'shortsword', 'aurum_rapier'],
+    armor: ['light'], shields: false, weapons: ['simple'], extraWeapons: ['hand_crossbow', 'longsword', 'rapier', 'shortsword', 'aurum_rapier', 'wakizashi'],
     multi: { armor: ['light'], weapons: [], skills: 1 },
     skills: ['Stealth', 'Acrobatics', 'Perception', 'Sleight of Hand'], expertise: [['Stealth', 1], ['Perception', 1], ['Acrobatics', 6]],
     kit: { ranged: 'hand_crossbow', melee: 'shortsword' }, asi: [4, 8, 10, 12],

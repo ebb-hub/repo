@@ -3,6 +3,7 @@ import { scaleEnemy, ENEMIES, SUMMONS } from '../data/enemies';
 import type { MapDef } from '../data/maps';
 import { STATUSES } from '../data/statuses';
 import { PARTS } from '../data/bodyparts';
+import { MAT, MONSTER_PARTS } from '../data/materials';
 import { armorClass, toHitBonus } from './d20';
 import { UNDEAD_DEFENSE, damageTypeOf } from '../data/damage';
 import { CARDINALS, EIGHT_DIRS, Grid, chebyshev, dist, key, samePos } from './grid';
@@ -557,6 +558,12 @@ export class Battle {
         }
       }
       if (tgt.team === 'enemy') {
+        // Great monsters always yield a rare part for the Workshop.
+        const part = MONSTER_PARTS[tgt.template.id];
+        if (part && !tgt.summoned) {
+          this.loot.push(MAT + part);
+          events.push({ type: 'loot', unit: tgt.id, item: MAT + part });
+        }
         for (const [item, chance] of tgt.template.loot ?? []) {
           if (this.rng() * 100 < chance) {
             this.loot.push(item);

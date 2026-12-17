@@ -4,7 +4,7 @@ import { ABILITIES } from '../src/data/abilities';
 import { ITEMS } from '../src/data/items';
 import { BACKGROUNDS, FEAT } from '../src/data/dnd';
 import { ENEMIES } from '../src/data/enemies';
-import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game/campaign';
+import { applyResult, buy, equip, materialsOf, newCampaign, researchStatus, RESEARCH, startResearch } from '../src/game/campaign';
 import { applyLevelUp, availableFeats, availableTalents, featsOf, loadoutPerks, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
 
 describe('class data', () => {
@@ -144,8 +144,41 @@ describe('campaign', () => {
     expect(a.xp).toBe(6);
     expect(b.injured).toBe(2);
     expect(c.inventory).toContain('claw_cloak');
-    expect(c.research.done).toContain('cannith_forgecraft');
     expect(notes[0]).toMatch(/Victory/);
+    // Projects take more than one mission now.
+    expect(c.research.done).not.toContain('cannith_forgecraft');
+    applyResult(c, { victory: true, mission: c.missions[0], loot: [], squad: [{ soldierId: a.id, kills: 0, downed: false }] });
+    expect(c.research.done).toContain('cannith_forgecraft');
+  });
+
+  it('research needs earlier projects, victories, and salvage, and either/or choices close a branch', () => {
+    const c = newCampaign();
+    c.crowns = 5000;
+    const rs = (id: string) => researchStatus(c, RESEARCH.find((r) => r.id === id)!);
+    expect(rs('cannith_forgecraft').state).toBe('open');
+    expect(rs('karrnathi_salvage').state).toBe('locked');
+    expect(startResearch(c, 'karrnathi_salvage')).toBe('Requirements not met');
+    c.research.done.push('cannith_forgecraft', 'warded_cloth');
+    c.missionsWon = 4;
+    expect(rs('karrnathi_salvage').state).toBe('locked');
+    materialsOf(c).karrnathi_steel = 3;
+    expect(rs('karrnathi_salvage').state).toBe('open');
+    expect(startResearch(c, 'karrnathi_salvage')).toBeNull();
+    expect(materialsOf(c).karrnathi_steel).toBe(0);
+    // Taking the salvage path shuts out the Silver Flame's consecration.
+    expect(rs('silver_consecration').state).toBe('closed');
+    // Story-gated projects stay locked until the choice is made.
+    expect(RESEARCH.filter((r) => r.requiresFlag).every((r) => rs(r.id).state === 'locked')).toBe(true);
+  });
+
+  it('victories award salvage from the faction fought', () => {
+    const c = newCampaign();
+    const m = c.missions[0];
+    applyResult(c, { victory: true, mission: m, loot: ['mat:khyber_chitin'], squad: [{ soldierId: c.soldiers[0].id, kills: 1, downed: false }] });
+    const mats = materialsOf(c);
+    expect(mats.khyber_chitin ?? 0).toBeGreaterThanOrEqual(1);
+    expect(Object.values(mats).reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(2);
+    expect(c.inventory.some((id) => id.startsWith('mat:'))).toBe(false);
   });
 
   it('buys and equips gear, returning the old piece to the stores', () => {
