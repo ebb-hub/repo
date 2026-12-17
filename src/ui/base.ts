@@ -624,35 +624,54 @@ export class BaseView {
       return `<button class="pr-ab ${state}${lu.pick === t.id ? ' picked' : ''}" ${avail ? `data-act="lu-pick" data-id="${t.id}"` : 'disabled'} title="${esc(t.name)}: ${esc(t.description)}">
         <i>${icon}</i><span>${esc(t.name)}</span></button>`;
     };
-    const cols: { id: string | null; name: string; blurb: string }[] = [
-      { id: null, name: def.name, blurb: 'Core training' },
-      ...def.subclasses.filter((x) => offered.includes(x.id)).map((x) => ({ id: x.id, name: x.name, blurb: x.blurb })),
-    ];
+    // Each path column carries the class's core training alongside the path's own talents.
+    // Before a path is chosen both offered paths show; after, only the chosen one does.
+    // Any other class the soldier has sits in its own column on the right, for reference.
+    type Col = { classId: string; id: string | null; name: string; blurb: string; other?: boolean };
+    const shownPaths = sub ? [sub] : offered;
+    const cols: Col[] = shownPaths.length
+      ? shownPaths.map((id) => {
+          const x = def.subclasses.find((y) => y.id === id)!;
+          return { classId, id: x.id, name: x.name, blurb: x.blurb };
+        })
+      : [{ classId, id: null, name: def.name, blurb: 'Core training' }];
+    for (const c of s.classes) {
+      if (c.classId === classId) continue;
+      const d = CLASSES[c.classId];
+      const x = c.subclass ? d.subclasses.find((y) => y.id === c.subclass) : undefined;
+      cols.push({ classId: c.classId, id: c.subclass ?? null, name: `${d.name} ${c.level}`, blurb: x ? x.name : 'No path yet', other: true });
+    }
     const head = cols
       .map((c) => {
+        if (c.other) return `<div class="pr-col other" style="--oc:${hex(CLASSES[c.classId].color)}"><b>${esc(c.name)}</b><small>${esc(c.blurb)}</small></div>`;
         if (!c.id) return `<div class="pr-col core"><b>${esc(c.name)}</b><small>${esc(c.blurb)}</small></div>`;
         const chosen = sub === c.id;
-        const closed = !!sub && !chosen;
         const canPick = chooseSub && !entry?.subclass;
-        return `<${canPick ? `button data-act="lu-sub" data-id="${c.id}"` : 'div'} class="pr-col path${chosen ? ' chosen' : ''}${closed ? ' closed' : ''}${canPick ? ' choose' : ''}">
+        return `<${canPick ? `button data-act="lu-sub" data-id="${c.id}"` : 'div'} class="pr-col path${chosen ? ' chosen' : ''}${canPick ? ' choose' : ''}">
           <b>${esc(c.name)}</b><small>${canPick && !chosen ? 'Choose this path' : esc(c.blurb)}</small></${canPick ? 'button' : 'div'}>`;
       })
       .join('');
+    const otherCell = (t: Talent) => {
+      const icon = t.ability ? ABILITIES[t.ability]?.icon ?? '◆' : '✧';
+      return `<div class="pr-ab ${taken.has(t.id) ? 'learned' : 'locked'}" title="${esc(t.name)}: ${esc(t.description)}"><i>${icon}</i><span>${esc(t.name)}</span></div>`;
+    };
     const rows = Array.from({ length: MAX_LEVEL }, (_, i) => {
       const tier = i + 1;
       const cells = cols
         .map((c) => {
-          const closedPath = !!c.id && !!sub && sub !== c.id;
-          const list = def.talents.filter((t) => t.tier === tier && (t.subclass ?? null) === c.id);
+          const cd = CLASSES[c.classId];
+          const lv = s.classes.find((x) => x.classId === c.classId)?.level ?? 0;
+          const list = cd.talents.filter((t) => t.tier === tier && (!t.subclass || t.subclass === c.id));
+          const feature = (name: string, icon: string, title: string, have: boolean) =>
+            `<div class="pr-ab ${have ? 'learned' : 'starter'}" title="${esc(title)}"><i>${icon}</i><span>${esc(name)}</span></div>`;
           const starters =
-            !c.id && tier === 1
-              ? def.starters.map(
-                  (a) => `<div class="pr-ab ${now > 0 ? 'learned' : 'starter'}" title="${esc(ABILITIES[a].name)}"><i>${ABILITIES[a].icon ?? '◆'}</i><span>${esc(ABILITIES[a].name)}</span></div>`,
-                )
-              : !c.id && tier === EXTRA_ATTACK_LEVEL && EXTRA_ATTACK_CLASSES.has(def.id)
-                ? [`<div class="pr-ab ${now >= tier ? 'learned' : 'starter'}" title="Class feature: your first attack each turn does not end your turn."><i>⚔</i><span>Extra Attack</span></div>`]
+            tier === 1
+              ? cd.starters.map((a) => feature(ABILITIES[a].name, ABILITIES[a].icon ?? '◆', ABILITIES[a].name, c.other ? true : now > 0))
+              : tier === EXTRA_ATTACK_LEVEL && EXTRA_ATTACK_CLASSES.has(cd.id)
+                ? [feature('Extra Attack', '⚔', 'Class feature: your first attack each turn does not end your turn.', lv >= tier)]
                 : [];
-          return `<div class="pr-cell${closedPath ? ' closed' : ''}">${[...starters, ...list.map((t) => cell(t, closedPath))].join('')}</div>`;
+          const body = c.other ? list.filter((t) => taken.has(t.id) || t.subclass).map(otherCell) : list.map((t) => cell(t, false));
+          return `<div class="pr-cell${c.other ? ' other' : ''}">${[...starters, ...body].join('')}</div>`;
         })
         .join('');
       const state = tier <= now ? 'done' : tier === after ? 'current' : 'future';
@@ -738,7 +757,7 @@ export class BaseView {
         <div class="pr-tabs">${owned.map(tab).join('')}${others.includes(classId) ? tab(classId) : ''}</div>
         ${multi}
       </aside>
-      <section class="promo-board" style="--paths:${cols.length - 1}">
+      <section class="promo-board" style="--paths:${cols.length}">
         <header class="pr-head"><div class="pr-corner">Rank</div>${head}</header>
         <div class="pr-rows">${rows}</div>
         <div class="pr-vet"><div class="pr-rank"><em>✦</em><span>Veteran</span></div><div class="pr-vets">${vets}</div></div>
