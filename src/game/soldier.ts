@@ -139,6 +139,24 @@ export function normalizeSoldier(s: Soldier): Soldier {
     'wizard.spell_mastery': s.talents.includes('wizard.fireball') ? 'wizard.portent' : 'wizard.fireball',
   };
   s.talents = s.talents.map((t) => renamed[t] ?? t);
+  // Blood Hunters retrain as Rangers and Gunslingers pick a new Fighter path; talents that no longer exist are dropped.
+  for (const c of s.classes) {
+    if (c.classId === 'bloodhunter') {
+      c.classId = 'ranger';
+      c.subclass = undefined;
+    }
+    if (c.subclass === 'gunslinger') c.subclass = undefined;
+  }
+  const merged: typeof s.classes = [];
+  for (const c of s.classes) {
+    const same = merged.find((d) => d.classId === c.classId);
+    if (same) {
+      same.level += c.level;
+      same.subclass ??= c.subclass;
+    } else merged.push(c);
+  }
+  s.classes = merged;
+  s.talents = s.talents.filter((t) => !!findTalent(t));
   return s;
 }
 
@@ -173,7 +191,6 @@ export function proficiencies(s: Soldier): Proficiencies {
     }
   });
   // Gunslingers are trained with firearms whatever their class's list says.
-  if (s.classes.some((c) => c.subclass === 'gunslinger')) out.weapons.add('firearm');
   const feats = featsOf(s);
   const bg = BACKGROUND[s.background];
   for (const k of bg?.skills ?? []) if (!out.skills.has(k)) out.skills.set(k, 'prof');
@@ -267,7 +284,7 @@ export function prestigeOptions(s: Soldier): Talent[] {
 }
 
 /** How many paths a soldier is offered when a class reaches level 3. */
-export const PATH_CHOICES = 3;
+export const PATH_CHOICES = 2;
 
 /**
  * The paths offered to this soldier in this class: three drawn from every published path,

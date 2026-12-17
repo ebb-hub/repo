@@ -39,9 +39,6 @@ const LIST: AbilityDef[] = [
   ab('precision_attack', 'Precision Attack', '◎', 'A carefully aimed shot: +20 aim.', [attack({ aim: 20 })], enemy({ cooldown: 2 })),
   ab('trip_attack', 'Trip Attack', '⤓', 'Attack that knocks the target down: Stunned for 1 turn.', [attack({ status: ['stunned', 1] })], enemy({ cooldown: 3 })),
   // ---- Gunslinger trick shots
-  ab('violent_shot', 'Violent Shot', '✸', 'Pack an extra charge: +2 damage and +20% crit, at -10 aim.', [attack({ damage: 2, crit: 20, aim: -10 })], enemy({ cooldown: 2 })),
-  ab('disarming_shot', 'Disarming Shot', '⊘', 'Shoot the weapon out of their hand: the target is Stunned for 1 turn.', [attack({ status: ['stunned', 1] })], enemy({ cooldown: 3 })),
-  ab('bad_news', 'Bad News', '☄', 'A heavy round that never misses, for +3 damage.', [attack({ autoHit: true, damage: 3 })], enemy({ cooldown: 4 })),
   ab('commanders_strike', "Commander's Strike", '⚑', 'Give an ally one extra action.', [{ kind: 'gain_ap', amount: 1 }], { target: 'ally', range: 7, cooldown: 4 }),
 
   // ---- Wizard
@@ -60,9 +57,6 @@ const LIST: AbilityDef[] = [
   ab('explosive_cannon', 'Explosive Cannon', '✹', 'A thundering blast for 3-5 damage in a 15-ft square that shatters low cover.', [{ kind: 'blast', damage: [3, 5], radius: 1, destroysCover: true }], { target: 'tile', range: 9, endsTurn: true, cooldown: 4 }),
   ab('arcane_jolt', 'Arcane Jolt', '↯', 'Channel magic through your weapon: +3 damage.', [attack({ damage: 3 })], enemy({ cooldown: 2 })),
 
-  // ---- Blood Hunter
-  ab('crimson_rite', 'Crimson Rite', '♦', 'Bonus action: spend 1 HP to empower your weapon, +2 damage for 3 turns.', [{ kind: 'self_damage', amount: 1 }, { kind: 'status', status: 'rite', turns: 3 }], { ...BONUS, cooldown: 4 }),
-  ab('blood_curse', 'Blood Curse of Binding', '⛓', 'Bind a visible enemy for 2 turns: half movement and -20 aim.', [{ kind: 'status', status: 'bound', turns: 2 }], { target: 'enemy', range: 9, cooldown: 3 }),
   ab('brand_of_castigation', 'Brand of Castigation', '♨', 'Brand an enemy: it burns for 2 damage a turn for 3 turns.', [{ kind: 'status', status: 'burning', turns: 3 }], { target: 'enemy', range: 9, cooldown: 3 }),
 
   // ---- Barbarian

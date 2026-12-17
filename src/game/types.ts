@@ -12,7 +12,6 @@ export type AbilityId = string;
 
 export type StatusId =
   | 'bound'
-  | 'rite'
   | 'hunkered'
   | 'dodging'
   | 'burning'

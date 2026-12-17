@@ -114,9 +114,6 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
     ['Psionic Strike', 'dmg1'], ['Protective Field', 'ward3'], ['Telekinetic Adept', '@trip_attack'], ['Guarded Mind', '!unstoppable'], ['Telekinetic Master', 'aim10 crit10']]),
   S('fighter', 'runeknight', 'Rune Knight', 'Giant runes carved into arms and armour.', 'Rune Knight', 'Runes', 'Runic', [
     ['Giant’s Might', 'hp3 dmg1'], ['Rune Carver', 'def10'], ['Runic Shield', '!evasive'], ['Great Stature', 'hp3'], ['Master of Runes', 'dmg1 crit10']]),
-  // Homebrew by Matthew Mercer (Critical Role), the same designer as the Blood Hunter.
-  S('fighter', 'gunslinger', 'Gunslinger', 'Drifters and duellists with Cannith firearms and nerves of steel.', 'Gunslinger', 'the Six-Gun', 'Quick-Draw', [
-    ['Violent Shot', '@violent_shot'], ['Quickdraw', '!steady_aim aim5'], ['Disarming Shot', '@disarming_shot'], ['Lightning Reload', 'crit10'], ['Bad News', '@bad_news']]),
 
   // ---------------------------------------------------------------- Monk
   S('monk', 'fourelements', 'Way of the Four Elements', 'Bends flame, wind, stone, and water.', 'Elementalist', 'the Elements', 'Elemental', [
@@ -235,12 +232,6 @@ export const MORE_SUBCLASSES: SubclassSpec[] = [
     ['Adjust Density', 'def10'], ['Gravity Well', '@trip_attack'], ['Violent Attraction', 'dmg1'], ['Crushing Pull', 'aim10'], ['Event Horizon', 'crit10 def5']]),
   S('wizard', 'scribes', 'Order of Scribes', 'Their spellbook is alive and opinionated.', 'Scribe', 'Ink', 'Inked', [
     ['Wizardly Quill', 'aim5 sight2'], ['Awakened Spellbook', 'dmg1'], ['Manifest Mind', 'sight3'], ['Master Scrivener', '@counterspell'], ['One with the Word', 'ward4 crit5']]),
-
-  // ---------------------------------------------------------------- Blood Hunter
-  S('bloodhunter', 'lycan', 'Order of the Lycan', 'Bears a cursed bloodline, held in check.', 'Lycan', 'the Moon’s Curse', 'Moon-Cursed', [
-    ['Hybrid Transformation', 'dmg1 hp2'], ['Stalker’s Prowess', 'mob2'], ['Advanced Transformation', '!regeneration'], ['Iron Volition', '!unstoppable'], ['Brand of the Voracious', 'crit10 !lifesteal']]),
-  S('bloodhunter', 'profanesoul', 'Order of the Profane Soul', 'Pacts with dark patrons, turned on the dark.', 'Profane Soul', 'the Profane', 'Profane', [
-    ['Otherworldly Patron', '@hex'], ['Mystic Frenzy', 'dmg1'], ['Revealed Arcana', '@counterspell'], ['Unsealed Arcana', 'aim10'], ['Brand of the Sapping Scar', 'crit10 !lifesteal']]),
 ];
 
 const FLAG_TEXT: Record<string, string> = {

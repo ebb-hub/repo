@@ -8,8 +8,8 @@ import { applyResult, buy, equip, newCampaign, startResearch } from '../src/game
 import { applyLevelUp, availableFeats, availableTalents, featsOf, loadoutPerks, buildTemplate, canUse, computeStats, grantsAsi, levelableClasses, needsSubclass, newSoldier, normalizeSoldier, pendingLevelUps, proficiencies, totalLevel, type Soldier } from '../src/game/soldier';
 
 describe('class data', () => {
-  it('has 14 classes, each with every published path (5 features each) on top of 4 core talents', () => {
-    expect(CLASS_LIST).toHaveLength(14);
+  it('has 13 classes, each with every published path (5 features each) on top of 4 core talents', () => {
+    expect(CLASS_LIST).toHaveLength(13);
     for (const c of CLASS_LIST) {
       expect(c.subclasses.length).toBeGreaterThanOrEqual(4);
       expect(c.talents).toHaveLength(4 + 5 * c.subclasses.length);
@@ -207,9 +207,9 @@ describe('hybrid progression', () => {
     const opts = prestigeOptions(s);
     const { offeredSubclasses } = await import('../src/game/soldier');
     const others = offeredSubclasses(s, 'fighter').filter((x) => x !== 'champion');
-    expect(others).toHaveLength(2);
+    expect(others).toHaveLength(1);
     expect(opts.every((t) => others.includes(t.subclass!))).toBe(true);
-    expect(opts).toHaveLength(10);
+    expect(opts).toHaveLength(5);
     expect(learnPrestige(s, opts[0].id)).toBeNull();
     expect(learnPrestige(s, opts[1].id)).toBeNull();
     expect(learnPrestige(s, opts[2].id)).toBe('No prestige points');
@@ -218,18 +218,18 @@ describe('hybrid progression', () => {
 });
 
 describe('path offers', () => {
-  it('offers three stable paths per class and always keeps the chosen one', async () => {
+  it('offers two stable paths per class and always keeps the chosen one', async () => {
     const { offeredSubclasses } = await import('../src/game/soldier');
     const { CLASSES } = await import('../src/data/classes');
     const s = newSoldier('z9', 'Z', 'wizard');
     const a = offeredSubclasses(s, 'wizard');
-    expect(a).toHaveLength(3);
+    expect(a).toHaveLength(2);
     expect(offeredSubclasses(s, 'wizard')).toEqual(a);
     const other = CLASSES.wizard.subclasses.map((x) => x.id).find((id) => !a.includes(id))!;
     s.classes[0].subclass = other;
     expect(offeredSubclasses(s, 'wizard')).toContain(other);
     const total = Object.values(CLASSES).reduce((n, c) => n + c.subclasses.length, 0);
-    expect(total).toBeGreaterThanOrEqual(120);
+    expect(total).toBeGreaterThanOrEqual(115);
   });
 });
 
@@ -279,18 +279,25 @@ describe('backgrounds, feats, loadouts, and the class cap', () => {
   });
 });
 
-describe('gunslinger', () => {
-  it('is a fighter path with firearm training and trick shots', async () => {
+describe('removed classes', () => {
+  it('retrains old Blood Hunters as Rangers and clears the Gunslinger path', async () => {
     const { CLASSES } = await import('../src/data/classes');
-    const { ABILITIES } = await import('../src/data/abilities');
-    expect(CLASSES.fighter.subclasses.some((x) => x.id === 'gunslinger')).toBe(true);
-    for (const id of ['violent_shot', 'disarming_shot', 'bad_news']) expect(ABILITIES[id], id).toBeTruthy();
-    const s = newSoldier('g', 'G', 'fighter', 'sage');
-    expect(proficiencies(s).weapons.has('firearm')).toBe(false);
-    s.classes[0] = { classId: 'fighter', level: 3, subclass: 'gunslinger' };
-    expect(proficiencies(s).weapons.has('firearm')).toBe(true);
-    expect(canUse(s, ITEMS.pepperbox)).toBe(true);
-    expect(buildTemplate(s).subclass).toBe('gunslinger');
+    const { normalizeSoldier } = await import('../src/game/soldier');
+    expect(CLASSES.bloodhunter).toBeUndefined();
+    expect(CLASSES.fighter.subclasses.some((x) => x.id === 'gunslinger')).toBe(false);
+    const bh = newSoldier('b', 'B', 'ranger', 'sage');
+    bh.classes = [{ classId: 'bloodhunter', level: 4, subclass: 'ghostslayer' }, { classId: 'ranger', level: 1 }];
+    bh.talents.push('bloodhunter.blood_curse');
+    normalizeSoldier(bh);
+    expect(bh.classes).toEqual([{ classId: 'ranger', level: 5, subclass: undefined }]);
+    expect(bh.talents.some((t) => t.startsWith('bloodhunter'))).toBe(false);
+    const gs = newSoldier('g', 'G', 'fighter', 'sage');
+    gs.classes[0] = { classId: 'fighter', level: 3, subclass: 'gunslinger' };
+    normalizeSoldier(gs);
+    expect(gs.classes[0].subclass).toBeUndefined();
+    // Fighters still handle Cannith firearms.
+    expect(proficiencies(gs).weapons.has('firearm')).toBe(true);
+    expect(canUse(gs, ITEMS.pepperbox)).toBe(true);
   });
 });
 

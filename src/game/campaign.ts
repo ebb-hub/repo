@@ -135,7 +135,7 @@ export function newCampaign(): Campaign {
     ['Anvil', 'fighter'],
     ['Mira Lune', 'wizard'],
     ['Tobin Kesh', 'artificer'],
-    ['Ashe Varro', 'bloodhunter'],
+    ['Ashe Varro', 'ranger'],
     ['Brother Halden', 'cleric'],
     ['Sable', 'rogue'],
   ];

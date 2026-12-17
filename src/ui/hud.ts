@@ -165,7 +165,7 @@ export class Hud {
       return show(`<div class="chance">${hc.chance}%</div>
         <h3>${ABILITIES[ability].name} → ${escapeHtml(target.name)}</h3>
         <div class="breakdown">${parts}</div>
-        <div>Crit ${hc.crit}%${hc.flanked ? ' · <span class="pos">Flanked!</span>' : ''} · Target HP ${target.hp}${target.shield ? `+${target.shield}` : ''} · ${ABILITIES[ability].effects.some((e) => e.kind === 'attack' && !e.melee) && ability !== 'blood_curse' ? 'click again to aim at a body part' : 'click again to confirm'}</div>`);
+        <div>Crit ${hc.crit}%${hc.flanked ? ' · <span class="pos">Flanked!</span>' : ''} · Target HP ${target.hp}${target.shield ? `+${target.shield}` : ''} · ${ABILITIES[ability].effects.some((e) => e.kind === 'attack' && !e.melee) ? 'click again to aim at a body part' : 'click again to confirm'}</div>`);
     }
     if (this.hover) {
       const def = ABILITIES[this.hover.id];

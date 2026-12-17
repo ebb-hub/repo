@@ -1,7 +1,6 @@
 /**
  * Setting-specific names live in src/data/ so the game can be re-skinned into an
- * original setting before any public release (Eberron belongs to Wizards of the Coast,
- * the Blood Hunter class to Critical Role).
+ * original setting before any public release (Eberron belongs to Wizards of the Coast).
  */
 export const SETTING = {
   gameTitle: 'Sharn Tactics',

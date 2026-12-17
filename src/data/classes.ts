@@ -42,7 +42,7 @@ export interface ClassDef {
   /** Abilities gained on taking the first level in this class. */
   starters: string[];
   starterFlags?: PassiveFlag[];
-  /** Every path for the class. A soldier is offered three of them at class level 3. */
+  /** Every path for the class. A soldier is offered two of them at class level 3. */
   subclasses: SubclassDef[];
   talents: Talent[];
 }
@@ -305,24 +305,6 @@ const LIST: ClassDef[] = [
       ta('artificer', 8, 'arcane_jolt', 'battlesmith'),
     ],
   },
-  {
-    id: 'bloodhunter', name: 'Blood Hunter', glyph: 'BH', color: 0x9a2b2b, hpPerLevel: 3,
-    base: { hp: 10, aim: 72, defense: 10, mobility: 7 }, weapon: 'hunters_blade', armor: 'leather',
-    blurb: 'Trades their own blood for power to hunt the monsters others fear.',
-    starters: ['crimson_rite'],
-    subclasses: [sc('ghostslayer', 'Order of the Ghostslayer', 'Hunters of the undead.', 'Ghostslayer', 'the Dawn', 'Dawnsworn'), sc('mutant', 'Order of the Mutant', 'Alchemists of their own flesh.', 'Mutant', 'Mutagens', 'Mutated')],
-    talents: [
-      ta('bloodhunter', 2, 'blood_curse'),
-      tp('bloodhunter', 4, 'hunters_bane', 'Hunter’s Bane', '+15 aim against wounded targets.', { flag: 'executioner' }),
-      ta('bloodhunter', 6, 'brand_of_castigation'),
-      tp('bloodhunter', 3, 'rite_of_the_dawn', 'Rite of the Dawn', '+1 damage.', { stats: { damage: 1 } }, 'ghostslayer'),
-      ta('bloodhunter', 5, 'misty_step', 'ghostslayer'),
-      tp('bloodhunter', 8, 'vengeful_spirit', 'Vengeful Spirit', 'Once per turn, a kill refunds one action.', { flag: 'relentless' }, 'ghostslayer'),
-      tp('bloodhunter', 3, 'potency', 'Mutagen: Potency', '+1 damage and +5 aim.', { stats: { damage: 1, aim: 5 } }, 'mutant'),
-      tp('bloodhunter', 5, 'celerity', 'Mutagen: Celerity', '+10 ft movement.', { stats: { mobility: 2 } }, 'mutant'),
-      tp('bloodhunter', 8, 'robust_physiology', 'Robust Physiology', '+3 HP and regenerate 1 HP each turn.', { flag: 'regeneration', stats: { hp: 3 } }, 'mutant'),
-    ],
-  },
 ];
 
 /**
@@ -395,11 +377,6 @@ const HIGH_LEVEL: Talent[] = [
   tp('artificer', 11, 'fortified_battery', 'Fortified Battery', '+10% crit and +5 aim.', { stats: { crit: 10, aim: 5 } }, 'artillerist'),
   tp('artificer', 7, 'battle_ready', 'Battle Ready', '+10 aim.', { stats: { aim: 10 } }, 'battlesmith'),
   tp('artificer', 11, 'improved_defender', 'Improved Defender', '+10 defense and +3 HP.', { stats: { defense: 10, hp: 3 } }, 'battlesmith'),
-  tp('bloodhunter', 10, 'hardened_soul', 'Hardened Soul', 'Immune to Bound and Stunned, and +3 HP.', { flag: 'unstoppable', stats: { hp: 3 } }),
-  tp('bloodhunter', 7, 'ether_step', 'Ether Step', '+10 ft movement.', { stats: { mobility: 2 } }, 'ghostslayer'),
-  tp('bloodhunter', 11, 'sanctified_steel', 'Sanctified Steel', '+1 damage and +10% crit.', { stats: { damage: 1, crit: 10 } }, 'ghostslayer'),
-  tp('bloodhunter', 7, 'reconstruction', 'Mutagen: Reconstruction', 'Regenerate 1 HP each turn.', { flag: 'regeneration' }, 'mutant'),
-  tp('bloodhunter', 11, 'exalted_mutation', 'Exalted Mutation', '+10 aim and +10 defense.', { stats: { aim: 10, defense: 10 } }, 'mutant'),
 ];
 for (const t of HIGH_LEVEL) {
   const cls = LIST.find((c) => t.id.startsWith(`${c.id}.`));
@@ -428,7 +405,7 @@ for (const spec of MORE_SUBCLASSES) {
 }
 
 /** Classes that gain Extra Attack at class level 5, as in Baldur's Gate 3. */
-export const EXTRA_ATTACK_CLASSES = new Set(['barbarian', 'fighter', 'monk', 'paladin', 'ranger', 'bloodhunter']);
+export const EXTRA_ATTACK_CLASSES = new Set(['barbarian', 'fighter', 'monk', 'paladin', 'ranger']);
 export const EXTRA_ATTACK_LEVEL = 5;
 
 export const CLASSES: Record<string, ClassDef> = Object.fromEntries(LIST.map((c) => [c.id, c]));

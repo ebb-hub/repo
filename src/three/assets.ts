@@ -363,12 +363,10 @@ const CLASS_LOOKS: Record<string, ClassLook> = {
   warlock: { outfit: 'ranger', pieces: ['hood', 'belts'], gear: ['pact_eye'], props: ['1H_Wand', 'Spellbook'], leather: 0x1e1a1a },
   wizard: { outfit: 'peasant', gear: ['wizard_hat'], props: ['2H_Staff', 'Spellbook_open'] },
   artificer: { outfit: 'ranger', pieces: ['bracers', 'belts'], gear: ['goggles'], props: ['2H_Crossbow'], leather: 0x5a3a1e },
-  bloodhunter: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['tricorn'], props: ['1H_Sword', '1H_Axe_Offhand'], leather: 0x2a1414, glow: 0xd0303a },
 };
 
 /** Subclasses with a look of their own replace the class's head gear. */
 const SUBCLASS_GEAR: Record<string, { drop: GearId[]; add: GearId[] }> = {
-  gunslinger: { drop: ['helm'], add: ['cowboy_hat'] },
 };
 
 const CORPSE = 0x9aa494;

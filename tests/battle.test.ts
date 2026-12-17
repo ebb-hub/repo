@@ -11,7 +11,7 @@ applyLevelUp(fighter, 'fighter', 'fighter.action_surge');
 const wizard = newSoldier('s2', 'Mira', 'wizard');
 applyLevelUp(wizard, 'wizard', 'wizard.misty_step');
 applyLevelUp(wizard, 'wizard', 'wizard.fireball', 'divination');
-const squad = [fighter, wizard, newSoldier('s3', 'Tobin', 'artificer'), newSoldier('s4', 'Ashe', 'bloodhunter')].map((s) => ({
+const squad = [fighter, wizard, newSoldier('s3', 'Tobin', 'artificer'), newSoldier('s4', 'Ashe', 'ranger')].map((s) => ({
   template: buildTemplate(s),
   name: s.name,
   soldierId: s.id,

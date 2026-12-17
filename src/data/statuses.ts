@@ -21,7 +21,6 @@ export interface StatusDef {
 
 export const STATUSES: Record<StatusId, StatusDef> = {
   bound: { name: 'Bound', good: false, aim: -20, mobility: 0.5 },
-  rite: { name: 'Crimson Rite', good: true, damage: 2 },
   hunkered: { name: 'Hunkered', good: true, defense: 30, untilNextTurn: true },
   dodging: { name: 'Dodging', good: true, defense: 25, untilNextTurn: true },
   burning: { name: 'Burning', good: false, dot: 2 },

@@ -93,7 +93,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
   },
   fighter: {
     priority: ['dex', 'str', 'con', 'wis', 'int', 'cha'],
-    armor: ['light', 'medium', 'heavy'], shields: true, weapons: ['simple', 'martial'],
+    armor: ['light', 'medium', 'heavy'], shields: true, weapons: ['simple', 'martial', 'firearm'],
     multi: { armor: ['light', 'medium'], weapons: ['simple', 'martial'], skills: 0 },
     skills: ['Athletics', 'Perception'],
     kit: { ranged: 'repeating_crossbow', melee: 'longsword' }, asi: [4, 6, 8, 12],
@@ -114,7 +114,7 @@ export const CLASS_RULES: Record<string, ClassRules> = {
   },
   ranger: {
     priority: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
-    armor: ['light', 'medium'], shields: true, weapons: ['simple', 'martial'],
+    armor: ['light', 'medium'], shields: true, weapons: ['simple', 'martial', 'firearm'],
     multi: { armor: ['light', 'medium'], weapons: ['simple', 'martial'], skills: 1 },
     skills: ['Perception', 'Stealth', 'Survival'],
     spell: 'wis', kit: { ranged: 'longbow', melee: 'shortsword' }, asi: ASI,
@@ -153,13 +153,6 @@ export const CLASS_RULES: Record<string, ClassRules> = {
     multi: { armor: ['light', 'medium'], weapons: ['firearm'], skills: 0 },
     skills: ['Arcana', 'Investigation'],
     spell: 'int', kit: { ranged: 'thunder_cannon', melee: 'mace' }, asi: ASI,
-  },
-  bloodhunter: {
-    priority: ['dex', 'con', 'wis', 'int', 'str', 'cha'],
-    armor: ['light', 'medium'], shields: true, weapons: ['simple', 'martial'],
-    multi: { armor: ['light'], weapons: ['simple', 'martial'], skills: 0 },
-    skills: ['Survival', 'Athletics'],
-    spell: 'int', kit: { ranged: 'shortbow', melee: 'hunters_blade' }, asi: ASI,
   },
 };
 

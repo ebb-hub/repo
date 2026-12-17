@@ -556,7 +556,6 @@ export class BattleView {
     for (const s of u.statuses) {
       if (s.id === 'hunkered') tags.push('⛉ HUNKER');
       if (s.id === 'bound') tags.push('⛓ BOUND');
-      if (s.id === 'rite') tags.push('♦ RITE');
       if (s.id === 'burning') tags.push('🔥 BURN');
       if (s.id === 'stunned') tags.push('✶ STUN');
     }
@@ -798,7 +797,7 @@ export class BattleView {
     const isPreview = this.preview?.target === t;
     this.rings.add(t.pos, COLORS.crimson, emphasise || isPreview ? 1.3 : 0.8, 1.3);
     this.rings.add(t.pos, COLORS.crimson, emphasise || isPreview ? 0.8 : 0.4, 1.6);
-    const hc = ability === 'blood_curse' ? null : this.battle.hitChance(u, t, { melee: ability === 'strike' });
+    const hc = this.battle.hitChance(u, t, { melee: ability === 'strike' });
     if (hc) this.label(t.pos, 1.55, `${hc.chance}%`, isPreview ? 'fx-chance active' : 'fx-chance');
   }
 
@@ -1027,10 +1026,7 @@ export class BattleView {
 
   private setPreview(ability: AbilityId, target: Unit): void {
     const u = this.selected!;
-    const hc =
-      ability === 'blood_curse'
-        ? { chance: 100, crit: 0, cover: 0 as const, flanked: false, breakdown: [['Curse always lands', 100]] as [string, number][] }
-        : this.battle.hitChance(u, target, { melee: ability === 'strike' });
+    const hc = this.battle.hitChance(u, target, { melee: ability === 'strike' });
     this.preview = { target, hc, ability };
     const t = this.tokens.get(u.id);
     if (t) this.face(t, target.pos);
@@ -1042,7 +1038,7 @@ export class BattleView {
   /** Ranged attacks on a single enemy can be aimed at a body part. */
   private isAimable(id: AbilityId): boolean {
     const def = ABILITIES[id];
-    return def.target === 'enemy' && def.effects.some((e) => e.kind === 'attack' && !e.melee) && id !== 'blood_curse';
+    return def.target === 'enemy' && def.effects.some((e) => e.kind === 'attack' && !e.melee);
   }
 
   /** World position of a bone on a unit's figure, or a height above its tile. */
