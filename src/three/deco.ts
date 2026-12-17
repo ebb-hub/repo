@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { gfx } from './quality';
+import { blockCentre } from './streets';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -358,17 +359,26 @@ export function tower(seed: number, height: number, width: number): THREE.Group 
   return g;
 }
 
-/** A ring of towers around a centre, rising from the haze below. */
-export function skyline(center: THREE.Vector3, inner: number, outer: number, count: number, seed = 5, arc: [number, number] = [0, Math.PI * 2]): THREE.Group {
+/**
+ * A ring of towers around a centre. Every tower stands on the street grid at `ground` (relative
+ * to the group), each in its own city block, so the streets below run between them.
+ */
+export function skyline(center: THREE.Vector3, inner: number, outer: number, count: number, seed = 5, arc: [number, number] = [0, Math.PI * 2], ground = -30): THREE.Group {
   const g = new THREE.Group();
   const r = rng(seed);
+  const used = new Set<string>();
   for (let i = 0; i < count; i++) {
     const a = arc[0] + r() * (arc[1] - arc[0]);
     const d = inner + r() * (outer - inner);
-    const h = 18 + r() * 40;
+    const lift = r() * 10;
+    const h = 18 + r() * 40 + lift;
     const w = 2.5 + r() * 4;
-    const t = tower(seed * 100 + i, h, w);
-    t.position.set(center.x + Math.cos(a) * d, -30 + r() * 10, center.z + Math.sin(a) * d);
+    const [bx, bz] = blockCentre(center.x + Math.cos(a) * d, center.z + Math.sin(a) * d);
+    const k = `${bx},${bz}`;
+    if (used.has(k)) continue;
+    used.add(k);
+    const t = tower(seed * 100 + i, h, Math.min(w, 9));
+    t.position.set(bx, ground, bz);
     t.rotation.y = Math.floor(r() * 4) * (Math.PI / 2);
     g.add(t);
   }

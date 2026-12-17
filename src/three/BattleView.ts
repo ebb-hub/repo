@@ -5,6 +5,7 @@ import { ITEMS, RARITY_COLOR } from '../data/items';
 import { getMap } from '../game/mapgen';
 import { PARTS, PART_ORDER } from '../data/bodyparts';
 import { THEMES, type ThemeDef } from '../data/themes';
+import { streets } from './streets';
 import { coverFor, coverProp, gapMaterial, groundMaterial, interiorShell, rain, themeFloorTexture, themeWall } from './themes3d';
 import { takeEnemyTurn } from '../game/ai';
 import { Battle } from '../game/battle';
@@ -127,6 +128,7 @@ export class BattleView {
   private beams: THREE.Mesh[] = [];
   private traffic: { group: THREE.Group; update(dt: number): void } | null = null;
   private rainFx: { mesh: THREE.LineSegments; update(time: number): void } | null = null;
+  private streets: { group: THREE.Group; update(dt: number): void } | null = null;
   /** Aimed-shot mode: over-the-shoulder camera and body-part picks on the target. */
   private aim: { ability: AbilityId; target: Unit; part: BodyPart; panel: HTMLDivElement; marks: CSS2DObject[] } | null = null;
   /** Shooter and target the shoulder camera frames; kept through the shot, then released. */
@@ -266,14 +268,18 @@ export class BattleView {
     this.beams = [];
     this.traffic = null;
     this.rainFx = null;
+    this.streets = null;
     if (th.outdoor) {
       s.add(nightSky());
       this.traffic = airTraffic(centre, 10, 90, 10, 32, 23);
       s.add(this.traffic.group);
       // At street level the towers stand on the ground around you; up high they rise from the depths.
-      const city = th.id === 'street' ? skyline(centre, 20, 90, 60, 7) : skyline(centre, 26, 100, 70, 7);
-      if (th.id === 'street') city.position.y = 30;
+      const street = th.id === 'street';
+      const city = street ? skyline(centre, 20, 90, 60, 7, [0, Math.PI * 2], -1.1) : skyline(centre, 26, 100, 70, 7);
       s.add(city);
+      // The streets at the foot of the towers, with cabs and elemental carts going about their night.
+      this.streets = streets(centre, 320, street ? -1.08 : -30, street ? 40 : 70);
+      s.add(this.streets.group);
       const cl = clouds(26, 160, th.id === 'street' ? 30 : -14, 4);
       cl.position.add(centre);
       s.add(cl);
@@ -620,6 +626,7 @@ export class BattleView {
     }
     for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.25 + i * 1.7) * 0.45;
     this.rainFx?.update(now);
+    this.streets?.update(dt);
     this.traffic?.update(dt);
     this.updateCutaways();
 

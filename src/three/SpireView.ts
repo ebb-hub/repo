@@ -5,6 +5,8 @@ import type { Campaign } from '../game/campaign';
 import { buildTemplate, newSoldier } from '../game/soldier';
 import type { UnitTemplate } from '../game/types';
 import { lookFor, makeFigure, makeProp, type Figure, type PropId } from './assets';
+import { streets } from './streets';
+import { rain } from './themes3d';
 import { PALETTE, airTraffic, airship, box, freeze, nightSky, brass, clouds, darkBrass, facadeTextures, floorTexture, glowMat, lamp, leaf, panel, searchlight, skyline, stone, stoneLight, tower, velvet } from './deco';
 import type { StageView } from './stage';
 
@@ -97,6 +99,8 @@ export class SpireView implements StageView {
   private ship!: { group: THREE.Group; ring: THREE.Object3D };
   private beams: THREE.Mesh[] = [];
   private traffic!: { group: THREE.Group; update(dt: number): void };
+  private streets!: { group: THREE.Group; update(dt: number): void };
+  private rainFx!: { mesh: THREE.LineSegments; update(time: number): void };
   private focus: RoomId | null = 'war';
   private hovered: RoomId | null = null;
   private camPos = new THREE.Vector3(0, 4, 40);
@@ -228,6 +232,13 @@ export class SpireView implements StageView {
     city.position.y = -22;
     city.userData.keep = true;
     s.add(city);
+    // Streets at the foot of the towers, far below, with traffic and a little rain over the city.
+    this.streets = streets(new THREE.Vector3(0, 0, -60), 416, -52, 90, 5);
+    this.streets.group.userData.keep = true;
+    s.add(this.streets.group);
+    this.rainFx = rain(new THREE.Vector3(0, -6, 6), 2200, [70, 40, 50]);
+    this.rainFx.mesh.userData.keep = true;
+    s.add(this.rainFx.mesh);
     const cl = clouds(30, 200, -18, 8);
     s.add(cl);
     for (let i = 0; i < 10; i++) {
@@ -600,6 +611,8 @@ export class SpireView implements StageView {
       b.rotation.x = Math.PI + 0.2 + Math.cos(now * 0.15 + i * 2) * 0.25;
     }
     this.traffic.update(dt);
+    this.streets.update(dt);
+    this.rainFx.update(now);
     this.ship.group.position.y = LEVEL + 0.8 + Math.sin(now * 0.8) * 0.15;
     this.ship.group.rotation.z = Math.sin(now * 0.6) * 0.02;
     this.ship.ring.rotation.z += dt * 0.3;

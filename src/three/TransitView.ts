@@ -4,6 +4,8 @@ import { getMap } from '../game/mapgen';
 import type { Mission } from '../game/campaign';
 import { buildTemplate, type Soldier } from '../game/soldier';
 import { lookFor, makeFigure, type Figure } from './assets';
+import { streets } from './streets';
+import { rain } from './themes3d';
 import { airTraffic, airship, clouds, freeze, nightSky, searchlight, tower } from './deco';
 import type { Stage, StageView } from './stage';
 
@@ -19,6 +21,8 @@ class TransitScene implements StageView {
   private t = 0;
   private sun: THREE.DirectionalLight;
   private traffic: { group: THREE.Group; update(dt: number): void };
+  private streets: { group: THREE.Group; update(dt: number): void };
+  private rainFx: { mesh: THREE.LineSegments; update(time: number): void };
 
   constructor(squad: Soldier[]) {
     const s = this.scene;
@@ -44,14 +48,20 @@ class TransitScene implements StageView {
     const avenue = new THREE.Group();
     for (let i = 0; i < 90; i++) {
       const side = i % 2 ? 1 : -1;
-      const h = 30 + r() * 80;
+      // Towers stand on the streets 60 below the flight path; their tops stay where they were.
+      const top = (30 + r() * 80) * 0.2 + r() * 6;
+      const h = top + 60;
       const w = 4 + r() * 8;
       const t = tower(i * 13 + 7, h, w);
-      t.position.set(-60 + i * 4.5 + r() * 6, -h * 0.8 + r() * 6, side * (22 + r() * 70));
+      t.position.set(-60 + i * 4.5 + r() * 6, -60, side * (22 + r() * 70));
       avenue.add(t);
     }
     // Ninety towers become a few draw calls: one per facade style and trim.
     s.add(freeze(avenue, false));
+    this.streets = streets(new THREE.Vector3(140, 0, 0), 640, -60, 120, 9);
+    s.add(this.streets.group);
+    this.rainFx = rain(new THREE.Vector3(0, -4, 0), 1800, [60, 30, 40]);
+    s.add(this.rainFx.mesh);
     const cl = clouds(60, 260, -10, 12);
     cl.position.x = 100;
     s.add(cl);
@@ -94,6 +104,9 @@ class TransitScene implements StageView {
     this.ship.ring.rotation.z += dt * 0.4;
     for (const f of this.figures) f.mixer.update(dt);
     this.traffic.update(dt);
+    this.streets.update(dt);
+    this.rainFx.update(now);
+    this.rainFx.mesh.position.x = x;
     for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.3 + i) * 0.5;
     const sun = this.sun;
     sun.position.set(x + 40, 30, 60);
