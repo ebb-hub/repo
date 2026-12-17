@@ -487,7 +487,8 @@ export function propsForWeapon(weapon: string, fallback: PropId[], shield?: bool
   const off: PropId[] = [...fallback.filter((p) => /Offhand|Spellbook/.test(p)), ...(shield ? [fallback.find((p) => /Shield/.test(p)) ?? 'Round_Shield'] : [])];
   const main = (): PropId | null => {
     if (/unarmed|fist/.test(w)) return null;
-    if (/longbow|shortbow|\bbow\b/.test(w)) return 'Longbow';
+    if (/shortbow/.test(w)) return 'Shortbow';
+    if (/longbow|\bbow\b/.test(w)) return 'Longbow';
     if (/pepperbox|pistol|revolver/.test(w)) return 'Pistol';
     if (/rifle|musket|thunder cannon|long gun/.test(w)) return 'Rifle';
     if (/crossbow|arbalest|cannon/.test(w)) return /hand/.test(w) ? '1H_Crossbow' : '2H_Crossbow';
@@ -500,7 +501,8 @@ export function propsForWeapon(weapon: string, fallback: PropId[], shield?: bool
     if (/great.?sword/.test(w)) return '2H_Sword';
     if (/warhammer|maul|hammer/.test(w)) return 'Warhammer';
     if (/mace|morningstar|club/.test(w)) return 'Mace';
-    if (/javelin|dart|bomb/.test(w)) return 'Throwable';
+    if (/javelin/.test(w)) return 'Javelin';
+    if (/dart|bomb/.test(w)) return 'Throwable';
     if (/axe/.test(w)) return '1H_Axe';
     if (/rapier/.test(w)) return 'Rapier';
     if (/dagger|knife/.test(w)) return 'Knife';
@@ -508,7 +510,7 @@ export function propsForWeapon(weapon: string, fallback: PropId[], shield?: bool
     return fallback.find((p) => !off.includes(p)) ?? null;
   };
   const m = main();
-  const twoHanded = m === '2H_Crossbow' || m === 'Rifle' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Warhammer' || m === 'Katana';
+  const twoHanded = m === '2H_Crossbow' || m === 'Rifle' || m === '2H_Staff' || m === '2H_Sword' || m === '2H_Axe' || m === 'Glaive' || m === 'Longbow' || m === 'Shortbow' || m === 'Warhammer' || m === 'Katana';
   return [...(m ? [m] : []), ...(twoHanded && !shield ? [] : off)];
 }
 

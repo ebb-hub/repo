@@ -16,9 +16,9 @@ export class ItemView {
   private figure: Figure | null = null;
   private clock = new THREE.Clock();
   private raf = 0;
-  private yaw = 0.6;
+  yaw = 0.6;
   private drag: number | null = null;
-  private idleSpin = true;
+  idleSpin = true;
 
   constructor(private host: HTMLElement, item: ItemDef) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -74,6 +74,7 @@ export class ItemView {
     el.addEventListener('pointerup', () => (this.drag = null));
     this.resize();
     this.loop();
+    if (import.meta.env.DEV) (window as unknown as { __itemView: ItemView }).__itemView = this;
   }
 
   private build(item: ItemDef): THREE.Object3D {
@@ -104,9 +105,11 @@ export class ItemView {
     }
     const prop = buildProp(id);
     // Blades lie along +X: stand them upright, point up. Guns lie along +Y already.
-    if (item.slot === 'weapon' && !/Crossbow|Pistol|Rifle/.test(id)) prop.rotation.z = Math.PI / 2 - 0.62;
+    // Bows bend toward the string: turn that bend into the picture so the curve shows.
+    if (/bow$/.test(id)) prop.rotation.set(Math.PI / 2, 0, Math.PI / 2 - 0.62, 'ZYX');
+    else if (item.slot === 'weapon' && !/Crossbow|Pistol|Rifle/.test(id)) prop.rotation.z = Math.PI / 2 - 0.62;
     // Guns lean the same way, muzzle up.
-    else if (item.slot === 'weapon') prop.rotation.z = -0.62;
+    else if (item.slot === 'weapon') prop.rotation.set(-0.45, 0, -0.62);
     if (item.slot === 'shield') prop.rotation.x = -Math.PI / 2;
     g.add(prop);
     return g;
@@ -132,6 +135,8 @@ export class ItemView {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.renderer.dispose();
+    // Free the WebGL context now: browsers cap how many a page may hold.
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

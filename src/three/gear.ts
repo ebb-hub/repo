@@ -13,7 +13,7 @@ export const PROPS = [
   '1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Rapier', 'Badge_Shield', 'Round_Shield', 'Spike_Shield', 'Rectangle_Shield',
   '1H_Axe', '2H_Axe', '1H_Axe_Offhand', 'Barbarian_Round_Shield', 'Mace', 'Warhammer', 'Glaive', 'Mug',
   'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife', 'Knife_Offhand', '1H_Crossbow', '1H_Crossbow_Offhand', '2H_Crossbow', 'Pistol', 'Pistol_Offhand', 'Rifle', 'Longbow', 'Throwable',
-  'Katana', 'Wakizashi',
+  'Katana', 'Wakizashi', 'Shortbow', 'Javelin',
 ] as const;
 export type PropId = (typeof PROPS)[number];
 
@@ -217,28 +217,137 @@ function firearm(rifle: boolean): Part[] {
 }
 
 function crossbow(big: boolean): Part[] {
-  // Crossbows sit in a pistol grip: the stock runs along the fingers (+Y) rather than out of the thumb.
+  // Crossbows sit in a pistol grip: the stock runs along the fingers (+Y), its top toward +Z.
   const L = big ? 0.62 : 0.4;
+  const top = 0.045;
+  const prodY = L - (big ? 0.1 : 0.07);
+  const span = big ? 0.3 : 0.2;
+  const nutY = big ? 0.2 : 0.12;
+  const pt = (x: number, y: number) => new THREE.Vector3(x, y, top + 0.004);
   const parts: Part[] = [
-    [box(0.045, L, 0.05, 0, L / 2 - 0.08, 0.02), darkWood()],
-    [box(0.04, 0.12, 0.04, 0, -0.02, -0.03).rotateX(0.5), darkWood()],
-    [box(big ? 0.62 : 0.42, 0.03, 0.025, 0, L - 0.12, 0.03), steel()],
-    [box(0.012, big ? 0.6 : 0.4, 0.006, 0, L - 0.16, 0.06).rotateZ(Math.PI / 2).translate(0, 0, 0), string()],
-    [box(0.025, 0.05, 0.03, 0, L - 0.06, 0.06), brass()],
+    // Stock, with a groove of darker steel along its top where the bolt rides.
+    [box(0.046, L + 0.08, 0.05, 0, L / 2 - 0.08, 0.02), darkWood()],
+    [box(0.012, L - nutY, 0.006, 0, (L + nutY) / 2, top + 0.0), darkSteel()],
+    // Pistol grip and trigger.
+    [box(0.04, 0.12, 0.045, 0, -0.03, -0.035).rotateX(0.5), darkWood()],
+    [box(0.008, 0.05, 0.03, 0, 0.03, -0.03).rotateX(-0.3).translate(0, 0, -0.005), brass()],
+    // The nut that holds the drawn string.
+    [box(0.03, 0.03, 0.03, 0, nutY, top + 0.01), brass()],
+    // Bow arms: a steel prod swept back toward the shooter at the tips.
+    [new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(pt(-span, prodY - (big ? 0.09 : 0.06)), pt(0, prodY + 0.03), pt(span, prodY - (big ? 0.09 : 0.06))), 16, big ? 0.014 : 0.011, 6), steel()],
+    [box(0.05, 0.03, 0.04, 0, prodY, top - 0.004), brass()],
   ];
-  // Arms bend back a little at the tips.
-  const tip = big ? 0.31 : 0.21;
-  parts.push([box(0.06, 0.025, 0.025, tip, L - 0.15, 0.03, 0.4), steel()], [box(0.06, 0.025, 0.025, -tip, L - 0.15, 0.03, -0.4), steel()]);
+  // The string runs from each arm tip back to the nut: drawn and ready.
+  for (const sx of [-1, 1]) {
+    const tip = pt(sx * span, prodY - (big ? 0.09 : 0.06));
+    const nut = pt(0, nutY);
+    const len = tip.distanceTo(nut);
+    const g = new THREE.CylinderGeometry(0.0028, 0.0028, len, 4);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(nut).normalize()));
+    g.translate((tip.x + nut.x) / 2, (tip.y + nut.y) / 2, (tip.z + nut.z) / 2 + 0.006);
+    parts.push([g, string()]);
+    parts.push([new THREE.SphereGeometry(0.012, 6, 4).translate(tip.x, tip.y, tip.z), brass()]);
+  }
+  // The bolt, seated in the groove from the nut past the prod, with a steel head and fletching.
+  const boltLen = L - nutY + 0.06;
+  const zb = top + 0.012;
+  parts.push([new THREE.CylinderGeometry(0.006, 0.006, boltLen, 6).translate(0, nutY + boltLen / 2, zb), wood()]);
+  parts.push([new THREE.ConeGeometry(0.013, 0.05, 4).translate(0, nutY + boltLen + 0.022, zb), steel()]);
+  for (const r of [0, Math.PI / 2]) parts.push([box(0.022, 0.05, 0.002).rotateY(r).translate(0, nutY + 0.04, zb), cloth(0xb03030)]);
+  if (big) {
+    // A foot stirrup at the front for cocking it, like a heavy arbalest.
+    parts.push([new THREE.TorusGeometry(0.05, 0.007, 5, 14, Math.PI).rotateZ(Math.PI).translate(0, L + 0.0, 0.0).rotateX(0).translate(0, 0.02, 0.02), darkSteel()]);
+    // A shoulder butt.
+    parts.push([box(0.05, 0.14, 0.07, 0, -0.16, 0.0).rotateX(0.15), darkWood()]);
+  }
   return parts;
 }
 
+/** A plain longbow: tall, a single gentle curve of dark yew. */
 function longbow(): Part[] {
   // Held upright: the bow stave runs along the fist (X), the string sits toward the archer.
-  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-0.75, 0, 0.12), new THREE.Vector3(0, 0, -0.16), new THREE.Vector3(0.75, 0, 0.12));
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-0.85, 0, 0.12), new THREE.Vector3(0, 0, -0.16), new THREE.Vector3(0.85, 0, 0.12));
   return [
-    [new THREE.TubeGeometry(curve, 20, 0.016, 6), darkWood()],
+    [new THREE.TubeGeometry(curve, 24, 0.018, 6), mat('yew', () => new THREE.MeshStandardMaterial({ color: 0x7a4a26, roughness: 0.6 }))],
     [rod(0.022, 0.14, 0), leather()],
-    [new THREE.CylinderGeometry(0.003, 0.003, 1.5, 4).rotateZ(Math.PI / 2).translate(0, 0, 0.12), string()],
+    [new THREE.SphereGeometry(0.014, 6, 4).translate(0.85, 0, 0.12), brass()],
+    [new THREE.SphereGeometry(0.014, 6, 4).translate(-0.85, 0, 0.12), brass()],
+    [new THREE.CylinderGeometry(0.003, 0.003, 1.7, 4).rotateZ(Math.PI / 2).translate(0, 0, 0.12), string()],
+  ];
+}
+
+/** A short recurve: half the height, pale wood, tips that curl forward, brass-capped. */
+function shortbow(): Part[] {
+  const limb = (sx: number) => new THREE.CubicBezierCurve3(
+    new THREE.Vector3(sx * 0.06, 0, -0.03),
+    new THREE.Vector3(sx * 0.3, 0, -0.14),
+    new THREE.Vector3(sx * 0.48, 0, 0.02),
+    new THREE.Vector3(sx * 0.52, 0, -0.06),
+  );
+  return [
+    [new THREE.TubeGeometry(limb(1), 16, 0.014, 6), wood()],
+    [new THREE.TubeGeometry(limb(-1), 16, 0.014, 6), wood()],
+    [rod(0.022, 0.13, 0), cloth(0x7a2a1a)],
+    [new THREE.SphereGeometry(0.012, 6, 4).translate(0.52, 0, -0.06), brass()],
+    [new THREE.SphereGeometry(0.012, 6, 4).translate(-0.52, 0, -0.06), brass()],
+    [new THREE.CylinderGeometry(0.003, 0.003, 0.94, 4).rotateZ(Math.PI / 2).translate(0, 0, 0.0), string()],
+  ];
+}
+
+/** A greataxe: long haft, a double crescent head with dark cheeks and bright edges, a spike on top. */
+function greataxe(): Part[] {
+  const head = 1.12;
+  const blade = (sy: number, inset: number) => {
+    const s = new THREE.Shape();
+    const k = inset;
+    const P = (x: number, y: number): [number, number] => [head + (x - head) * k, (0.15 + (y - 0.15) * k) * sy];
+    const m = (x: number, y: number) => s.moveTo(...P(x, y));
+    const l = (x: number, y: number) => s.lineTo(...P(x, y));
+    const q = (cx: number, cy: number, x: number, y: number) => s.quadraticCurveTo(...P(cx, cy), ...P(x, y));
+    m(head - 0.06, 0.035);
+    l(head + 0.06, 0.035);
+    q(head + 0.1, 0.14, head + 0.2, 0.27);
+    q(head + 0.02, 0.33, head - 0.2, 0.25);
+    q(head - 0.11, 0.14, head - 0.06, 0.035);
+    if (sy < 0) {
+      // Mirrored shapes wind the other way; flip so faces still point out.
+      const pts = s.getPoints(12).reverse();
+      return new THREE.Shape(pts);
+    }
+    return s;
+  };
+  const ext = (sh: THREE.Shape, depth: number) => new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.006, bevelSegments: 1 }).translate(0, 0, -depth / 2);
+  const parts: Part[] = [
+    [rod(0.018, 1.36, 0.46), darkWood()],
+    // Steel ferrules along the haft and a pommel cap.
+    [new THREE.CylinderGeometry(0.024, 0.024, 0.05, 10).rotateZ(Math.PI / 2).translate(-0.2, 0, 0), darkSteel()],
+    [new THREE.CylinderGeometry(0.021, 0.021, 0.02, 10).rotateZ(Math.PI / 2).translate(-0.12, 0, 0), darkSteel()],
+    [new THREE.CylinderGeometry(0.021, 0.021, 0.02, 10).rotateZ(Math.PI / 2).translate(0.86, 0, 0), darkSteel()],
+    // The socket and the spike on top.
+    [new THREE.CylinderGeometry(0.03, 0.03, 0.2, 10).rotateZ(Math.PI / 2).translate(head, 0, 0), steel()],
+    [new THREE.CylinderGeometry(0.036, 0.036, 0.025, 10).rotateZ(Math.PI / 2).translate(head - 0.1, 0, 0), brass()],
+    [new THREE.CylinderGeometry(0.036, 0.036, 0.025, 10).rotateZ(Math.PI / 2).translate(head + 0.1, 0, 0), brass()],
+    [new THREE.ConeGeometry(0.026, 0.12, 4).rotateZ(-Math.PI / 2).translate(head + 0.17, 0, 0), steel()],
+  ];
+  for (const sy of [1, -1]) {
+    parts.push([ext(blade(sy, 1), 0.012), steel()]);
+    // The dark cheek of the blade, proud of the steel on both faces.
+    parts.push([ext(blade(sy, 0.72), 0.022), darkSteel()]);
+  }
+  return parts;
+}
+
+/** A javelin: a slim ash shaft with binding rings and a long leaf-shaped head. */
+function javelin(): Part[] {
+  return [
+    [rod(0.011, 1.12, 0.22, 8), wood()],
+    [new THREE.CylinderGeometry(0.015, 0.015, 0.03, 8).rotateZ(Math.PI / 2).translate(-0.12, 0, 0), darkSteel()],
+    [new THREE.CylinderGeometry(0.015, 0.015, 0.03, 8).rotateZ(Math.PI / 2).translate(0.2, 0, 0), darkSteel()],
+    [new THREE.CylinderGeometry(0.013, 0.01, 0.05, 8).rotateZ(Math.PI / 2).translate(-0.34, 0, 0), darkSteel()],
+    [new THREE.CylinderGeometry(0.012, 0.016, 0.06, 8).rotateZ(Math.PI / 2).translate(0.8, 0, 0), steel()],
+    [blade(0.82, 1.08, 0.05, 0.008, 0.16), steel()],
+    // A raised midrib down the head.
+    [box(0.18, 0.008, 0.016, 0.92), darkSteel()],
   ];
 }
 
@@ -253,7 +362,7 @@ const builders: Record<PropId, () => Part[]> = {
   Knife_Offhand: () => [...grip(0.09, false), ...guard(0.05, 0.08), [blade(0.06, 0.34, 0.035, 0.008, 0.06), steel()]],
   '1H_Axe': () => axe(0.62, false),
   '1H_Axe_Offhand': () => axe(0.55, false),
-  '2H_Axe': () => axe(1.1, true),
+  '2H_Axe': greataxe,
   Mace: () => [[rod(0.016, 0.55, 0.15), darkWood()], [new THREE.IcosahedronGeometry(0.06, 0).translate(0.45, 0, 0), steel()], [box(0.1, 0.03, 0.14, 0.45), steel()], [box(0.1, 0.14, 0.03, 0.45), steel()]],
   Warhammer: () => [[rod(0.018, 0.85, 0.28), wood()], [box(0.09, 0.22, 0.08, 0.65), steel()], [box(0.05, 0.05, 0.1, 0.65, 0.12), brass()]],
   Glaive: () => [[rod(0.017, 1.6, 0.35), darkWood()], [blade(1.12, 1.6, 0.09, 0.012, 0.18), steel()], [box(0.04, 0.12, 0.05, 1.12), brass()]],
@@ -269,6 +378,8 @@ const builders: Record<PropId, () => Part[]> = {
   Pistol_Offhand: () => firearm(false),
   Rifle: () => firearm(true),
   Longbow: longbow,
+  Shortbow: shortbow,
+  Javelin: javelin,
   Throwable: () => [[new THREE.SphereGeometry(0.045, 10, 8).translate(0.04, 0, 0), darkSteel()], [box(0.02, 0.02, 0.03, 0.09), brass()]],
   Badge_Shield: () => shield('badge'),
   Round_Shield: () => shield('round'),
@@ -294,10 +405,10 @@ export function propMount(id: PropId): { bone: string; pos: [number, number, num
   if (/Shield/.test(id)) return { bone: 'lowerarm_l', pos: [0.0, 0.16, -0.08], rot: [Math.PI / 2, 0, 0] };
   if (/(Crossbow|Pistol)_Offhand/.test(id)) return { bone: 'hand_l', pos: [0, 0.05, -0.04], rot: [0, 0, 0] };
   if (/Crossbow|Pistol|Rifle/.test(id)) return { bone: 'hand_r', pos: [0, 0.05, -0.04], rot: [0, 0, 0] };
-  if (id === 'Longbow') return { bone: 'hand_l', pos: [0, 0.08, 0], rot: [0, Math.PI, 0] };
+  if (id === 'Longbow' || id === 'Shortbow') return { bone: 'hand_l', pos: [0, 0.08, 0], rot: [0, Math.PI, 0] };
   if (/Spellbook/.test(id)) return { bone: 'hand_l', pos: [0, 0.1, -0.03], rot: [0, Math.PI, 0] };
   // Staves and polearms stand upright through the fist, like a walking staff, rather than out of the thumb.
-  if (id === '2H_Staff' || id === 'Glaive' || id === '2H_Axe' || id === 'Warhammer' || id === '2H_Sword') return { bone: 'hand_r', pos: [0, 0.085, 0.015], rot: [0, 0, -Math.PI / 2] };
+  if (id === '2H_Staff' || id === 'Glaive' || id === 'Javelin' || id === '2H_Axe' || id === 'Warhammer' || id === '2H_Sword') return { bone: 'hand_r', pos: [0, 0.085, 0.015], rot: [0, 0, -Math.PI / 2] };
   return off ? { bone: 'hand_l', pos: [0, 0.085, 0.015], rot: [0, Math.PI, 0] } : { bone: 'hand_r', pos: [0, 0.085, 0.015], rot: [0, 0, 0] };
 }
 

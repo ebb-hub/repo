@@ -63,6 +63,8 @@ const HOLDS: Partial<Record<PropId, Omit<Hold, 'hand'>>> = {
   Warhammer: blade({ at: [0.17, 0.0, 0.14], dir: [-0.3, 0.5, -1], up: [0, 1, 0] }),
   // Spears and staves stand upright at the side, butt toward the ground.
   Glaive: blade({ at: [0.3, -0.2, 0.16], dir: [0, 1, 0.07], up: [0, 0, 1] }),
+  // A javelin rides upright at the side like a short spear until it is thrown.
+  Javelin: blade({ at: [0.3, -0.2, 0.16], dir: [0, 1, 0.07], up: [0, 0, 1] }),
   '2H_Staff': blade({ at: [0.3, -0.16, 0.16], dir: [0.02, 1, 0.06], up: [0, 0, 1] }),
   '1H_Wand': blade({ at: [0.22, -0.3, 0.3], dir: [0.05, -0.3, 1], up: [0, 1, 0] }),
   // Long guns: carried across the body at the low ready, shouldered to shoot.
@@ -84,6 +86,7 @@ const OFFHAND: Partial<Record<PropId, Omit<Hold, 'hand'>>> = {
   // A bow is held in the left hand: lowered and upright at rest, at full draw to shoot.
   Longbow: { axis: X, side: [0, 0, -1], idle: { at: [-0.26, -0.3, 0.2], dir: [0.15, 1, 0.25], up: [0, 0, 1] }, aim: { at: [-0.05, 0.12, 0.58], dir: [0.12, 1, 0], up: [0, 0, 1] } },
 };
+OFFHAND.Shortbow = OFFHAND.Longbow;
 
 // Shields face out along +Y with their top toward -Z: carried before the body, face forward.
 const SHIELD: Omit<Hold, 'hand'> = { axis: Y, side: [0, 0, -1], idle: { at: [0, 0, 0], dir: [-0.25, 0.05, 1], up: [0, 1, 0] }, strapped: true };
