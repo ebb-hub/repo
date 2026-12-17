@@ -4,6 +4,7 @@ import type { MapDef } from '../data/maps';
 import { STATUSES } from '../data/statuses';
 import { PARTS } from '../data/bodyparts';
 import { armorClass, toHitBonus } from './d20';
+import { UNDEAD_DEFENSE, damageTypeOf } from '../data/damage';
 import { CARDINALS, EIGHT_DIRS, Grid, chebyshev, dist, key, samePos } from './grid';
 import type {
   AbilityDef,
@@ -13,6 +14,7 @@ import type {
   Effect,
   HitChance,
   D20Roll,
+  DamageType,
   PassiveFlag,
   Pos,
   StatusId,
@@ -50,6 +52,7 @@ interface AttackOpts {
   crit?: number;
   autoHit?: boolean;
   status?: [StatusId, number];
+  dtype?: DamageType;
   from?: Pos;
   /** Aimed shot: the body part targeted (ranged attacks only). */
   part?: BodyPart;
@@ -124,7 +127,8 @@ export class Battle {
       const spots = parsed.podSpawns[podIndex] ?? [];
       types.forEach((type, i) => {
         const t = ENEMIES[type];
-        if (t && spots[i]) this.spawn(t, spots[i], 'enemy', podIndex + 1);
+        const at = t && spots[i] ? this.fitNear(t, spots[i]) : null;
+        if (t && at) this.spawn(t, at, 'enemy', podIndex + 1);
       });
     });
     this.startPhase('player');
@@ -174,12 +178,55 @@ export class Battle {
     return this.units.filter((u) => !u.dead && (!team || u.team === team));
   }
 
-  unitAt(p: Pos): Unit | undefined {
-    return this.units.find((u) => !u.dead && samePos(u.pos, p));
+  /** Large monsters fill a 2x2 square, anchored at their top-left tile. */
+  size(u: Unit | UnitTemplate): number {
+    return ('template' in u ? u.template : u).size ?? 1;
   }
 
-  isFree(p: Pos): boolean {
-    return this.grid.isWalkable(p) && !this.unitAt(p);
+  footprint(u: Unit | UnitTemplate, at: Pos = 'pos' in u ? u.pos : { x: 0, y: 0 }): Pos[] {
+    const n = this.size(u);
+    const out: Pos[] = [];
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) out.push({ x: at.x + dx, y: at.y + dy });
+    return out;
+  }
+
+  unitAt(p: Pos): Unit | undefined {
+    return this.units.find((u) => !u.dead && (samePos(u.pos, p) || (this.size(u) > 1 && p.x >= u.pos.x && p.y >= u.pos.y && p.x < u.pos.x + this.size(u) && p.y < u.pos.y + this.size(u))));
+  }
+
+  isFree(p: Pos, ignore?: Unit): boolean {
+    if (!this.grid.isWalkable(p)) return false;
+    const who = this.unitAt(p);
+    return !who || who === ignore;
+  }
+
+  /** True when the unit's whole footprint would fit with its anchor at `at`. */
+  fits(u: Unit | UnitTemplate, at: Pos): boolean {
+    return this.footprint(u, at).every((p) => this.isFree(p, 'pos' in u ? u : undefined));
+  }
+
+  /** The nearest anchor to `p` where a unit of this size fits, searching outward a few tiles. */
+  fitNear(t: UnitTemplate, p: Pos): Pos | null {
+    for (let r = 0; r <= 4; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const q = { x: p.x + dx, y: p.y + dy };
+          if (this.fits(t, q)) return q;
+        }
+    return null;
+  }
+
+  /** The tile of a unit's footprint closest to a point. */
+  nearestTile(u: Unit, from: Pos): Pos {
+    let best = u.pos;
+    for (const p of this.footprint(u)) if (chebyshev(p, from) < chebyshev(best, from) || (chebyshev(p, from) === chebyshev(best, from) && dist(p, from) < dist(best, from))) best = p;
+    return best;
+  }
+
+  /** Seeing any part of a Large monster is enough to target it. */
+  canSeeUnit(viewer: Unit, t: Unit, from: Pos = viewer.pos): boolean {
+    return this.footprint(t).some((p) => this.canSee(viewer, p, from));
   }
 
   hasStatus(u: Unit, id: StatusId): boolean {
@@ -244,11 +291,13 @@ export class Battle {
       const cur = open.shift()!;
       for (const d of EIGHT_DIRS) {
         const next = { x: cur.pos.x + d.x, y: cur.pos.y + d.y };
-        if (!this.isFree(next)) continue;
+        if (!this.fits(u, next)) continue;
         const diagonal = d.x !== 0 && d.y !== 0;
         if (diagonal) {
-          if (!this.grid.isWalkable({ x: cur.pos.x + d.x, y: cur.pos.y })) continue;
-          if (!this.grid.isWalkable({ x: cur.pos.x, y: cur.pos.y + d.y })) continue;
+          const side1 = { x: cur.pos.x + d.x, y: cur.pos.y };
+          const side2 = { x: cur.pos.x, y: cur.pos.y + d.y };
+          if (!this.footprint(u, side1).every((p) => this.grid.isWalkable(p))) continue;
+          if (!this.footprint(u, side2).every((p) => this.grid.isWalkable(p))) continue;
         }
         const cost = cur.cost + (diagonal ? 1.5 : 1);
         if (cost > maxCost) continue;
@@ -359,7 +408,9 @@ export class Battle {
     const armour = (label: string, v: number) => {
       if (v) acParts.push([label, v]);
     };
-    let cover: 0 | 1 | 2 = this.grid.coverAgainst(tgt.pos, from);
+    const aimAt = this.nearestTile(tgt, from);
+    // Large monsters are too big to hide behind anything.
+    let cover: 0 | 1 | 2 = this.size(tgt) > 1 ? 0 : this.grid.coverAgainst(tgt.pos, from);
     plus('Ability', opts.aim ?? 0);
     const part = !opts.melee && opts.part && opts.part !== 'torso' ? PARTS[opts.part] : null;
     if (part) plus(`${part.name} shot`, part.aim);
@@ -373,7 +424,8 @@ export class Battle {
     } else {
       if (cover === 2) armour('Full cover', 5);
       if (cover === 1) armour('Half cover', 2);
-      const dd = dist(from, tgt.pos);
+      const dd = dist(from, aimAt);
+      if (this.size(tgt) > 1) plus('Large target', 10);
       if (dd <= 2) plus('Close range', 10);
       else if (dd > w.range && !this.hasFlag(att, 'sharpshooter')) {
         adv -= 1;
@@ -392,7 +444,7 @@ export class Battle {
     const bonus = bonusParts.reduce((n, [, v]) => n + v, 0);
     const ac = Math.max(1, acParts.reduce((n, [, v]) => n + v, 0));
     const a = Math.max(-1, Math.min(1, adv)) as -1 | 0 | 1;
-    const flanked = !opts.melee && cover === 0;
+    const flanked = !opts.melee && cover === 0 && this.size(tgt) === 1;
     const critPct = w.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit') + (part?.crit ?? 0);
     // Every 10% of crit widens the crit range by one, down to 15.
     const critOn = Math.max(15, Math.min(20, 20 - Math.round(Math.max(0, critPct) / 10)));
@@ -418,6 +470,32 @@ export class Battle {
     return { dice, natural, bonus: check.bonus, ac: check.ac, adv: check.adv, auto: check.auto };
   }
 
+  /** The damage type of a unit's weapon: tagged on the profile, or read off the weapon's name. */
+  damageType(att: Unit, melee = false): DamageType {
+    const w = this.profile(att, melee) as { dtype?: DamageType; name?: string };
+    return w.dtype ?? damageTypeOf(melee && att.template.melee ? att.template.melee.name : att.template.weapon);
+  }
+
+  /** A target's resistances, immunities and vulnerabilities (undead get D&D's usual ones). */
+  defenses(t: Unit): { resist: DamageType[]; vulnerable: DamageType[]; immune: DamageType[] } {
+    const tt = t.template;
+    const base = tt.undead ? UNDEAD_DEFENSE : { resist: [], vulnerable: [], immune: [] };
+    return {
+      resist: tt.resist ?? base.resist,
+      vulnerable: tt.vulnerable ?? base.vulnerable,
+      immune: tt.immune ?? base.immune,
+    };
+  }
+
+  /** Halved when resisted, doubled when vulnerable, nothing when immune. */
+  typedDamage(t: Unit, amount: number, dtype: DamageType): { damage: number; note?: 'vulnerable' | 'resisted' | 'immune' } {
+    const d = this.defenses(t);
+    if (d.immune.includes(dtype)) return { damage: 0, note: 'immune' };
+    if (d.resist.includes(dtype)) return { damage: Math.max(1, Math.floor(amount / 2)), note: 'resisted' };
+    if (d.vulnerable.includes(dtype)) return { damage: amount * 2, note: 'vulnerable' };
+    return { damage: amount };
+  }
+
   rollDamage(att: Unit, bonus = 0, melee = false): number {
     const [lo, hi] = this.profile(att, melee).damage;
     const base = lo + Math.floor(this.rng() * (hi - lo + 1));
@@ -433,7 +511,7 @@ export class Battle {
 
   applyStatus(u: Unit, id: StatusId, turns: number): BattleEvent[] {
     if (u.dead) return [];
-    if ((id === 'bound' || id === 'stunned') && this.hasFlag(u, 'unstoppable')) {
+    if (u.template.immuneStatus?.includes(id) || ((id === 'bound' || id === 'stunned') && this.hasFlag(u, 'unstoppable'))) {
       return [{ type: 'status', unit: u.id, text: 'Resisted' }];
     }
     u.statuses = u.statuses.filter((s) => s.id !== id);
@@ -476,12 +554,17 @@ export class Battle {
     const roll = this.rollD20(hc.d20);
     const hit = roll.auto || roll.natural === 20 || (roll.natural !== 1 && roll.natural + roll.bonus >= roll.ac);
     const crit = hit && roll.natural >= hc.d20.critOn;
+    const dtype = opts.dtype ?? this.damageType(att, opts.melee);
+    let note: 'vulnerable' | 'resisted' | 'immune' | undefined;
     let damage = 0;
     let after = { hpAfter: tgt.hp, shieldAfter: tgt.shield };
     const extra: BattleEvent[] = [];
     if (hit) {
       const sneak = this.hasFlag(att, 'sneak_attack') && (hc.flanked || (opts.melee && this.grid.coverAgainst(tgt.pos, att.pos) === 0)) ? 3 : 0;
       damage = this.rollDamage(att, (opts.damage ?? 0) + sneak, opts.melee) + (crit ? 2 : 0);
+      const typed = this.typedDamage(tgt, damage, dtype);
+      damage = typed.damage;
+      note = typed.note;
       after = this.applyDamage(tgt, damage);
       if (this.hasFlag(att, 'lifesteal') && att.hp < att.maxHp) {
         att.hp += 1;
@@ -506,12 +589,14 @@ export class Battle {
         reaction: !!opts.reaction,
         melee: !!opts.melee,
         roll,
+        dtype,
+        note,
         ...after,
       },
       {
         type: 'log',
         text: `${att.name} ${roll.auto ? 'never misses' : `rolls ${roll.natural}${roll.bonus >= 0 ? '+' : ''}${roll.bonus} vs AC ${roll.ac}`}: ${
-          hit ? `${crit ? 'CRITS' : 'hits'} ${tgt.name} for ${damage}.` : `misses ${tgt.name}.`
+          hit ? `${crit ? 'CRITS' : 'hits'} ${tgt.name} for ${damage} ${dtype}${note ? ` (${note})` : ''}.` : `misses ${tgt.name}.`
         }`,
       },
       ...extra,
@@ -547,9 +632,21 @@ export class Battle {
 
   /** True when the target stands within melee reach of a unit at `from`. */
   inReach(u: Unit, tgt: Unit, from: Pos = u.pos): boolean {
-    const d = chebyshev(from, tgt.pos);
+    // Measured between the closest tiles of the two footprints, so Large monsters reach and are reached.
+    let d = Infinity;
+    let a = from;
+    let b = tgt.pos;
+    for (const p of this.footprint(u, from))
+      for (const q of this.footprint(tgt)) {
+        const c = chebyshev(p, q);
+        if (c < d) {
+          d = c;
+          a = p;
+          b = q;
+        }
+      }
     if (d < 1 || d > this.reach(u)) return false;
-    return d === 1 || this.grid.lineOfSight(from, tgt.pos);
+    return d === 1 || this.grid.lineOfSight(a, b);
   }
 
   /** Melee needs the target within reach: you must close the distance with a move first. */
@@ -638,8 +735,8 @@ export class Battle {
       case 'enemy': {
         if (attacks.some((a) => a.adjacent)) return foes.filter((f) => this.inReach(u, f));
         if (attacks.some((a) => a.melee)) return foes.filter((f) => this.strikePlan(u, f) !== null);
-        if (attacks.length) return foes.filter((f) => this.canSee(u, f.pos));
-        return foes.filter((f) => dist(u.pos, f.pos) <= (def.range ?? 9) && this.canSee(u, f.pos));
+        if (attacks.length) return foes.filter((f) => this.canSeeUnit(u, f));
+        return foes.filter((f) => dist(u.pos, this.nearestTile(f, u.pos)) <= (def.range ?? 9) && this.canSeeUnit(u, f));
       }
       case 'ally': {
         const healOnly = def.effects.every((e) => e.kind === 'heal');
@@ -743,7 +840,7 @@ export class Battle {
             if (u.dead || tUnit.dead) break;
           }
           const dmg = (e.damage ?? 0) < 0 && id === 'offhand' && this.hasFlag(u, 'dual_wielder') ? 0 : e.damage;
-          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status, part: e.melee ? undefined : part }));
+          events.push(...this.resolveAttack(u, tUnit, { melee: e.melee, aim: e.aim, damage: dmg, crit: e.crit, autoHit: e.autoHit, status: e.status, dtype: e.dtype, part: e.melee ? undefined : part }));
           break;
         }
         case 'blast':
@@ -830,16 +927,16 @@ export class Battle {
           events.push({ type: 'tile', pos: p, tile: 'floor' });
         }
         const victim = this.unitAt(p);
-        if (victim && (e.friendlyFire || victim.team !== caster.team)) hurt.push(victim);
+        if (victim && !hurt.includes(victim) && (e.friendlyFire || victim.team !== caster.team)) hurt.push(victim);
       }
     }
     events.push({ type: 'log', text: `${caster.name} uses ${def.name}!` });
     for (const v of hurt) {
       const [lo, hi] = e.damage;
       if (hi > 0) {
-        const dmg = lo + Math.floor(this.rng() * (hi - lo + 1));
-        const after = this.applyDamage(v, dmg);
-        events.push({ type: 'damage', unit: v.id, damage: dmg, ...after });
+        const typed = this.typedDamage(v, lo + Math.floor(this.rng() * (hi - lo + 1)), e.dtype ?? 'fire');
+        const after = this.applyDamage(v, typed.damage);
+        events.push({ type: 'damage', unit: v.id, damage: typed.damage, note: typed.note, ...after });
       }
       if (e.status && v.hp > 0) events.push(...this.applyStatus(v, ...e.status));
       events.push(...this.afterDamage(v, caster));

@@ -236,11 +236,83 @@ export const SUMMONS: Record<string, UnitTemplate> = {
  * Each faction's forces by tier: rank and file, elites, and one champion that leads the
  * toughest pod later in the campaign.
  */
-export const ROSTER: Record<Faction, { rank: string[]; elite: string[]; champion: string[] }> = {
-  claw: { rank: ['claw_trooper', 'claw_ghoul', 'claw_trooper'], elite: ['claw_necromancer', 'claw_knight', 'claw_deadeye', 'claw_vampire'], champion: ['claw_bone_knight'] },
-  dragonbelow: { rank: ['cultist', 'cult_thrall', 'dolgrim'], elite: ['cult_priest', 'dolgaunt', 'symbiont_warrior', 'gibbering_mouther'], champion: ['daelkyr_halfblood'] },
-  pureflame: { rank: ['pf_zealot', 'pf_archer', 'pf_acolyte'], elite: ['pf_inquisitor', 'pf_crusader', 'pf_exorcist'], champion: ['pf_avenger'] },
-  aurum: { rank: ['aurum_guard', 'aurum_thug', 'aurum_guard'], elite: ['aurum_duelist', 'aurum_mage', 'aurum_assassin', 'aurum_bodyguard'], champion: ['aurum_archmage'] },
+// ---- Large monsters: each fills a 2x2 square, ignores cover, and is easier to hit.
+const LARGE: Record<string, UnitTemplate> = {
+  bone_colossus: e({
+    id: 'bone_colossus', className: 'Bone Colossus', glyph: 'Ω', color: 0xcfc6a8, figure: 'skeleton', undead: true, size: 2, flags: ['unstoppable'],
+    hp: 22, aim: 64, mobility: 4, defense: 0, damage: [5, 8], range: 1.5, crit: 10, reach: 2,
+    weapon: 'Ossuary Maul', abilities: ['strike'], dtype: 'bludgeoning',
+    resist: ['necrotic', 'piercing'], vulnerable: ['radiant', 'bludgeoning'], immune: ['poison'],
+    blurb: 'A war-engine of a hundred Karrnathi dead, lashed together with necromantic sinew.',
+  }),
+  chuul: e({
+    id: 'chuul', className: 'Chuul', glyph: 'Ж', color: 0x4a6a5a, figure: 'construct', size: 2,
+    hp: 20, aim: 66, mobility: 5, defense: 15, damage: [4, 7], range: 1.5, crit: 10, onHit: ['bound', 1],
+    weapon: 'Crushing Pincers', abilities: ['strike'], dtype: 'bludgeoning',
+    resist: ['slashing', 'piercing'], vulnerable: ['lightning'], immune: ['poison'], immuneStatus: ['bound'],
+    blurb: 'A shelled hunter bred by the daelkyr in Khyber. Its pincers pin prey; its tentacles numb it.',
+  }),
+  fire_elemental: e({
+    id: 'fire_elemental', className: 'Bound Fire Elemental', glyph: 'Ψ', color: 0xff7a2a, figure: 'construct', size: 2, flags: ['evasive'],
+    hp: 18, aim: 68, mobility: 7, defense: 5, damage: [4, 6], range: 1.5, crit: 10, onHit: ['burning', 2],
+    weapon: 'Searing Touch', abilities: ['strike'], dtype: 'fire',
+    resist: ['slashing', 'piercing', 'bludgeoning'], vulnerable: ['cold'], immune: ['fire', 'poison'], immuneStatus: ['burning', 'bound'],
+    blurb: 'An elemental torn from a Cannith forge-binding and set loose by the Pure Flame to “purify”.',
+  }),
+  warforged_titan: e({
+    id: 'warforged_titan', className: 'Warforged Titan', glyph: 'Ш', color: 0x8a6a3a, figure: 'brute', size: 2, flags: ['unstoppable', 'sentinel'], shieldStart: 4,
+    hp: 26, aim: 62, mobility: 4, defense: 10, damage: [5, 9], range: 1.5, crit: 10, reach: 2,
+    weapon: 'Siege Hammer', abilities: ['strike'], dtype: 'bludgeoning',
+    resist: ['piercing', 'fire'], vulnerable: ['lightning', 'thunder'], immune: ['poison', 'psychic'], immuneStatus: ['stunned'],
+    blurb: 'A Last War siege construct the Aurum bought at auction. It walks through walls of men.',
+  }),
+};
+Object.assign(ENEMIES, LARGE);
+
+/** Strengths, weaknesses and traits, XCOM-style, shown when an enemy is first revealed. */
+const DEFENSES: Record<string, Partial<UnitTemplate>> = {
+  claw_trooper: { traits: [{ name: 'Disciplined', text: 'Sets up overwatch whenever it can’t shoot.' }] },
+  claw_necromancer: { resist: ['necrotic'], traits: [{ name: 'Raise Dead', text: 'Calls up skeletons each few turns. Kill it first.' }] },
+  claw_knight: { traits: [{ name: 'Undead Legionnaire', text: 'Feels no pain: shrugs off necrotic, fears radiant light.' }] },
+  skeleton: { vulnerable: ['radiant', 'bludgeoning'], resist: ['piercing'], immune: ['poison'], traits: [{ name: 'Brittle Bones', text: 'Maces and hammers shatter it. Arrows rattle through.' }] },
+  claw_ghoul: { traits: [{ name: 'Paralysing Claws', text: 'Its hits leave you Bound.' }] },
+  claw_deadeye: { traits: [{ name: 'Sharpshooter', text: 'No penalty at long range.' }] },
+  claw_vampire: { resist: ['necrotic', 'slashing'], vulnerable: ['radiant', 'fire'], immune: ['poison'], traits: [{ name: 'Blood Drinker', text: 'Heals with every bite and every turn. Burn it or blind it with radiance.' }] },
+  claw_bone_knight: { resist: ['necrotic', 'piercing'], vulnerable: ['radiant'], traits: [{ name: 'Champion', text: 'Never stunned or bound. Raises the dead around it.' }] },
+  cultist: { traits: [{ name: 'Fanatic', text: 'Fights to the last.' }] },
+  cult_priest: { resist: ['psychic'], traits: [{ name: 'Dark Mending', text: 'Heals its allies. A priority target.' }] },
+  dolgrim: { resist: ['psychic'], traits: [{ name: 'Four Arms', text: 'A twisted goblin with two mouths and four arms.' }] },
+  dolgaunt: { resist: ['psychic'], vulnerable: ['radiant'], traits: [{ name: 'Tentacle Whips', text: 'Lashes out fast. Sunlight and radiance burn it.' }] },
+  cult_thrall: { immune: ['psychic'], traits: [{ name: 'Mind-Seeded', text: 'Its mind is gone: psychic attacks find nothing to grip.' }] },
+  symbiont_warrior: { resist: ['acid'], vulnerable: ['fire'], traits: [{ name: 'Living Armour', text: 'Symbionts knit its wounds each turn. Fire cooks them.' }] },
+  gibbering_mouther: { resist: ['psychic', 'bludgeoning'], vulnerable: ['fire'], traits: [{ name: 'Gibbering', text: 'Its babble lashes the mind. Soft flesh burns well.' }] },
+  daelkyr_halfblood: { resist: ['psychic', 'necrotic'], vulnerable: ['radiant'], immuneStatus: ['bound'], traits: [{ name: 'Champion', text: 'Mends followers, breaks minds, and can’t be held.' }] },
+  pf_zealot: { resist: ['fire'], traits: [{ name: 'Burning Faith', text: 'Its lance sets you alight. Flames don’t trouble it.' }] },
+  pf_archer: { traits: [{ name: 'Templar', text: 'Disciplined archer: holds overwatch.' }] },
+  pf_inquisitor: { resist: ['fire', 'radiant'], traits: [{ name: 'Purifier', text: 'Calls down purifying fire on clustered soldiers. Spread out.' }] },
+  pf_acolyte: { resist: ['radiant'], traits: [{ name: 'Mending Flame', text: 'Heals the faithful. A priority target.' }] },
+  pf_crusader: { resist: ['radiant', 'slashing'], vulnerable: ['necrotic'], traits: [{ name: 'Tower Shield', text: 'Starts warded and gets more from cover. Flank it.' }] },
+  pf_exorcist: { resist: ['radiant'], traits: [{ name: 'Holy Brand', text: 'Marks a soldier so every zealot can find them.' }] },
+  pf_avenger: { resist: ['fire', 'radiant'], vulnerable: ['necrotic', 'cold'], traits: [{ name: 'Champion', text: 'Touched by the Silver Flame: warded, unstoppable, and burning.' }] },
+  aurum_guard: { traits: [{ name: 'Retainer', text: 'Well paid and well armed. Holds overwatch.' }] },
+  aurum_duelist: { traits: [{ name: 'Duellist', text: 'A fencer who strikes fast up close.' }] },
+  aurum_mage: { resist: ['force'], traits: [{ name: 'Aurum Ward', text: 'Wards its allies. Silence it first.' }] },
+  aurum_thug: { traits: [{ name: 'Hired Muscle', text: 'Cheap and plentiful.' }] },
+  aurum_assassin: { resist: ['poison'], traits: [{ name: 'Shadow Cabinet', text: 'Evasive, stealthy and deadly from the flank.' }] },
+  aurum_bodyguard: { resist: ['piercing'], vulnerable: ['lightning'], immune: ['poison'], immuneStatus: ['stunned', 'bound'], traits: [{ name: 'Warforged', text: 'A living construct: never poisoned, stunned or bound. Lightning fouls its joints.' }] },
+  aurum_archmage: { resist: ['fire', 'force'], vulnerable: ['psychic'], traits: [{ name: 'Champion', text: 'Rains molten gold and wards the cabal. Its mind is its weak point.' }] },
+  bone_colossus: { traits: [{ name: 'Large', text: 'Fills a 10-ft square, ignores cover, and reaches 10 ft. Easier to hit.' }, { name: 'Shatterable', text: 'Bludgeoning and radiant damage break it apart.' }] },
+  chuul: { traits: [{ name: 'Large', text: 'Fills a 10-ft square and ignores cover. Easier to hit.' }, { name: 'Pincer Grip', text: 'Its hits leave you Bound. Blades skitter off its shell; lightning cooks it.' }] },
+  fire_elemental: { traits: [{ name: 'Large', text: 'Fills a 10-ft square and ignores cover.' }, { name: 'Living Flame', text: 'Sets you burning. Immune to fire, weapons barely bite; cold puts it out.' }] },
+  warforged_titan: { traits: [{ name: 'Large', text: 'Fills a 10-ft square, ignores cover, and reaches 10 ft.' }, { name: 'Siege Construct', text: 'Warded, never stunned, mind-proof. Lightning and thunder shake it apart.' }] },
+};
+for (const [id, d] of Object.entries(DEFENSES)) if (ENEMIES[id]) Object.assign(ENEMIES[id], d);
+
+export const ROSTER: Record<Faction, { rank: string[]; elite: string[]; champion: string[]; large: string[] }> = {
+  claw: { rank: ['claw_trooper', 'claw_ghoul', 'claw_trooper'], elite: ['claw_necromancer', 'claw_knight', 'claw_deadeye', 'claw_vampire'], champion: ['claw_bone_knight'], large: ['bone_colossus'] },
+  dragonbelow: { rank: ['cultist', 'cult_thrall', 'dolgrim'], elite: ['cult_priest', 'dolgaunt', 'symbiont_warrior', 'gibbering_mouther'], champion: ['daelkyr_halfblood'], large: ['chuul'] },
+  pureflame: { rank: ['pf_zealot', 'pf_archer', 'pf_acolyte'], elite: ['pf_inquisitor', 'pf_crusader', 'pf_exorcist'], champion: ['pf_avenger'], large: ['fire_elemental'] },
+  aurum: { rank: ['aurum_guard', 'aurum_thug', 'aurum_guard'], elite: ['aurum_duelist', 'aurum_mage', 'aurum_assassin', 'aurum_bodyguard'], champion: ['aurum_archmage'], large: ['warforged_titan'] },
 };
 
 export const MAX_DIFFICULTY = 6;
@@ -263,6 +335,8 @@ export function factionPods(f: Faction, difficulty: number, rng: () => number = 
     if (d >= 4 && p === podCount - 1) pod.push(pick(r.champion));
     // Every pod after the first gets at least one elite once the campaign warms up.
     if (d >= 2 && p > 0 && pod.length < size) pod.push(pick(r.elite));
+    // From the mid campaign a Large monster can lead the second pod.
+    if (d >= 3 && p === 1 && rng() < 0.5) pod.splice(0, 1, pick(r.large));
     while (pod.length < size) pod.push(rng() < eliteChance ? pick(r.elite) : pick(r.rank));
     pods.push(pod);
   }

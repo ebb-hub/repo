@@ -1479,3 +1479,31 @@ body.aiming #side {
 #dice.enemy .die svg polygon:first-child { fill: #3a1418; }
 @keyframes d20spin { from { transform: rotate(0deg) scale(0.95); } to { transform: rotate(360deg) scale(0.95); } }
 @keyframes d20land { 0% { transform: scale(1.5) rotate(-30deg); } 100% { transform: scale(1) rotate(0deg); } }
+
+/* ---------------------------------------------------------------- enemy reveal */
+#reveal { position: fixed; inset: 0; z-index: 45; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
+#reveal.show { opacity: 1; pointer-events: auto; cursor: pointer; }
+#reveal .rv-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; transform: scaleY(0); transition: transform 0.4s; }
+#reveal .rv-bar.top { top: 0; transform-origin: top; }
+#reveal .rv-bar.bottom { bottom: 0; transform-origin: bottom; }
+#reveal.show .rv-bar { transform: scaleY(1); }
+#reveal .rv-card {
+  position: absolute; left: 5vw; top: 50%; transform: translate(-30px, -50%); width: min(420px, 80vw);
+  background: rgba(7, 8, 13, 0.88); border: 1px solid var(--gold-dim); border-left: 4px solid var(--crimson);
+  padding: 18px 22px; clip-path: var(--chamfer); transition: transform 0.45s cubic-bezier(0.2, 1, 0.3, 1);
+}
+#reveal.show .rv-card { transform: translate(0, -50%); }
+#reveal .rv-eyebrow { font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--crimson); }
+#reveal h2 { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: 30px; margin: 4px 0 6px; letter-spacing: 2px; }
+#reveal p { color: var(--cream); font-size: 14px; margin: 0 0 10px; line-height: 1.45; }
+#reveal .rv-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+#reveal .rv-stats b { color: var(--cream); margin-left: 3px; }
+#reveal .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 5px 0; }
+#reveal .rv-row em { font-style: normal; font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); width: 64px; }
+#reveal .rv-chip { font-size: 12px; padding: 2px 8px; border: 1px solid; }
+#reveal .rv-chip.weak { color: var(--emerald); border-color: rgba(62, 224, 143, 0.5); }
+#reveal .rv-chip.resist { color: var(--amber, #e8a33d); border-color: rgba(232, 163, 61, 0.5); }
+#reveal .rv-chip.immune { color: var(--crimson); border-color: rgba(224, 51, 43, 0.5); }
+#reveal .rv-trait { font-size: 13px; color: var(--cream); margin-top: 8px; line-height: 1.4; }
+#reveal .rv-trait b { color: var(--gold); margin-right: 4px; }
+#reveal .rv-hint { margin-top: 12px; font-size: 10.5px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); }

@@ -45,6 +45,8 @@ export interface Campaign {
   missionsFlown: number;
   soldiers: Soldier[];
   inventory: string[];
+  /** Enemy types already met: the first sighting of a new one gets a slow-motion reveal. */
+  seenEnemies?: string[];
   research: { done: string[]; active: { id: string; progress: number } | null };
   missions: Mission[];
   recruits: { name: string; classId: string; race?: string; background?: string; polymath?: boolean }[];

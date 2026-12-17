@@ -19,6 +19,9 @@ import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets
 import { PALETTE, airTraffic, box, brass, clouds, freeze, nightSky, darkBrass, environment, glowMat, makeRenderer, railing, searchlight, skyline, stone } from './deco';
 import { Post } from './post';
 import { lightningRail } from './rail3d';
+import { STATUSES } from '../data/statuses';
+import { DAMAGE_ICON, DAMAGE_LABEL, type DamageType } from '../data/damage';
+import { armorClass, fmtBonus, toHitBonus } from '../game/d20';
 import { gfx } from './quality';
 
 export interface BattleData {
@@ -26,6 +29,9 @@ export interface BattleData {
   soldiers: Soldier[];
   /** The party stash: consumables and magic items in it are shared by the squad. */
   stash?: string[];
+  /** Enemy types the campaign has already met; the first sighting of any other gets a reveal. */
+  seen?: string[];
+  onSeen?(id: string): void;
   onEnd(result: BattleResult): void;
 }
 
@@ -159,6 +165,11 @@ export class BattleView {
   private dist = 17;
   private distGoal = 17;
   private readonly pitch = 0.92;
+  /** Slow motion for reveals: animation runs at this fraction of real time. */
+  private timeScale = 1;
+  private revealCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  private revealBlend = 0;
+  private lastReveal: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private shake = 0;
   private keys = new Set<string>();
   private dragging: { x: number; y: number } | null = null;
@@ -494,7 +505,7 @@ export class BattleView {
 
   private makeToken(u: Unit): Token {
     const root = new THREE.Group();
-    root.position.set(u.pos.x, 0, u.pos.y);
+    root.position.set(u.pos.x + this.off(u), 0, u.pos.y + this.off(u));
     const look = lookFor(u);
     let fig: Figure | null = null;
     if (look) {
@@ -534,6 +545,8 @@ export class BattleView {
 
   /** Artificer constructs, built from brass and glass. */
   private construct(u: Unit): THREE.Group {
+    if (u.template.id === 'chuul') return this.chuul(u);
+    if (u.template.id === 'fire_elemental') return this.fireElemental();
     const g = new THREE.Group();
     const shell = new THREE.MeshStandardMaterial({ color: u.template.color, metalness: 0.7, roughness: 0.35 });
     if (u.template.mobility === 0) {
@@ -565,6 +578,180 @@ export class BattleView {
     return g;
   }
 
+  /**
+   * Contact: the camera swoops in on the pod in slow motion. The first time the campaign meets a
+   * kind of enemy, it holds on it with a card of its strengths, weaknesses and traits.
+   */
+  private async revealPod(pod: number): Promise<void> {
+    const members = this.battle.living('enemy').filter((e) => e.pod === pod && this.battle.footprint(e).some((p) => this.vision.has(key(p))));
+    if (!members.length) return void (await sleep(600));
+    const seen = new Set(this.cfg.seen ?? []);
+    const fresh: Unit[] = [];
+    for (const m of members) if (!seen.has(m.template.id) && !fresh.some((f) => f.template.id === m.template.id)) fresh.push(m);
+    // Biggest and nastiest first.
+    fresh.sort((a, b) => (b.template.size ?? 1) - (a.template.size ?? 1) || b.maxHp - a.maxHp);
+    const lead = fresh[0] ?? [...members].sort((a, b) => b.maxHp - a.maxHp)[0];
+    for (const u of fresh.length ? fresh.slice(0, 2) : [lead]) {
+      const isNew = fresh.includes(u);
+      this.timeScale = 0.2;
+      this.revealCam = this.revealShot(u);
+      this.lastReveal = this.revealCam;
+      const tok = this.tokens.get(u.id);
+      if (tok) tok.root.visible = true;
+      if (isNew) {
+        this.cfg.seen = [...(this.cfg.seen ?? []), u.template.id];
+        this.cfg.onSeen?.(u.template.id);
+        await sleep(700);
+        await this.revealCard(u);
+      } else {
+        await sleep(1300);
+      }
+      this.revealCam = null;
+      this.timeScale = 1;
+      await sleep(500);
+    }
+  }
+
+  /** A low, close shot of a unit from the squad's side. */
+  private revealShot(u: Unit): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    const n = u.template.size ?? 1;
+    const at = new THREE.Vector3(u.pos.x + this.off(u), 0, u.pos.y + this.off(u));
+    const squad = this.battle.living('player');
+    const from = squad.reduce((a, s) => a.add(new THREE.Vector3(s.pos.x, 0, s.pos.y)), new THREE.Vector3()).divideScalar(Math.max(1, squad.length));
+    const dir = from.sub(at).setY(0);
+    if (dir.lengthSq() < 0.01) dir.set(1, 0, 1);
+    dir.normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const look = at.clone().setY(0.85 * n);
+    const pos = at.clone().addScaledVector(dir, 2.0 * n + 0.8).addScaledVector(side, 0.9 * n).setY(0.9 * n + 0.35);
+    return { pos, look };
+  }
+
+  /** The enemy dossier: name, blurb, strengths and weaknesses. Click or wait to go on. */
+  private revealCard(u: Unit): Promise<void> {
+    const t = u.template;
+    const d = this.battle.defenses(u);
+    let el = document.getElementById('reveal');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'reveal';
+      document.body.appendChild(el);
+    }
+    const chips = (list: string[], cls: string) => list.map((x) => `<span class="rv-chip ${cls}">${DAMAGE_ICON[x as DamageType] ?? ''} ${DAMAGE_LABEL[x as DamageType] ?? x}</span>`).join('');
+    const statuses = (t.immuneStatus ?? []).map((x) => `<span class="rv-chip immune">${STATUSES[x].name}</span>`).join('');
+    const esc = (x: string) => x.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+    el.innerHTML = `<div class="rv-bar top"></div><div class="rv-bar bottom"></div>
+      <div class="rv-card">
+        <div class="rv-eyebrow">New enemy${(t.size ?? 1) > 1 ? ' · Large' : ''}</div>
+        <h2>${esc(t.className)}</h2>
+        <p>${esc(t.blurb || '')}</p>
+        <div class="rv-stats"><span>HP <b>${u.maxHp}</b></span><span>AC <b>${armorClass(this.battle.defense(u))}</b></span><span>Hit <b>${fmtBonus(toHitBonus(t.aim))}</b></span><span>${esc(t.weapon)} <b>${t.damage[0]}-${t.damage[1]}</b></span></div>
+        ${d.vulnerable.length ? `<div class="rv-row"><em>Weak to</em>${chips(d.vulnerable, 'weak')}</div>` : ''}
+        ${d.resist.length ? `<div class="rv-row"><em>Resists</em>${chips(d.resist, 'resist')}</div>` : ''}
+        ${d.immune.length || statuses ? `<div class="rv-row"><em>Immune</em>${chips(d.immune, 'immune')}${statuses}</div>` : ''}
+        ${(t.traits ?? []).map((tr) => `<div class="rv-trait"><b>${esc(tr.name)}</b> ${esc(tr.text)}</div>`).join('')}
+        <div class="rv-hint">Click to continue</div>
+      </div>`;
+    void el.offsetWidth;
+    el.classList.add('show');
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        el!.removeEventListener('click', done);
+        el!.classList.remove('show');
+        setTimeout(resolve, 250);
+      };
+      const timer = setTimeout(done, 6000);
+      el!.addEventListener('click', done);
+    });
+  }
+
+  /** A shelled Khyber hunter: a low carapace on eight legs, two great pincers and a fringe of tentacles. */
+  private chuul(u: Unit): THREE.Group {
+    const g = new THREE.Group();
+    const shell = new THREE.MeshStandardMaterial({ color: u.template.color, metalness: 0.35, roughness: 0.35 });
+    const under = new THREE.MeshStandardMaterial({ color: 0x8a7a5a, roughness: 0.7 });
+    const flesh = new THREE.MeshStandardMaterial({ color: 0x9a4a8a, roughness: 0.5, emissive: 0x3a0a30, emissiveIntensity: 0.6 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), shell);
+    body.scale.set(1, 0.5, 1.25);
+    body.position.y = 0.75;
+    g.add(body);
+    for (let i = 0; i < 4; i++) {
+      const plate = new THREE.Mesh(new THREE.SphereGeometry(0.42 - i * 0.07, 14, 10), shell);
+      plate.scale.set(1, 0.45, 0.8);
+      plate.position.set(0, 0.7 - i * 0.04, -0.75 - i * 0.28);
+      g.add(plate);
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const leg = box(0.07, 0.85, 0.07, under, side * 0.75, 0, -0.45 + i * 0.3);
+        leg.rotation.z = side * 0.55;
+        g.add(leg);
+      }
+      // A pincer: an arm and two curved jaws.
+      const arm = box(0.16, 0.16, 0.7, shell, side * 0.45, 0.8, 0.85);
+      arm.rotation.y = side * 0.25;
+      g.add(arm);
+      for (const j of [-1, 1]) {
+        const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 8), shell);
+        jaw.rotation.set(Math.PI / 2, 0, 0);
+        jaw.position.set(side * 0.55 + j * 0.08, 0.85 + j * 0.06, 1.4);
+        g.add(jaw);
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 0.5, 6), flesh);
+      t.position.set((i - 2.5) * 0.06, 0.55, 0.9);
+      t.rotation.x = 0.4 + (i % 2) * 0.3;
+      g.add(t);
+    }
+    for (const x of [-0.18, 0.18]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), glowMat(0xffe06a, 3));
+      eye.position.set(x, 0.98, 0.78);
+      g.add(eye);
+    }
+    g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+    g.userData.animate = (t: number) => {
+      body.position.y = 0.75 + Math.sin(t * 2) * 0.03;
+    };
+    return g;
+  }
+
+  /** A pillar of living flame that swirls and flickers. */
+  private fireElemental(): THREE.Group {
+    const g = new THREE.Group();
+    const layers: THREE.Mesh[] = [];
+    const cols = [0xff3a0a, 0xff7a1a, 0xffb23a, 0xffe08a];
+    for (let i = 0; i < 7; i++) {
+      const c = cols[Math.min(3, Math.floor(i / 2))];
+      const m = new THREE.Mesh(new THREE.ConeGeometry(0.75 - i * 0.07, 0.9, 7, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.position.y = 0.45 + i * 0.32;
+      g.add(m);
+      layers.push(m);
+    }
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), glowMat(0xffe08a, 4));
+    core.position.y = 1.9;
+    g.add(core);
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.1, 6), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+      arm.position.set(side * 0.65, 1.7, 0.2);
+      arm.rotation.z = side * -1.1;
+      g.add(arm);
+      layers.push(arm);
+    }
+    const light = new THREE.PointLight(0xff8a3a, 14, 7, 1.6);
+    light.position.y = 1.6;
+    g.add(light);
+    g.userData.animate = (t: number) => {
+      layers.forEach((l, i) => {
+        l.rotation.y = t * (1.5 + i * 0.4) * (i % 2 ? 1 : -1);
+        l.scale.setScalar(1 + Math.sin(t * 6 + i) * 0.06);
+      });
+      light.intensity = 12 + Math.sin(t * 13) * 3 + Math.random() * 2;
+    };
+    return g;
+  }
+
   private drawBar(u: Unit, t: Token): void {
     const total = u.maxHp + t.shield;
     const pips: string[] = [];
@@ -581,8 +768,14 @@ export class BattleView {
     t.tag.textContent = tags.join(' ');
   }
 
-  private place(t: Token, p: Pos): void {
-    t.root.position.set(p.x, 0, p.y);
+  /** Large monsters stand in the middle of their 2x2 square. */
+  private off(u: Unit | undefined): number {
+    return u ? ((u.template.size ?? 1) - 1) / 2 : 0;
+  }
+
+  private place(t: Token, p: Pos, u?: Unit): void {
+    const o = this.off(u);
+    t.root.position.set(p.x + o, 0, p.y + o);
   }
 
   private face(t: Token, p: Pos): void {
@@ -598,7 +791,10 @@ export class BattleView {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta());
     const now = performance.now() / 1000;
-    for (const t of this.tokens.values()) t.fig?.mixer.update(dt);
+    for (const t of this.tokens.values()) {
+      t.fig?.mixer.update(dt * this.timeScale);
+      for (const c of t.root.children) c.userData.animate?.(now);
+    }
 
     // Camera: keyboard pan relative to view, then ease toward the goal.
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -630,6 +826,14 @@ export class BattleView {
         this.camera.position.lerp(shot.pos, this.aimBlend);
         look.lerp(shot.look, this.aimBlend);
       }
+    }
+    this.revealBlend += ((this.revealCam ? 1 : 0) - this.revealBlend) * (1 - Math.exp(-dt * 3.2));
+    if (this.revealBlend > 0.002 && this.revealCam) {
+      this.camera.position.lerp(this.revealCam.pos, this.revealBlend);
+      look.lerp(this.revealCam.look, this.revealBlend);
+    } else if (this.revealBlend > 0.002 && this.lastReveal) {
+      this.camera.position.lerp(this.lastReveal.pos, this.revealBlend);
+      look.lerp(this.lastReveal.look, this.revealBlend);
     }
     this.camera.lookAt(look);
 
@@ -846,10 +1050,10 @@ export class BattleView {
     for (const u of this.battle.units) {
       const t = this.tokens.get(u.id);
       if (!t || t.dead) continue;
-      this.place(t, u.pos);
+      this.place(t, u.pos, u);
       t.hp = u.hp;
       t.shield = u.shield;
-      t.root.visible = u.team === 'player' || this.vision.has(key(u.pos));
+      t.root.visible = u.team === 'player' || this.battle.footprint(u).some((p) => this.vision.has(key(p)));
       this.drawBar(u, t);
     }
     this.drawOverlay();
@@ -1312,7 +1516,7 @@ export class BattleView {
           const visible = ev.path.some((p) => this.shown(unit, p));
           tok.root.visible = visible;
           if (!visible) {
-            this.place(tok, ev.path[ev.path.length - 1]);
+            this.place(tok, ev.path[ev.path.length - 1], unit);
             break;
           }
           if (unit.team === 'enemy') this.focus(ev.path[ev.path.length - 1]);
@@ -1322,7 +1526,8 @@ export class BattleView {
             const to = ev.path[i];
             tok.root.visible = this.shown(unit, to) || this.shown(unit, from);
             this.face(tok, to);
-            await tween(170, (t) => tok.root.position.set(from.x + (to.x - from.x) * t, 0, from.y + (to.y - from.y) * t));
+            const o = this.off(unit);
+            await tween(170, (t) => tok.root.position.set(from.x + o + (to.x - from.x) * t, 0, from.y + o + (to.y - from.y) * t));
           }
           void tok.fig?.play('Idle', { loop: true, fade: 0.2 });
           if (unit.team === 'player') this.focus(unit.pos);
@@ -1332,7 +1537,7 @@ export class BattleView {
           if (!tok) break;
           const s0 = tok.root.scale.clone();
           await tween(200, (t) => tok.root.scale.set(s0.x * (1 - t * 0.8), s0.y * (1 + t), s0.z * (1 - t * 0.8)));
-          this.place(tok, ev.to);
+          this.place(tok, ev.to, unit);
           this.burst(ev.to, 0x9fd8ff, 0.6);
           await tween(200, (t) => tok.root.scale.set(s0.x * (0.2 + t * 0.8), s0.y * (2 - t), s0.z * (0.2 + t * 0.8)));
           tok.root.scale.copy(s0);
@@ -1348,7 +1553,7 @@ export class BattleView {
           tok.hp = ev.hpAfter;
           tok.shield = ev.shieldAfter;
           this.drawBar(unit, tok);
-          this.float(unit.pos, `-${ev.damage}`, COLORS.crimson);
+          this.float(unit.pos, `${ev.note === 'vulnerable' ? 'WEAK! ' : ev.note === 'resisted' ? 'RESIST ' : ev.note === 'immune' ? 'IMMUNE ' : ''}-${ev.damage}`, COLORS.crimson);
           if (!unit.dead) void tok.fig?.play('Hit_A');
           this.shake = 0.15;
           await sleep(250);
@@ -1415,7 +1620,7 @@ export class BattleView {
           this.hud.banner('Contact!', true);
           this.vision = this.battle.playerVision();
           this.drawFog();
-          await sleep(600);
+          await this.revealPod(ev.pod);
           break;
         case 'loot': {
           const item = ITEMS[ev.item];
@@ -1467,7 +1672,8 @@ export class BattleView {
     tt.shield = ev.shieldAfter;
     this.drawBar(tgt, tt);
     if (ev.hit) {
-      this.float(tgt.pos, ev.crit ? `CRIT -${ev.damage}` : `-${ev.damage}`, ev.crit ? COLORS.gold : COLORS.crimson, ev.crit);
+      const tag = ev.note === 'vulnerable' ? 'WEAK! ' : ev.note === 'resisted' ? 'RESIST ' : ev.note === 'immune' ? 'IMMUNE ' : '';
+      this.float(tgt.pos, `${tag}${ev.crit ? 'CRIT ' : ''}-${ev.damage}`, ev.note === 'vulnerable' ? COLORS.gold : ev.note === 'immune' ? COLORS.cream : ev.crit ? COLORS.gold : COLORS.crimson, ev.crit || ev.note === 'vulnerable');
       this.shake = ev.crit ? 0.3 : 0.15;
       if (!tgt.dead) void tt.fig?.play('Hit_A');
     } else {

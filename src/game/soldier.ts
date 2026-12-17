@@ -2,6 +2,7 @@ import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, fin
 import { BACKGROUND, BACKGROUNDS, CLASS_RULES, FEAT, FEATS, MAX_SCORE, SKILL_ABILITY, mod, profBonus, startingScores, type Ability, type FeatDef, type Scores, type Skill } from '../data/dnd';
 import { ITEMS, USER_CLASSES, type ItemUsers, type ArmorCategory, type ArmorDef, type ShieldDef, type ItemDef, type WeaponDef, type WeaponProf } from '../data/items';
 import { RACES, raceForId } from '../data/races';
+import { damageTypeOf } from '../data/damage';
 import type { AttackProfile, PassiveFlag, Stats, UnitTemplate } from './types';
 
 export const MAX_LEVEL = 12;
@@ -560,6 +561,7 @@ export function computeStats(s: Soldier): SoldierStats {
       name: w.name,
       aim,
       toHit,
+      dtype: damageTypeOf(`${w.id} ${w.name}`),
       damage: [Math.max(1, w.damage[0] + bonus), Math.max(1, w.damage[1] + bonus)],
       crit: Math.max(0, crit),
       range,
@@ -611,6 +613,7 @@ export function buildTemplate(s: Soldier): UnitTemplate {
     defense: st.defense,
     sight: st.sight,
     damage: main.damage,
+    dtype: main.dtype,
     range: main.range,
     crit: main.crit,
     weapon: [st.ranged?.name, st.melee?.name].filter(Boolean).join(' / '),

@@ -416,6 +416,8 @@ const ENEMY_LOOKS: Record<string, Look> = {
   // The Aurum
   aurum_thug: { outfit: 'ranger', pieces: ['bracers', 'belts'], gear: ['bandana'], props: ['Mace'], cape: 0x3a3226, leather: 0x2a2018 },
   aurum_assassin: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['mask'], plate: 0x1a1612, props: ['1H_Crossbow', 'Knife_Offhand'], cape: 0x141210, leather: 0x0e0c0a, idle: 'Idle_Pistol' },
+  bone_colossus: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['mask', 'cuirass', 'mantle', 'horns'], plate: 0xd8d0b8, props: ['Warhammer'], cape: 0x2a3a2a, leather: 0x1a1a14, skin: CORPSE, glow: 0x3ee08f, hair: 'none', idle: 'Zombie_Idle', tint: 0xc8c0a0, tintAmount: 0.45, scale: 2.1, sex: 'm' },
+  warforged_titan: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['warforged', 'cuirass', 'mantle'], noHead: true, metal: true, plate: 0x8a6a3a, leather: 0x6a4a2a, glow: 0xffb347, props: ['Warhammer'], cape: 0x3a2a14, scale: 2.2, sex: 'm' },
   aurum_bodyguard: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['warforged', 'cuirass'], noHead: true, metal: true, plate: 0xa8783a, leather: 0xa8783a, glow: 0x6fd8ff, props: [], cape: 0x1c1a18, scale: 1.15 },
   aurum_archmage: { outfit: 'peasant', gear: ['circlet', 'mantle'], plate: 0xc9a227, glow: 0xffd166, props: ['2H_Staff'], cape: 0x1c1a18, leather: 0x6a4a1a, scale: 1.15, tint: 0xfff0c8, tintAmount: 0.15 },
 };

@@ -10,6 +10,9 @@ export type TileType = 'floor' | 'wall' | 'low' | 'void';
 
 export type AbilityId = string;
 
+import type { DamageType } from '../data/damage';
+export type { DamageType };
+
 export type StatusId =
   | 'bound'
   | 'hunkered'
@@ -74,6 +77,7 @@ export interface AttackProfile {
   range: number;
   onHit?: [StatusId, number];
   proficient?: boolean;
+  dtype?: DamageType;
   /** Where the d20 attack bonus comes from: ability modifier, proficiency, the rest. */
   toHit?: [string, number][];
 }
@@ -110,6 +114,17 @@ export interface UnitTemplate {
   /** How figures are drawn on the battlefield. */
   figure?: 'soldier' | 'cloak' | 'skeleton' | 'brute' | 'construct' | 'zealot' | 'noble';
   undead?: boolean;
+  /** Footprint in tiles: 2 means a Large monster filling a 2x2 square. */
+  size?: 1 | 2;
+  /** The main weapon's damage type (read off the weapon name when missing). */
+  dtype?: DamageType;
+  resist?: DamageType[];
+  vulnerable?: DamageType[];
+  immune?: DamageType[];
+  /** Conditions that never take hold. */
+  immuneStatus?: StatusId[];
+  /** XCOM-style notes shown when the enemy is first revealed and in its info panel. */
+  traits?: { name: string; text: string }[];
   /** Soldiers: worn armour weight, so figures show it. */
   armorCategory?: 'none' | 'light' | 'medium' | 'heavy';
   /** Soldiers: a stable key for appearance (face, hair, skin). */
@@ -168,8 +183,10 @@ export type Effect =
       crit?: number;
       autoHit?: boolean;
       status?: [StatusId, number];
+      /** Overrides the weapon's damage type (a fire spell through any focus). */
+      dtype?: DamageType;
     }
-  | { kind: 'blast'; damage: [number, number]; radius: number; destroysCover?: boolean; status?: [StatusId, number]; friendlyFire?: boolean }
+  | { kind: 'blast'; damage: [number, number]; radius: number; dtype?: DamageType; destroysCover?: boolean; status?: [StatusId, number]; friendlyFire?: boolean }
   | { kind: 'heal'; amount: number }
   | { kind: 'squad_heal'; amount: number; radius: number }
   | { kind: 'shield'; amount: number }
@@ -215,10 +232,13 @@ export type BattleEvent =
       reaction: boolean;
       melee: boolean;
       roll?: D20Roll;
+      dtype?: DamageType;
+      /** 'vulnerable', 'resisted' or 'immune' when the target's defences changed the damage. */
+      note?: 'vulnerable' | 'resisted' | 'immune';
       hpAfter: number;
       shieldAfter: number;
     }
-  | { type: 'damage'; unit: string; damage: number; hpAfter: number; shieldAfter: number }
+  | { type: 'damage'; unit: string; damage: number; hpAfter: number; shieldAfter: number; note?: 'vulnerable' | 'resisted' | 'immune' }
   | { type: 'heal'; unit: string; amount: number; hpAfter: number }
   | { type: 'shield'; unit: string; amount: number; shieldAfter: number }
   | { type: 'status'; unit: string; text: string }

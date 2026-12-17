@@ -6,6 +6,7 @@ import { SETTING } from '../data/setting';
 import type { Mission } from '../game/campaign';
 import type { Battle } from '../game/battle';
 import { STATUSES } from '../data/statuses';
+import { DAMAGE_ICON, DAMAGE_LABEL, type DamageType } from '../data/damage';
 import { armorClass, d20Text, fmtBonus, toHitBonus } from '../game/d20';
 import type { AbilityId, D20Roll, HitChance, Unit } from '../game/types';
 import { hex } from './theme';
@@ -176,6 +177,7 @@ export class Hud {
         <div class="d20-line"><b class="d20-chip">d20 ${sign(d.bonus)}</b> vs <b class="ac-chip">AC ${d.ac}</b> <span class="need">needs ${need}+ on the die</span> ${adv}</div>
         <div class="breakdown"><em>Attack</em>${d.bonusParts.map(row).join('')}</div>
         <div class="breakdown"><em>AC</em>${d.acParts.map(([k, v], i) => (i === 0 ? `<span>${escapeHtml(k)} ${v}</span>` : row([k, v]))).join('')}</div>
+        ${typeLine(s, target, ability)}
         <div>Crit on ${d.critOn === 20 ? 'a natural 20' : `${d.critOn}-20`}${hc.flanked ? ' · <span class="pos">Flanked!</span>' : ''} · Target HP ${target.hp}${target.shield ? `+${target.shield}` : ''} · ${confirm}</div>`);
     }
     if (this.hover) {
@@ -305,4 +307,16 @@ export async function showD20(roll: D20Roll, o: { who: string; enemy: boolean; h
   await wait(quick ? 520 : 900);
   el.classList.remove('show');
   await wait(120);
+}
+
+/** "Fire damage: it is weak to this" under the shot preview, when the target's defences matter. */
+function typeLine(s: HudState, target: Unit, ability: AbilityId): string {
+  const u = s.selected;
+  if (!u) return '';
+  const atk = ABILITIES[ability].effects.find((e) => e.kind === 'attack') as { dtype?: DamageType; melee?: boolean } | undefined;
+  if (!atk) return '';
+  const dt = atk.dtype ?? s.battle.damageType(u, atk.melee);
+  const d = s.battle.defenses(target);
+  const verdict = d.immune.includes(dt) ? '<span class="neg">immune: no damage</span>' : d.resist.includes(dt) ? '<span class="neg">resisted: half damage</span>' : d.vulnerable.includes(dt) ? '<span class="pos">weak to it: double damage</span>' : '';
+  return `<div>${DAMAGE_ICON[dt]} ${DAMAGE_LABEL[dt]} damage${verdict ? ` · ${verdict}` : ''}</div>`;
 }
