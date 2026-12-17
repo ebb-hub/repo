@@ -294,3 +294,29 @@ describe('d20 attacks', () => {
     expect(hc.d20.advWhy).toContain('Reaction shot');
   });
 });
+
+describe('large monsters and damage types', () => {
+  const open: MapDef = { id: 'open', name: 'open', location: 'test', layout: ['############', '#P.........#', '#..........#', '#......1...#', '#..........#', '############'] };
+
+  it('fills a 2x2 square, ignores cover and is reached from any side', () => {
+    const b = new Battle(open, [squad[0]], () => 0.5, [['bone_colossus']]);
+    const [f] = b.living('player');
+    const [m] = b.living('enemy');
+    expect(b.footprint(m)).toHaveLength(4);
+    const corner = { x: m.pos.x + 1, y: m.pos.y + 1 };
+    expect(b.unitAt(corner)).toBe(m);
+    expect(b.isFree(corner)).toBe(false);
+    f.pos = { x: m.pos.x + 2, y: m.pos.y + 1 };
+    expect(b.inReach(f, m)).toBe(true);
+    expect(b.hitChance(f, m).cover).toBe(0);
+  });
+
+  it('halves resisted damage, doubles vulnerable damage, and ignores immune damage', () => {
+    const b = new Battle(open, [squad[0]], () => 0.5, [['skeleton']]);
+    const [s] = b.living('enemy');
+    expect(b.typedDamage(s, 6, 'bludgeoning')).toEqual({ damage: 12, note: 'vulnerable' });
+    expect(b.typedDamage(s, 6, 'piercing')).toEqual({ damage: 3, note: 'resisted' });
+    expect(b.typedDamage(s, 6, 'poison')).toEqual({ damage: 0, note: 'immune' });
+    expect(b.typedDamage(s, 6, 'fire')).toEqual({ damage: 6 });
+  });
+});

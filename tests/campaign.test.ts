@@ -325,7 +325,7 @@ describe('enemy forces', () => {
     let seed = 1;
     const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (const f of Object.keys(ROSTER) as (keyof typeof ROSTER)[]) {
-      const all = [...ROSTER[f].rank, ...ROSTER[f].elite, ...ROSTER[f].champion];
+      const all = [...ROSTER[f].rank, ...ROSTER[f].elite, ...ROSTER[f].champion, ...ROSTER[f].large];
       for (const id of all) expect(ENEMIES[id], id).toBeTruthy();
       const easy = factionPods(f, 1, r);
       expect(easy.length).toBe(2);
