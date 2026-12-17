@@ -107,7 +107,11 @@ export interface StoryNode {
   route?: { if?: Cond; next: string }[];
 }
 
-export type Trigger = { kind: 'new' } | { kind: 'won'; atLeast: number } | { kind: 'mission'; tag: string };
+/**
+ * When a scene plays. `won` scenes can also wait for a story operation (`after`), which makes
+ * that operation a gate: the story does not move on until it is won.
+ */
+export type Trigger = { kind: 'new' } | { kind: 'won'; atLeast: number; after?: string } | { kind: 'mission'; tag: string };
 
 export interface Scene {
   id: string;
@@ -130,6 +134,10 @@ export interface StoryMissionDef {
   mapId: string;
   difficulty: number;
   reward: number;
+  /** Minimum enemy level: the operation tests the squad even if it is under-levelled. */
+  threat?: number;
+  /** Bonus XP for every soldier who takes part. */
+  xp?: number;
   /** The enemy is decided by story flags; the first matching entry wins. */
   faction: { if?: Cond; faction: Faction }[];
 }
@@ -260,12 +268,65 @@ export const SCENES: Scene[] = [
   },
 
   // ---------------------------------------------------------------- chapter 2
+  // ---------------------------------------------------------------- operation: the foundry breach
+  {
+    id: 'op1_foundry',
+    chapter: 'Operation',
+    title: 'The Foundry Breach',
+    backdrop: 'cogs',
+    trigger: { kind: 'won', atLeast: 3 },
+    start: 'a',
+    unlocks: {
+      tag: 'foundry_breach',
+      name: 'Operation Foundry Breach',
+      briefing: 'Cultists have taken a Cannith foundry in the Cogs and are digging straight down. Break the dig site and recover their shard maps.',
+      mapId: 'gen:factory:301',
+      difficulty: 3,
+      threat: 3,
+      xp: 3,
+      reward: 200,
+      faction: [{ faction: 'dragonbelow' }],
+    },
+    nodes: {
+      a: {
+        stage: ['irrin', 'brass'],
+        lines: [
+          { text: 'The War Room board is crowded with small jobs. Irrin sweeps them aside and pins a single smudged schematic in their place.' },
+          { who: 'irrin', text: 'Foundry Nine, the Cogs. House Cannith reported it closed for repairs a week ago. Nobody has come out since.' },
+          { who: 'brass', text: 'The heat vents are running at full blast with no orders on the books. Someone is melting through rock, not metal.' },
+          { who: 'irrin', mood: 'angry', text: 'The Cults are digging toward the shard seam. If they reach it before we know what it is, we lose the whole board.' },
+          { who: 'irrin', text: 'This is no smash-and-grab. Their best are down there. Bring a squad that can take a hit and give one back.' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'op1_debrief',
+    chapter: 'Operation',
+    title: 'Ash and Schematics',
+    backdrop: 'spire',
+    trigger: { kind: 'mission', tag: 'foundry_breach' },
+    start: 'a',
+    nodes: {
+      a: {
+        stage: ['brass', 'irrin'],
+        effects: [{ crowns: 100 }, { item: 'long_rifle' }, { log: 'Recovered the cult’s shard maps from Foundry Nine.' }],
+        lines: [
+          { text: 'The squad comes home smelling of slag. Brass unrolls the cult’s maps across the bench with great care, and greater suspicion.' },
+          { who: 'brass', mood: 'happy', text: 'They were mapping resonance, not tunnels. Every shard in Sharn hums toward one place.' },
+          { who: 'irrin', text: 'Then that is where this ends. Not yet, though. We need to be stronger before we go anywhere near it.' },
+          { who: 'brass', text: 'I also took the foreman’s rifle. He won’t need it, and it’s a very nice rifle.' },
+        ],
+      },
+    },
+  },
+
   {
     id: 'ch2_inquisitor',
     chapter: 'Chapter Two',
     title: 'Abomination',
     backdrop: 'chapel',
-    trigger: { kind: 'won', atLeast: 2 },
+    trigger: { kind: 'won', atLeast: 6, after: 'foundry_breach' },
     start: 'a',
     nodes: {
       a: {
@@ -316,12 +377,65 @@ export const SCENES: Scene[] = [
   },
 
   // ---------------------------------------------------------------- chapter 3
+  // ---------------------------------------------------------------- operation: cathedral fire
+  {
+    id: 'op2_cathedral',
+    chapter: 'Operation',
+    title: 'Cathedral Fire',
+    backdrop: 'chapel',
+    trigger: { kind: 'won', atLeast: 9 },
+    start: 'a',
+    unlocks: {
+      tag: 'cathedral_fire',
+      name: 'Operation Cathedral Fire',
+      briefing: 'The Pure Flame has barred a chapel in Middle Menthis with a shifter congregation inside, and the oil is already poured. Get in and get them out.',
+      mapId: 'gen:temple:512',
+      difficulty: 4,
+      threat: 5,
+      xp: 4,
+      reward: 300,
+      faction: [{ faction: 'pureflame' }],
+    },
+    nodes: {
+      a: {
+        stage: ['irrin', 'hale'],
+        lines: [
+          { text: 'A sending stone on the War Room table cracks with heat. The message is four words long: CHAPEL OF TIRA. BURNING. HELP.' },
+          { who: 'irrin', mood: 'angry', text: 'Shifters, mostly families from the lower wards. The Flame is calling it a purification.' },
+          { who: 'hale', text: 'The Flame does not burn the innocent. It reveals them. We had an understanding, you and I. Stay out of this.', if: { flag: 'flame_ally', atLeast: 1 } },
+          { who: 'hale', mood: 'angry', text: 'You chose the abomination over the Flame. Now watch what the Flame does to those who hide its enemies.', if: { flag: 'flame_enemy', atLeast: 1 } },
+          { who: 'irrin', text: 'Their Avenger leads them. A true believer, armoured in faith and steel. Do not let it reach your back line.' },
+          { who: 'irrin', text: 'Get through, and the Lyrandar captain who owes me will finally take my calls. A bigger airship means a bigger squad.' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'op2_debrief',
+    chapter: 'Operation',
+    title: 'Smoke in the Rafters',
+    backdrop: 'spire',
+    trigger: { kind: 'mission', tag: 'cathedral_fire' },
+    start: 'a',
+    nodes: {
+      a: {
+        stage: ['irrin', 'brass'],
+        effects: [{ flag: 'berth_offer', set: 1 }, { log: 'House Lyrandar offers a larger airship berth (Workshop).' }],
+        lines: [
+          { text: 'Thirty-one shifters walk out of the smoke. The chapel’s roof comes down a minute later.' },
+          { who: 'irrin', mood: 'happy', text: 'Word travels. Captain Saress d’Lyrandar has a berth for a larger ship, if we can pay for the refit.' },
+          { who: 'brass', text: 'A fifth seat on the airship. I have already measured it twice. It is a very nice seat.' },
+        ],
+      },
+    },
+  },
+
   {
     id: 'ch3_whispers',
     chapter: 'Chapter Three',
     title: 'What Sleeps Beneath',
     backdrop: 'abyss',
-    trigger: { kind: 'won', atLeast: 4 },
+    trigger: { kind: 'won', atLeast: 12, after: 'cathedral_fire' },
     start: 'a',
     nodes: {
       a: {
@@ -390,20 +504,125 @@ export const SCENES: Scene[] = [
   },
 
   // ---------------------------------------------------------------- chapter 4: the eve
+  // ---------------------------------------------------------------- operation: the gilded vault
+  {
+    id: 'op3_vault',
+    chapter: 'Operation',
+    title: 'The Gilded Vault',
+    backdrop: 'gala',
+    trigger: { kind: 'won', atLeast: 15 },
+    start: 'a',
+    unlocks: {
+      tag: 'gilded_vault',
+      name: 'Operation Gilded Vault',
+      briefing: 'The Aurum is storing shard contracts and blackmail in a private vault under Platinum Heights. Crack it and take the ledgers.',
+      mapId: 'gen:bank:733',
+      difficulty: 5,
+      threat: 7,
+      xp: 5,
+      reward: 450,
+      faction: [{ faction: 'aurum' }],
+    },
+    nodes: {
+      a: {
+        stage: ['thrane', 'irrin'],
+        lines: [
+          { text: 'An invitation arrives on gilt card stock, addressed to nobody in particular, delivered to a room that does not exist.' },
+          { who: 'thrane', text: 'You have been expensive to ignore. Come to the Heights and we can discuss terms like civilised people.' },
+          { who: 'irrin', text: 'He is baiting us. Fine. While he talks, we break his vault.' },
+          { who: 'irrin', text: 'Expect warforged bodyguards and a Concordian archmage. Bring gear that cuts through wards, and someone who can take a fireball.' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'op3_debrief',
+    chapter: 'Operation',
+    title: 'Paper Crowns',
+    backdrop: 'spire',
+    trigger: { kind: 'mission', tag: 'gilded_vault' },
+    start: 'a',
+    nodes: {
+      a: {
+        stage: ['brass', 'irrin'],
+        effects: [{ crowns: 250 }, { item: 'warded_shield' }, { log: 'Seized the Aurum vault ledgers.' }],
+        lines: [
+          { text: 'The ledgers fill three crates. Half the Sharn Council is in them, and so is a buyer for Khyber shards with a Karrnathi seal.' },
+          { who: 'irrin', mood: 'angry', text: 'The Emerald Claw. They have been buying from the Aurum the whole time.' },
+          { who: 'brass', mood: 'happy', text: 'Also, the vault had a great deal of money in it. I have liberated some.' },
+        ],
+      },
+    },
+  },
+
+  // ---------------------------------------------------------------- operation: the drowned necropolis
+  {
+    id: 'op4_necropolis',
+    chapter: 'Operation',
+    title: 'The Drowned Necropolis',
+    backdrop: 'abyss',
+    trigger: { kind: 'won', atLeast: 20, after: 'gilded_vault' },
+    start: 'a',
+    unlocks: {
+      tag: 'drowned_necropolis',
+      name: 'Operation Drowned Necropolis',
+      briefing: 'Under Lower Dura, the Emerald Claw has turned a flooded Dhakaani tomb into a barracks for the dead. Their Bone Knight commands it. Break it.',
+      mapId: 'gen:sewer:947',
+      difficulty: 6,
+      threat: 9,
+      xp: 5,
+      reward: 550,
+      faction: [{ faction: 'claw' }],
+    },
+    nodes: {
+      a: {
+        stage: ['irrin', 'brass'],
+        lines: [
+          { text: 'The shard buyer’s address leads below the sewers, to water black as ink and a tomb older than the city.' },
+          { who: 'irrin', text: 'The Claw has an army down there. Not soldiers. The dead of the Last War, waiting for orders.' },
+          { who: 'brass', text: 'I served beside some of them, once. On the other side. I would like to put them to rest.' },
+          { who: 'irrin', text: 'Their commander is a Bone Knight. This is the hardest thing we have tried. If the squad is not ready, wait until it is.' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'op4_debrief',
+    chapter: 'Operation',
+    title: 'Still Water',
+    backdrop: 'spire',
+    trigger: { kind: 'mission', tag: 'drowned_necropolis' },
+    start: 'a',
+    nodes: {
+      a: {
+        stage: ['irrin', 'brass'],
+        effects: [{ flag: 'galleon_offer', set: 1 }, { log: 'House Lyrandar offers a galleon refit for a sixth soldier (Workshop).' }],
+        lines: [
+          { text: 'The tomb is quiet when the squad leaves it. Brass stays behind a while, alone, and nobody asks why.' },
+          { who: 'irrin', text: 'Saress d’Lyrandar called. After this, she will rent us a war galleon. Room for six.' },
+          { who: 'brass', mood: 'happy', text: 'A sixth seat. I will measure it three times.' },
+          { who: 'irrin', text: 'Every road now leads to the Gate under the Cogs. Train the squad. When we go, we go with everyone.' },
+        ],
+      },
+    },
+  },
+
   {
     id: 'ch4_eve',
     chapter: 'Chapter Four',
     title: 'The Eve of the Gate',
     backdrop: 'cogs',
-    trigger: { kind: 'won', atLeast: 6 },
+    trigger: { kind: 'won', atLeast: 28, after: 'drowned_necropolis' },
     start: 'a',
     unlocks: {
       tag: 'ninth_gate',
       name: 'Operation Ninth Gate',
       briefing: 'Below the Cogs, every power in Sharn is converging on a seal older than Galifar. Reach the Gate and end this.',
       mapId: 'cogs',
-      difficulty: 5,
-      reward: 400,
+      difficulty: 6,
+      threat: 11,
+      xp: 6,
+      reward: 600,
       faction: [
         { if: { flag: 'aurum_deal', atLeast: 1, not: { flag: 'double_cross', atLeast: 1 } }, faction: 'aurum' },
         { if: { flag: 'shard_to_flame', atLeast: 1 }, faction: 'pureflame' },

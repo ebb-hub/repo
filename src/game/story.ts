@@ -1,7 +1,7 @@
 import { ITEMS } from '../data/items';
 import { isValidMapId } from './mapgen';
 import { CAST, ENDINGS, SCENES, type Cond, type Effect, type Line, type Scene, type StoryMissionDef } from '../data/story';
-import { factionPods } from '../data/enemies';
+import { ROSTER, factionPods } from '../data/enemies';
 import { threatLevel, type Campaign, type Mission } from './campaign';
 
 export interface StoryState {
@@ -43,7 +43,7 @@ export function pendingScene(c: Campaign): Scene | null {
     const t = scene.trigger;
     // The prologue also opens the story for saves made before the story existed.
     if (t.kind === 'new') return scene;
-    if (t.kind === 'won') return c.missionsWon >= t.atLeast ? scene : null;
+    if (t.kind === 'won') return c.missionsWon >= t.atLeast && (!t.after || s.completed.includes(t.after)) ? scene : null;
     if (t.kind === 'mission') return s.completed.includes(t.tag) ? scene : null;
   }
   return null;
@@ -91,6 +91,11 @@ export function finishScene(c: Campaign, scene: Scene, lastNode: string): void {
 export function addStoryMission(c: Campaign, def: StoryMissionDef): void {
   if (c.missions.some((m) => m.story === def.tag)) return;
   const faction = def.faction.find((f) => test(c, f.if))!.faction;
+  // Story operations are always a full three-pod fight, led by the faction's champion.
+  const pods = factionPods(faction, Math.max(3, def.difficulty));
+  const champ = ROSTER[faction].champion[0];
+  const last = pods[pods.length - 1];
+  if (!last.includes(champ)) last[0] = champ;
   const mission: Mission = {
     id: `m${c.nextId++}`,
     name: def.name,
@@ -99,9 +104,10 @@ export function addStoryMission(c: Campaign, def: StoryMissionDef): void {
     difficulty: def.difficulty,
     reward: def.reward,
     briefing: def.briefing,
-    pods: [...factionPods(faction, def.difficulty), ...factionPods(faction, def.difficulty).slice(0, 1)],
+    pods,
     story: def.tag,
-    threat: threatLevel(c),
+    threat: Math.max(def.threat ?? 1, threatLevel(c)),
+    bonusXp: def.xp,
   };
   c.missions.unshift(mission);
 }
@@ -111,4 +117,19 @@ export function chapterLabel(c: Campaign): string {
   const s = story(c);
   const last = [...SCENES].reverse().find((x) => s.seen.includes(x.id));
   return last ? `${last.chapter}: ${last.title}` : 'Prologue';
+}
+
+/** One line for the War Room: what the story is waiting on. */
+export function storyProgress(c: Campaign): string {
+  const op = c.missions.find((m) => m.story);
+  if (op) return `Story operation ready: ${op.name}. The story moves on when it is won.`;
+  const s = story(c);
+  const next = SCENES.find((x) => !s.seen.includes(x.id));
+  if (!next) return 'The story is complete. The city still needs you.';
+  const t = next.trigger;
+  if (t.kind === 'won') {
+    const left = t.atLeast - c.missionsWon;
+    if (left > 0) return `${left} more victor${left === 1 ? 'y' : 'ies'} until the next story beat. Use the time to train and equip the squad.`;
+  }
+  return 'Return to the Spire: the story continues.';
 }

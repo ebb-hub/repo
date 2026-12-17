@@ -21,6 +21,8 @@ export interface Mission {
   threat?: number;
   /** Set on story operations: the tag the story waits for. Story operations stay on the board until won. */
   story?: string;
+  /** Extra XP for each soldier on a won story operation. */
+  bonusXp?: number;
 }
 
 export interface ResearchDef {
@@ -32,6 +34,8 @@ export interface ResearchDef {
   duration: number;
   unlocks?: string[];
   requires?: string;
+  /** A story flag that must be set first (story operations open these up). */
+  requiresFlag?: string;
 }
 
 export interface Campaign {
@@ -72,7 +76,8 @@ export const RESEARCH: ResearchDef[] = [
   { id: 'dragonshard_focus', name: 'Dragonshard Focusing', description: 'Set Siberys shards into wands and rods.', cost: 160, duration: 3, unlocks: ['dragonshard_wand'], requires: 'warded_cloth' },
   { id: 'field_medicine', name: 'Jorasco Field Medicine', description: 'House Jorasco healers patch up our wounded faster. Injuries last one mission less.', cost: 90, duration: 1 },
   { id: 'tharashk_contacts', name: 'Tharashk Contacts', description: 'Bounty brokers pay us more. Mission rewards +25%.', cost: 110, duration: 2 },
-  { id: 'airship_berth', name: 'Lyrandar Airship Berth', description: 'A bigger airship lets us field a fifth soldier.', cost: 200, duration: 3, requires: 'tharashk_contacts' },
+  { id: 'airship_berth', name: 'Lyrandar Airship Berth', description: 'A bigger airship lets us field a fifth soldier. Offered after Operation Cathedral Fire.', cost: 200, duration: 2, requiresFlag: 'berth_offer' },
+  { id: 'galleon_berth', name: 'Lyrandar War Galleon', description: 'A war galleon with room for a sixth soldier. Offered after Operation Drowned Necropolis.', cost: 350, duration: 3, requires: 'airship_berth', requiresFlag: 'galleon_offer' },
 ];
 
 const NAMES = [
@@ -141,11 +146,12 @@ export function newCampaign(): Campaign {
 }
 
 export function squadSize(c: Campaign): number {
+  if (c.research.done.includes('galleon_berth')) return 6;
   return c.research.done.includes('airship_berth') ? 5 : SQUAD_SIZE;
 }
 
 export function difficulty(c: Campaign): number {
-  return Math.min(MAX_DIFFICULTY, 1 + Math.floor(c.missionsWon / 3));
+  return Math.min(MAX_DIFFICULTY, 1 + Math.floor(c.missionsWon / 5));
 }
 
 /** Enemy level: the average level of your best soldiers, so foes keep pace as the squad grows. */
@@ -270,7 +276,9 @@ export function unequip(c: Campaign, soldierId: string, slot: GearSlot): void {
 }
 
 export function availableResearch(c: Campaign): ResearchDef[] {
-  return RESEARCH.filter((r) => !c.research.done.includes(r.id) && (!r.requires || c.research.done.includes(r.requires)));
+  return RESEARCH.filter(
+    (r) => !c.research.done.includes(r.id) && (!r.requires || c.research.done.includes(r.requires)) && (!r.requiresFlag || (story(c).flags[r.requiresFlag] ?? 0) > 0),
+  );
 }
 
 export function startResearch(c: Campaign, id: string): string | null {
@@ -294,7 +302,7 @@ export function applyResult(c: Campaign, r: BattleResult): string[] {
     if (!s) continue;
     s.missions++;
     s.kills += m.kills;
-    const xp = m.kills + (r.victory ? 3 : 1);
+    const xp = m.kills + (r.victory ? 4 + (r.mission.bonusXp ?? 0) : 1);
     s.xp += xp;
     notes.push(`${s.name} earns ${xp} XP.`);
     if (m.downed) {

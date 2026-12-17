@@ -92,6 +92,20 @@ export class Battle {
     this.threat = threat;
     const parsed = parseMap(map);
     this.grid = parsed.grid;
+    // Older hand-made maps have five spawn points; a sixth soldier lands on the nearest free floor.
+    while (parsed.playerSpawns.length < squad.length) {
+      const taken = (p: Pos) => parsed.playerSpawns.some((q) => q.x === p.x && q.y === p.y) || parsed.podSpawns.some((pod) => pod.some((q) => q.x === p.x && q.y === p.y));
+      const from = parsed.playerSpawns[0] ?? { x: 1, y: 1 };
+      let best: Pos | null = null;
+      for (let y = 0; y < this.grid.height; y++)
+        for (let x = 0; x < this.grid.width; x++) {
+          const p = { x, y };
+          if (this.grid.tile(p) !== 'floor' || taken(p)) continue;
+          if (!best || Math.abs(x - from.x) + Math.abs(y - from.y) < Math.abs(best.x - from.x) + Math.abs(best.y - from.y)) best = p;
+        }
+      if (!best) break;
+      parsed.playerSpawns.push(best);
+    }
     squad.forEach((m, i) => {
       const pos = parsed.playerSpawns[i];
       if (!pos) return;

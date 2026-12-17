@@ -2238,3 +2238,19 @@ button.class-card:hover {
 .slots.four .slot { min-width: 0; padding: 8px 10px; }
 .slots.four .slot-btns { flex-wrap: wrap; }
 .slots.four .slot-btns .link-btn { padding: 3px 8px; }
+
+/* Story progress and gate warnings in the War Room. */
+.room-sub.story-next {
+  color: var(--gold);
+  font-style: normal;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+.mission .gate-note {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #cfe8d8;
+}
+.mission .gate-note.warn {
+  color: #ff9a7a;
+}

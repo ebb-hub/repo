@@ -38,9 +38,15 @@ function win(c: Campaign, n: number): void {
 /** Runs the whole story with the given picks per scene; returns the ending reached. */
 function runStory(picks: Record<string, number[]>): string {
   const c = newCampaign();
-  const order = ['prologue', 'ch1_ledger', 'ch2_inquisitor', 'ch3_whispers', 'ch4_eve'];
+  const order = ['prologue', 'ch1_ledger', 'op1_foundry', 'op1_debrief', 'ch2_inquisitor', 'op2_cathedral', 'op2_debrief', 'ch3_whispers', 'op3_vault', 'op3_debrief', 'op4_necropolis', 'op4_debrief', 'ch4_eve'];
   for (const id of order) {
-    while (!pendingScene(c)) win(c, 1);
+    for (let guard = 0; !pendingScene(c); guard++) {
+      // Story operations are gates: win them when they are on the board, otherwise fly a regular mission.
+      const op = c.missions.find((m) => m.story);
+      if (op) applyResult(c, { victory: true, mission: op, squad: [], loot: [] });
+      else win(c, 1);
+      expect(guard).toBeLessThan(40);
+    }
     const scene = pendingScene(c)!;
     expect(scene.id).toBe(id);
     play(c, scene, picks[id]);

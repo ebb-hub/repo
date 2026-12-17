@@ -140,7 +140,7 @@ describe('campaign', () => {
     startResearch(c, 'cannith_forgecraft');
     const notes = applyResult(c, { victory: true, mission: m, loot: ['claw_cloak'], squad: [{ soldierId: a.id, kills: 2, downed: false }, { soldierId: b.id, kills: 0, downed: true }] });
     expect(c.missionsWon).toBe(1);
-    expect(a.xp).toBe(5);
+    expect(a.xp).toBe(6);
     expect(b.injured).toBe(2);
     expect(c.inventory).toContain('claw_cloak');
     expect(c.research.done).toContain('cannith_forgecraft');
@@ -339,5 +339,33 @@ describe('enemy forces', () => {
     expect(big.hp).toBeGreaterThan(t.hp * 3);
     expect(big.damage[0]).toBe(t.damage[0] + 5);
     expect(big.aim).toBeGreaterThan(t.aim);
+  });
+});
+
+describe('campaign length and squad size', () => {
+  it('grows the squad to five and then six through story-gated research', async () => {
+    const { newCampaign, squadSize, availableResearch } = await import('../src/game/campaign');
+    const { story } = await import('../src/game/story');
+    const c = newCampaign();
+    expect(squadSize(c)).toBe(4);
+    expect(availableResearch(c).some((r) => r.id === 'airship_berth')).toBe(false);
+    story(c).flags.berth_offer = 1;
+    expect(availableResearch(c).some((r) => r.id === 'airship_berth')).toBe(true);
+    c.research.done.push('airship_berth');
+    expect(squadSize(c)).toBe(5);
+    expect(availableResearch(c).some((r) => r.id === 'galleon_berth')).toBe(false);
+    story(c).flags.galleon_offer = 1;
+    c.research.done.push('galleon_berth');
+    expect(squadSize(c)).toBe(6);
+  });
+
+  it('leaves enough XP on the table for six soldiers to reach level 12 before the finale', async () => {
+    const { SCENES } = await import('../src/data/story');
+    const { XP_TABLE } = await import('../src/game/soldier');
+    const eve = SCENES.find((s) => s.id === 'ch4_eve')!;
+    const wins = eve.trigger.kind === 'won' ? eve.trigger.atLeast : 0;
+    // Squad of 4 for roughly the first 11 wins, 5 until about 22, then 6; about 4.5 XP per soldier per win.
+    const seats = Math.min(wins, 11) * 4 + Math.max(0, Math.min(wins, 22) - 11) * 5 + Math.max(0, wins - 22) * 6;
+    expect(seats * 4.5).toBeGreaterThanOrEqual(6 * XP_TABLE[11]);
   });
 });

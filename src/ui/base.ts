@@ -1,7 +1,7 @@
 import { ABILITIES } from '../data/abilities';
 import { RACES } from '../data/races';
 import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, type ClassDef, type Talent } from '../data/classes';
-import { ENEMIES, FACTIONS } from '../data/enemies';
+import { ENEMIES, FACTIONS, MAX_DIFFICULTY } from '../data/enemies';
 import { ARMOR_LABEL, ITEMS, PROF_LABEL, RARITY_COLOR, describeItem, type ArmorCategory, type ItemDef } from '../data/items';
 import { getMap } from '../game/mapgen';
 import {
@@ -17,6 +17,7 @@ import {
   sell,
   shopItems,
   squadSize,
+  threatLevel,
   startResearch,
   unequip,
   type Campaign,
@@ -58,7 +59,7 @@ import { hex } from './theme';
 import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
 import { ABILITY_LIST, ABILITY_NAME, BACKGROUND, CLASS_RULES, FEAT, SKILL_ABILITY, SKILL_EFFECT, fmtMod, mod } from '../data/dnd';
 import type { AttackProfile } from '../game/types';
-import { chapterLabel } from '../game/story';
+import { chapterLabel, storyProgress } from '../game/story';
 
 export type Room = 'war' | 'barracks' | 'armory' | 'research' | 'recruits';
 
@@ -258,7 +259,8 @@ export class BaseView {
           <h3>${esc(m.name)}</h3>
           <div class="where">${esc(map.name)} · ${esc(map.location)}</div>
           <p>${esc(m.briefing)}</p>
-          <div class="meta"><span>${'◆'.repeat(m.difficulty)}${'◇'.repeat(5 - m.difficulty)}</span><span>⚜ ${m.reward}</span></div>
+          <div class="meta"><span title="Difficulty">${'◆'.repeat(m.difficulty)}${'◇'.repeat(Math.max(0, MAX_DIFFICULTY - m.difficulty))}</span><span title="Enemy level">☠ Lv ${m.threat ?? 1}</span><span>⚜ ${m.reward}</span></div>
+          ${m.story ? `<div class="gate-note${(m.threat ?? 1) > threatLevel(c) ? ' warn' : ''}">${(m.threat ?? 1) > threatLevel(c) ? `Your squad averages level ${threatLevel(c)}. This operation is tuned for level ${m.threat}.` : 'Tests your best squad and gear.'}${m.bonusXp ? ` +${m.bonusXp} bonus XP each.` : ''}</div>` : ''}
           <div class="enemies">${[...counts].map(([n, k]) => `${k}× ${esc(n)}`).join(' · ')}</div>
         </button>`;
       })
@@ -277,6 +279,7 @@ export class BaseView {
       : `<section class="panel hint">Pick an operation to plan the strike.</section>`;
     return `<h1 class="room-title">War Room</h1>
       <p class="room-sub">Reports from across Sharn. Choose where the cell strikes next.</p>
+      <p class="room-sub story-next">${esc(storyProgress(c))}</p>
       <div class="missions">${cards}</div>${squad}
       <section class="panel log"><h2>Cell log</h2>${c.log.slice(0, 6).map((l) => `<div>${esc(l)}</div>`).join('')}</section>`;
   }
