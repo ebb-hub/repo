@@ -1,5 +1,5 @@
 import { ITEMS } from '../data/items';
-import { MAPS } from '../data/maps';
+import { isValidMapId } from './mapgen';
 import { CAST, ENDINGS, SCENES, type Cond, type Effect, type Line, type Scene, type StoryMissionDef } from '../data/story';
 import { factionPods } from '../data/enemies';
 import type { Campaign, Mission } from './campaign';
@@ -95,7 +95,7 @@ export function addStoryMission(c: Campaign, def: StoryMissionDef): void {
     id: `m${c.nextId++}`,
     name: def.name,
     faction,
-    mapId: MAPS[def.mapId] ? def.mapId : Object.keys(MAPS)[0],
+    mapId: isValidMapId(def.mapId) ? def.mapId : 'skybridge',
     difficulty: def.difficulty,
     reward: def.reward,
     briefing: def.briefing,

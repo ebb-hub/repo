@@ -1,7 +1,7 @@
 import { ABILITIES } from '../data/abilities';
 import { FACTIONS } from '../data/enemies';
 import { ITEMS, RARITY_COLOR } from '../data/items';
-import { MAPS } from '../data/maps';
+import { getMap } from '../game/mapgen';
 import { SETTING } from '../data/setting';
 import type { Mission } from '../game/campaign';
 import type { Battle } from '../game/battle';
@@ -202,7 +202,7 @@ export class Hud {
   }
 
   showBriefing(mission: Mission): void {
-    const map = MAPS[mission.mapId];
+    const map = getMap(mission.mapId);
     const f = FACTIONS[mission.faction];
     $('mission').textContent = mission.name;
     this.overlay(

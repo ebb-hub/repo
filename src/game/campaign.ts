@@ -4,7 +4,8 @@ import { CLASS_LIST } from '../data/classes';
 import { FACTIONS, factionPods, type Faction } from '../data/enemies';
 import { story, type StoryState } from './story';
 import { ITEMS, weaponSlot, type ItemDef } from '../data/items';
-import { FACTION_MAPS, MAPS } from '../data/maps';
+import { FACTION_THEMES } from '../data/themes';
+import { genMapId, isValidMapId } from './mapgen';
 import { POLYMATH_CHANCE, newSoldier, normalizeSoldier, type Soldier } from './soldier';
 
 export interface Mission {
@@ -147,7 +148,7 @@ export function difficulty(c: Campaign): number {
 
 export function makeMission(c: Campaign, faction: Faction): Mission {
   const d = Math.min(5, difficulty(c) + (rng() < 0.3 ? 1 : 0));
-  const mapId = pick(FACTION_MAPS[faction]);
+  const mapId = genMapId(pick(FACTION_THEMES[faction]), Math.floor(rng() * 1e6));
   const bonus = c.research.done.includes('tharashk_contacts') ? 1.25 : 1;
   return {
     id: `m${c.nextId++}`,
@@ -336,7 +337,7 @@ export function loadCampaign(): Campaign | null {
     if (c.version !== 1 || !Array.isArray(c.soldiers)) return null;
     for (const s of c.soldiers) normalizeSoldier(s);
     // Missions saved by an older build may name a map that no longer exists.
-    if (c.missions.some((m) => !MAPS[m.mapId])) refreshMissions(c);
+    if (c.missions.some((m) => !isValidMapId(m.mapId))) refreshMissions(c);
     return c;
   } catch {
     return null;

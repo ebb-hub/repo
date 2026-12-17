@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../data/enemies';
-import { MAPS } from '../data/maps';
+import { getMap } from '../game/mapgen';
 import type { Mission } from '../game/campaign';
 import { buildTemplate, type Soldier } from '../game/soldier';
 import { lookFor, makeFigure, type Figure } from './assets';
@@ -108,7 +108,7 @@ class TransitScene implements StageView {
 }
 
 export function playTransit(stage: Stage, root: HTMLElement, mission: Mission, squad: Soldier[]): Promise<void> {
-  const map = MAPS[mission.mapId];
+  const map = getMap(mission.mapId);
   const faction = FACTIONS[mission.faction];
   root.innerHTML = `
     <div class="transit-text">

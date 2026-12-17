@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ABILITIES } from '../data/abilities';
 import { ITEMS, RARITY_COLOR } from '../data/items';
-import { MAPS } from '../data/maps';
+import { getMap } from '../game/mapgen';
+import { THEMES, type ThemeDef } from '../data/themes';
+import { coverFor, coverProp, gapMaterial, groundMaterial, interiorShell, rain, themeFloorTexture, themeWall } from './themes3d';
 import { takeEnemyTurn } from '../game/ai';
 import { Battle } from '../game/battle';
 import type { BattleResult, Mission } from '../game/campaign';
@@ -12,7 +14,7 @@ import type { AbilityId, BattleEvent, HitChance, Pos, Unit } from '../game/types
 import { Hud } from '../ui/hud';
 import { COLORS, hex } from '../ui/theme';
 import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
-import { PALETTE, airTraffic, box, brass, clouds, freeze, nightSky, darkBrass, environment, floorTexture, glowMat, makeRenderer, pillar, planter, railing, searchlight, skyline, stone } from './deco';
+import { PALETTE, airTraffic, box, brass, clouds, freeze, nightSky, darkBrass, environment, glowMat, makeRenderer, railing, searchlight, skyline, stone } from './deco';
 import { Post } from './post';
 import { gfx } from './quality';
 
@@ -123,6 +125,8 @@ export class BattleView {
   private selectRing!: THREE.Group;
   private beams: THREE.Mesh[] = [];
   private traffic: { group: THREE.Group; update(dt: number): void } | null = null;
+  private rainFx: { mesh: THREE.LineSegments; update(time: number): void } | null = null;
+  private theme: ThemeDef = THEMES.skybridge;
   private fxLights: THREE.PointLight[] = [];
   private faded = new WeakMap<THREE.Material, THREE.Material>();
 
@@ -175,7 +179,9 @@ export class BattleView {
     this.cfg = data;
     const { mission, soldiers } = data;
     const squad = soldiers.map((s) => ({ template: buildTemplate(s), name: s.name, soldierId: s.id }));
-    this.battle = new Battle(MAPS[mission.mapId], squad, Math.random, mission.pods);
+    const map = getMap(mission.mapId);
+    this.theme = THEMES[map.theme ?? 'skybridge'];
+    this.battle = new Battle(map, squad, Math.random, mission.pods);
     this.selected = null;
     this.mode = null;
     this.preview = null;
@@ -248,26 +254,40 @@ export class BattleView {
     const grid = this.battle.grid;
     const centre = new THREE.Vector3(grid.width / 2, 0, grid.height / 2);
 
-    s.add(nightSky());
-    this.traffic = airTraffic(centre, 10, 90, 10, 32, 23);
-    s.add(this.traffic.group);
-    const city = skyline(centre, 26, 100, 70, 7);
-    s.add(city);
-    const cl = clouds(26, 160, -14, 4);
-    cl.position.copy(centre);
-    s.add(cl);
+    const th = this.theme;
     this.beams = [];
-    for (let i = 0; i < 5; i++) {
-      const b = searchlight(i % 2 ? 0xbfe8ff : 0xffe0b0);
-      const a = (i / 5) * Math.PI * 2;
-      b.position.set(centre.x + Math.cos(a) * 40, -25, centre.z + Math.sin(a) * 40);
-      b.rotation.set(Math.PI + 0.3, 0, 0.3);
-      s.add(b);
-      this.beams.push(b);
+    this.traffic = null;
+    this.rainFx = null;
+    if (th.outdoor) {
+      s.add(nightSky());
+      this.traffic = airTraffic(centre, 10, 90, 10, 32, 23);
+      s.add(this.traffic.group);
+      // At street level the towers stand on the ground around you; up high they rise from the depths.
+      const city = th.id === 'street' ? skyline(centre, 20, 90, 60, 7) : skyline(centre, 26, 100, 70, 7);
+      if (th.id === 'street') city.position.y = 30;
+      s.add(city);
+      const cl = clouds(26, 160, th.id === 'street' ? 30 : -14, 4);
+      cl.position.add(centre);
+      s.add(cl);
+      for (let i = 0; i < 5; i++) {
+        const b = searchlight(i % 2 ? 0xbfe8ff : 0xffe0b0);
+        const a = (i / 5) * Math.PI * 2;
+        b.position.set(centre.x + Math.cos(a) * 60, th.id === 'street' ? 0 : -25, centre.z + Math.sin(a) * 60);
+        b.rotation.set(Math.PI + 0.3, 0, 0.3);
+        s.add(b);
+        this.beams.push(b);
+      }
+      if (th.rain) s.fog = new THREE.Fog(0x141c30, 30, 130);
+      this.rainFx = rain(new THREE.Vector3(centre.x, 0, centre.z), th.rain ? gfx().shadowMap > 1024 ? 2600 : 1600 : 500);
+      s.add(this.rainFx.mesh);
+    } else {
+      s.background = new THREE.Color(0x070605);
+      s.fog = new THREE.Fog(0x070605, 30, 70);
+      s.add(interiorShell(th, grid.width, grid.height));
     }
 
-    s.add(new THREE.HemisphereLight(0x6a8ad0, 0x1a1420, 0.9));
-    const sun = new THREE.DirectionalLight(0xffc48a, 2.6);
+    s.add(new THREE.HemisphereLight(th.outdoor ? 0x6a8ad0 : th.light.key, 0x1a1420, th.light.ambient));
+    const sun = new THREE.DirectionalLight(th.light.key, th.light.keyStrength);
     sun.position.set(centre.x - 14, 22, centre.z + 10);
     sun.target.position.copy(centre);
     sun.castShadow = true;
@@ -280,7 +300,7 @@ export class BattleView {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.02;
     s.add(sun, sun.target);
-    const rim = new THREE.DirectionalLight(0x4fd0c0, 0.7);
+    const rim = new THREE.DirectionalLight(th.id === 'sewer' ? 0x5fd8a0 : 0x4fd0c0, th.outdoor ? 0.7 : 0.4);
     rim.position.set(centre.x + 16, 10, centre.z - 14);
     s.add(rim);
 
@@ -297,7 +317,7 @@ export class BattleView {
       { x: grid.width * 0.72, y: grid.height * 0.72 },
     ];
     for (const [i, p] of lampSpots.entries()) {
-      const l = new THREE.PointLight(i === 3 ? 0x5fd8c8 : 0xffb066, 9, 9, 1.4);
+      const l = new THREE.PointLight(i === 3 && this.theme.outdoor ? 0x5fd8c8 : this.theme.light.lamp, this.theme.light.strength, 9, 1.4);
       l.position.set(p.x, 2.6, p.y);
       s.add(l);
     }
@@ -348,32 +368,63 @@ export class BattleView {
   private buildFloor(): void {
     this.floorLayer.clear();
     const grid = this.battle.grid;
+    const th = this.theme;
     const tiles: [Pos, boolean][] = [];
     for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) if (grid.tile({ x, y }) !== 'void') tiles.push([{ x, y }, (x + y) % 2 === 0]);
+    const wet = th.rain;
     for (const alt of [false, true]) {
       const list = tiles.filter((t) => t[1] === alt);
-      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.3, 1), new THREE.MeshStandardMaterial({ map: floorTexture(alt), roughness: 0.35, metalness: 0.2 }), list.length);
+      const floorMat = new THREE.MeshStandardMaterial({ map: themeFloorTexture(th, alt), roughness: wet ? 0.18 : 0.35, metalness: wet ? 0.35 : 0.2 });
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.3, 1), floorMat, list.length);
       const m = new THREE.Matrix4();
       list.forEach(([p], i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, -0.15, p.y)));
       mesh.receiveShadow = true;
       this.floorLayer.add(mesh);
     }
-    // The bridge's underside: girders dropping into the haze.
-    const under = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 3, 1), stone(), tiles.length);
     const m = new THREE.Matrix4();
-    tiles.forEach(([p], i) => under.setMatrixAt(i, m.makeTranslation(p.x, -1.8, p.y)));
-    this.floorLayer.add(under);
     const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    for (const [p] of tiles) {
-      for (const [dx, dy] of dirs) {
-        if (grid.tile({ x: p.x + dx, y: p.y + dy }) !== 'void') continue;
-        const ex = p.x + dx * 0.47;
-        const ey = p.y + dy * 0.47;
-        const a = new THREE.Vector3(ex - dy * 0.5, 0, ey - dx * 0.5);
-        const b = new THREE.Vector3(ex + dy * 0.5, 0, ey + dx * 0.5);
-        this.floorLayer.add(railing(a, b));
-        const trim = box(dx ? 0.06 : 1, 0.06, dx ? 1 : 0.06, brass(), p.x + dx * 0.5, -0.03, p.y + dy * 0.5);
-        this.floorLayer.add(trim);
+    if (th.gap === 'drop') {
+      // The bridge's underside: girders dropping into the haze.
+      const under = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 3, 1), stone(), tiles.length);
+      tiles.forEach(([p], i) => under.setMatrixAt(i, m.makeTranslation(p.x, -1.8, p.y)));
+      this.floorLayer.add(under);
+      for (const [p] of tiles) {
+        for (const [dx, dy] of dirs) {
+          if (grid.tile({ x: p.x + dx, y: p.y + dy }) !== 'void') continue;
+          const ex = p.x + dx * 0.47;
+          const ey = p.y + dy * 0.47;
+          const a = new THREE.Vector3(ex - dy * 0.5, 0, ey - dx * 0.5);
+          const b = new THREE.Vector3(ex + dy * 0.5, 0, ey + dx * 0.5);
+          this.floorLayer.add(railing(a, b));
+          const trim = box(dx ? 0.06 : 1, 0.06, dx ? 1 : 0.06, brass(), p.x + dx * 0.5, -0.03, p.y + dy * 0.5);
+          this.floorLayer.add(trim);
+        }
+      }
+    } else {
+      // Solid ground: a slab under the field, sunk where water, drains or pits open up.
+      const gw = grid.width;
+      const gh = grid.height;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(gw + 60, 1, gh + 60), groundMaterial(th));
+      slab.position.set((gw - 1) / 2, -1.6, (gh - 1) / 2);
+      slab.receiveShadow = true;
+      this.floorLayer.add(slab);
+      const gaps: Pos[] = [];
+      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) if (grid.tile({ x, y }) === 'void') gaps.push({ x, y });
+      if (gaps.length) {
+        const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), gapMaterial(th), gaps.length);
+        gaps.forEach((p, i) => pool.setMatrixAt(i, m.makeTranslation(p.x, th.gap === 'water' ? -0.42 : -0.7, p.y)));
+        pool.receiveShadow = true;
+        this.floorLayer.add(pool);
+      }
+      // Tile sides down to the slab so gaps read as sunken channels.
+      const sides = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1.1, 1), th.gap === 'water' ? stone() : groundMaterial(th), tiles.length);
+      tiles.forEach(([p], i) => sides.setMatrixAt(i, m.makeTranslation(p.x, -0.85, p.y)));
+      this.floorLayer.add(sides);
+      for (const [p] of tiles) {
+        for (const [dx, dy] of dirs) {
+          if (grid.tile({ x: p.x + dx, y: p.y + dy }) !== 'void') continue;
+          this.floorLayer.add(box(dx ? 0.08 : 1, 0.05, dx ? 1 : 0.08, th.gap === 'water' ? stone() : darkBrass(), p.x + dx * 0.48, 0, p.y + dy * 0.48));
+        }
       }
     }
     freeze(this.floorLayer);
@@ -392,7 +443,8 @@ export class BattleView {
         if (t !== 'wall' && t !== 'low') continue;
         const edge = x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1;
         const tall = t === 'wall' && !edge;
-        const g = t === 'wall' ? pillar(edge ? EDGE_H : WALL_H) : planter(x * 31 + y * 17);
+        const seed = x * 31 + y * 17;
+        const g = t === 'wall' ? themeWall(this.theme, edge ? EDGE_H : WALL_H, seed) : coverProp(coverFor(this.theme, x, y), seed);
         g.position.set(x, 0, y);
         if (tall) {
           this.propLayer.add(g);
@@ -550,6 +602,7 @@ export class BattleView {
       this.selectRing.scale.set(s, 1, s);
     }
     for (const [i, b] of this.beams.entries()) b.rotation.z = Math.sin(now * 0.25 + i * 1.7) * 0.45;
+    this.rainFx?.update(now);
     this.traffic?.update(dt);
     this.updateCutaways();
 

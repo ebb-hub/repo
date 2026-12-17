@@ -3,7 +3,7 @@ import { RACES } from '../data/races';
 import { CLASSES, EXTRA_ATTACK_CLASSES, EXTRA_ATTACK_LEVEL, VETERAN_TALENTS, type ClassDef, type Talent } from '../data/classes';
 import { ENEMIES, FACTIONS } from '../data/enemies';
 import { ARMOR_LABEL, ITEMS, PROF_LABEL, RARITY_COLOR, describeItem, type ArmorCategory, type ItemDef } from '../data/items';
-import { MAPS } from '../data/maps';
+import { getMap } from '../game/mapgen';
 import {
   RECRUIT_COST,
   RESEARCH,
@@ -250,7 +250,7 @@ export class BaseView {
     const cards = c.missions
       .map((m) => {
         const f = FACTIONS[m.faction];
-        const map = MAPS[m.mapId];
+        const map = getMap(m.mapId);
         const counts = new Map<string, number>();
         for (const id of m.pods.flat()) counts.set(ENEMIES[id].className, (counts.get(ENEMIES[id].className) ?? 0) + 1);
         return `<button class="mission${m.id === this.selectedMission ? ' selected' : ''}${m.story ? ' story' : ''}" data-act="mission" data-id="${m.id}" style="--fc:${f.color}">
@@ -286,7 +286,7 @@ export class BaseView {
     const c = this.c;
     const m = c.missions.find((x) => x.id === this.selectedMission)!;
     const f = FACTIONS[m.faction];
-    const map = MAPS[m.mapId];
+    const map = getMap(m.mapId);
     const max = squadSize(c);
     const order = [...this.squad];
     const slots = Array.from({ length: max }, (_, i) => {

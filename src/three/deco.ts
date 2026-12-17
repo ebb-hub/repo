@@ -32,7 +32,7 @@ export function environment(renderer: THREE.WebGLRenderer): THREE.Texture {
   return envTex;
 }
 
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.CanvasTexture {
+export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -49,7 +49,7 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
 
 const css = (c: number, a = 1) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let s = seed % 2147483647 || 1;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
@@ -57,7 +57,7 @@ function rng(seed: number): () => number {
 // ------------------------------------------------------------ textures
 
 const cache = new Map<string, THREE.Texture>();
-function cached(key: string, make: () => THREE.Texture): THREE.Texture {
+export function cached(key: string, make: () => THREE.Texture): THREE.Texture {
   let t = cache.get(key);
   if (!t) cache.set(key, (t = make()));
   return t;
@@ -164,7 +164,7 @@ export function panelTexture(): THREE.Texture {
 // ------------------------------------------------------------ materials
 
 const mats = new Map<string, THREE.Material>();
-function mat<T extends THREE.Material>(key: string, make: () => T): T {
+export function mat<T extends THREE.Material>(key: string, make: () => T): T {
   let m = mats.get(key) as T | undefined;
   if (!m) mats.set(key, (m = make()));
   return m;
@@ -377,10 +377,21 @@ export function skyline(center: THREE.Vector3, inner: number, outer: number, cou
 }
 
 /** Searchlight beams sweeping the clouds, a staple of deco city skylines. */
-export function searchlight(color = 0xfff0c0): THREE.Mesh {
-  const geo = new THREE.ConeGeometry(2.2, 40, 16, 1, true);
-  geo.translate(0, -20, 0);
-  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+export function searchlight(color = 0xfff0c0, length = 160): THREE.Mesh {
+  // Long enough to leave the top of the screen; the beam fades softly towards its far end.
+  const geo = new THREE.ConeGeometry(length * 0.055, length, 20, 1, true);
+  geo.translate(0, -length / 2, 0);
+  const fade = cached('beamFade', () =>
+    canvasTexture(4, 128, (g) => {
+      const grad = g.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0, 'rgb(255,255,255)');
+      grad.addColorStop(0.55, 'rgb(150,150,150)');
+      grad.addColorStop(1, 'rgb(60,60,60)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 4, 128);
+    }),
+  );
+  const m = new THREE.MeshBasicMaterial({ color, alphaMap: fade, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   return new THREE.Mesh(geo, m);
 }
 

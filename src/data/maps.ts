@@ -1,4 +1,5 @@
 import type { Faction } from './enemies';
+import type { ThemeId } from './themes';
 
 export interface MapDef {
   id: string;
@@ -6,6 +7,8 @@ export interface MapDef {
   /** Where in Sharn this map is set. */
   location: string;
   layout: string[];
+  /** Look and weather of the battlefield. */
+  theme?: ThemeId;
 }
 
 /**
@@ -15,6 +18,7 @@ export interface MapDef {
 export const MAPS: Record<string, MapDef> = {
   skybridge: {
     id: 'skybridge',
+    theme: 'skybridge',
     name: 'Kavarrah Skybridge',
     location: 'Upper Dura',
     layout: [
@@ -38,6 +42,7 @@ export const MAPS: Record<string, MapDef> = {
   },
   cogs: {
     id: 'cogs',
+    theme: 'factory',
     name: 'The Cogs Foundry',
     location: 'The Cogs, beneath Sharn',
     layout: [
@@ -61,6 +66,7 @@ export const MAPS: Record<string, MapDef> = {
   },
   plaza: {
     id: 'plaza',
+    theme: 'temple',
     name: 'Plaza of the Silver Flame',
     location: 'Upper Central',
     layout: [
@@ -84,6 +90,7 @@ export const MAPS: Record<string, MapDef> = {
   },
   terrace: {
     id: 'terrace',
+    theme: 'skybridge',
     name: 'Korranberg Tower Terrace',
     location: 'Skyway, high above Upper Central',
     layout: [
