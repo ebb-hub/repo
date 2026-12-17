@@ -74,6 +74,8 @@ export interface AttackProfile {
   range: number;
   onHit?: [StatusId, number];
   proficient?: boolean;
+  /** Where the d20 attack bonus comes from: ability modifier, proficiency, the rest. */
+  toHit?: [string, number][];
 }
 
 export interface UnitTemplate {
@@ -97,6 +99,8 @@ export interface UnitTemplate {
   shieldStart?: number;
   /** A second weapon used for melee attacks, when the primary weapon is ranged. */
   melee?: AttackProfile;
+  /** Where the d20 attack bonus of the main weapon comes from. */
+  toHit?: [string, number][];
   /** Aim penalty for reaction shots against this unit (Stealth). */
   reactionDefense?: number;
   /** Status applied by every hit with the primary weapon. */
@@ -210,6 +214,7 @@ export type BattleEvent =
       chance: number;
       reaction: boolean;
       melee: boolean;
+      roll?: D20Roll;
       hpAfter: number;
       shieldAfter: number;
     }
@@ -231,4 +236,30 @@ export interface HitChance {
   cover: 0 | 1 | 2;
   flanked: boolean;
   breakdown: [string, number][];
+  /** The d20 roll behind the chance: d20 + bonus against the target's armour class. */
+  d20: D20Check;
+}
+
+export interface D20Check {
+  bonus: number;
+  ac: number;
+  /** +1 advantage (roll two, keep the higher), -1 disadvantage (keep the lower). */
+  adv: -1 | 0 | 1;
+  /** The lowest natural roll that crits. */
+  critOn: number;
+  /** Never misses: no roll is made. */
+  auto: boolean;
+  bonusParts: [string, number][];
+  acParts: [string, number][];
+  advWhy: string[];
+}
+
+/** The dice actually thrown for one attack. */
+export interface D20Roll {
+  dice: number[];
+  natural: number;
+  bonus: number;
+  ac: number;
+  adv: -1 | 0 | 1;
+  auto: boolean;
 }

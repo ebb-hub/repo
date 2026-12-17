@@ -406,6 +406,7 @@ export interface SoldierStats extends Stats {
   prof: Proficiencies;
   profBonus: number;
   reactionDefense: number;
+  toHit?: [string, number][];
 }
 
 const has = (s: Soldier, feat: string) => featsOf(s).includes(feat);
@@ -522,8 +523,11 @@ export function computeStats(s: Soldier): SoldierStats {
       : w.stat === 'finesse' ? Math.max(m('str'), m('dex'))
       : m(w.stat);
     const proficient = canUse(s, w, p);
-    let aim = primary.base.aim + (lvl - 1) * 2 + (statMod - 2) * 4 + w.aim + (armor?.aim ?? 0) + stats.aim;
-    if (!proficient) aim -= 20;
+    // A d20 attack: ability modifier plus proficiency, then class training, weapon and gear.
+    // Aim is kept in 5% steps, one per point on the die: 50 + 5 x (attack bonus).
+    const statName: Ability = w.stat === 'spell' ? (p.spell ?? (['int', 'wis', 'cha'] as Ability[]).sort((a, b) => s.scores[b] - s.scores[a])[0]) : w.stat === 'finesse' ? (m('dex') > m('str') ? 'dex' : 'str') : w.stat;
+    const pb = proficient ? profBonus(lvl) : 0;
+    let aim = 50 + 5 * (statMod + pb) + (primary.base.aim - 70) + w.aim + (armor?.aim ?? 0) + stats.aim;
     if (!armorProficient) aim -= 15;
     if (!shieldProficient) aim -= 15;
     if (has(s, 'lucky')) aim += 5;
@@ -547,10 +551,15 @@ export function computeStats(s: Soldier): SoldierStats {
       if (has(s, 'spell_sniper')) { aim += 10; range += 2; }
     }
     if (w.crossbow && has(s, 'crossbow_expert')) { aim += 10; crit += 10; }
+    const total = Math.round((aim - 50) / 5);
+    const toHit: [string, number][] = [[`${statName.toUpperCase()} modifier`, statMod]];
+    if (pb) toHit.push(['Proficiency', pb]);
+    if (total - statMod - pb) toHit.push(['Training & gear', total - statMod - pb]);
     return {
       weapon: w,
       name: w.name,
       aim,
+      toHit,
       damage: [Math.max(1, w.damage[0] + bonus), Math.max(1, w.damage[1] + bonus)],
       crit: Math.max(0, crit),
       range,
@@ -569,6 +578,7 @@ export function computeStats(s: Soldier): SoldierStats {
   return {
     ...stats,
     aim: main.aim,
+    toHit: main.toHit,
     crit: main.crit,
     flags: [...flags],
     weapon: main.weapon!,
@@ -596,6 +606,7 @@ export function buildTemplate(s: Soldier): UnitTemplate {
     figure: 'soldier',
     hp: st.hp,
     aim: st.aim,
+    toHit: st.toHit,
     mobility: Math.max(3, st.mobility),
     defense: st.defense,
     sight: st.sight,

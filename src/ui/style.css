@@ -1416,3 +1416,66 @@ body.aiming #side {
   border-left: none;
   border-right: 2px solid rgba(212, 175, 55, 0.6);
 }
+
+/* ---------------------------------------------------------------- d20 */
+#info .d20-line { margin: 2px 0 4px; color: var(--cream); }
+#info .d20-chip, #info .ac-chip { font-family: var(--display); font-weight: 400; padding: 0 6px; border: 1px solid var(--gold-dim); color: var(--gold); }
+#info .ac-chip { color: var(--cream); }
+#info .need { color: var(--muted); margin: 0 6px; }
+#info .breakdown em { font-style: normal; font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold-dim); margin-right: 8px; }
+
+#dice {
+  position: fixed;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+#dice.show { opacity: 1; }
+#dice .dice-row { display: flex; gap: 18px; }
+#dice .die {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.7));
+}
+#dice .die svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#dice .die b {
+  position: relative;
+  font-family: var(--display);
+  font-size: 34px;
+  color: var(--cream);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+}
+#dice .die.spin { animation: d20spin 0.12s linear infinite; }
+#dice .die.land { animation: d20land 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+#dice .die.drop { opacity: 0.35; transform: scale(0.8); }
+#dice .die.nat20 b { color: var(--gold); }
+#dice .die.nat1 b { color: var(--crimson); }
+#dice .dice-sum {
+  font-family: var(--display);
+  font-size: 22px;
+  letter-spacing: 2px;
+  color: var(--cream);
+  background: rgba(7, 8, 13, 0.82);
+  border: 1px solid var(--gold-dim);
+  padding: 4px 14px;
+  clip-path: var(--chamfer);
+  white-space: nowrap;
+}
+#dice .dice-sum .hit { color: var(--emerald); }
+#dice .dice-sum .miss { color: var(--crimson); }
+#dice .dice-sum .crit { color: var(--gold); }
+#dice .dice-who { font-size: 11px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); }
+#dice.enemy .die svg polygon:first-child { fill: #3a1418; }
+@keyframes d20spin { from { transform: rotate(0deg) scale(0.95); } to { transform: rotate(360deg) scale(0.95); } }
+@keyframes d20land { 0% { transform: scale(1.5) rotate(-30deg); } 100% { transform: scale(1) rotate(0deg); } }

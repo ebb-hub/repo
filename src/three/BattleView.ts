@@ -13,7 +13,7 @@ import type { BattleResult, Mission } from '../game/campaign';
 import { key, samePos } from '../game/grid';
 import { buildTemplate, canUse, type Soldier } from '../game/soldier';
 import type { AbilityId, BattleEvent, BodyPart, HitChance, Pos, Unit } from '../game/types';
-import { Hud } from '../ui/hud';
+import { Hud, showD20 } from '../ui/hud';
 import { COLORS, hex } from '../ui/theme';
 import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
 import { PALETTE, airTraffic, box, brass, clouds, freeze, nightSky, darkBrass, environment, glowMat, makeRenderer, railing, searchlight, skyline, stone } from './deco';
@@ -1433,6 +1433,7 @@ export class BattleView {
     this.face(at, tgt.pos);
     if (!tgt.dead) this.face(tt, att.pos);
     if (att.team === 'enemy') this.focus({ x: (att.pos.x + tgt.pos.x) / 2, y: (att.pos.y + tgt.pos.y) / 2 });
+    if (ev.roll) await showD20(ev.roll, { who: `${att.name} → ${tgt.name}`, enemy: att.team === 'enemy', hit: ev.hit, crit: ev.crit, fast: ev.reaction });
     const clip = attackClip(att, ev.melee);
     if (ev.melee) {
       const o = at.root.position.clone();

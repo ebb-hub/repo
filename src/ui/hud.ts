@@ -6,7 +6,8 @@ import { SETTING } from '../data/setting';
 import type { Mission } from '../game/campaign';
 import type { Battle } from '../game/battle';
 import { STATUSES } from '../data/statuses';
-import type { AbilityId, HitChance, Unit } from '../game/types';
+import { armorClass, d20Text, fmtBonus, toHitBonus } from '../game/d20';
+import type { AbilityId, D20Roll, HitChance, Unit } from '../game/types';
 import { hex } from './theme';
 
 export interface HudCallbacks {
@@ -33,7 +34,7 @@ export interface HudState {
 const $ = (id: string) => document.getElementById(id)!;
 
 function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  return d20Text(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
 export class Hud {
@@ -117,7 +118,7 @@ export class Hud {
         <div><div class="name">${escapeHtml(u.name)}</div><div class="cls">${escapeHtml(t.className)}</div></div>
       </div>
       <div class="uc-hp"><i style="width:${hp}%"></i>${u.shield ? `<em style="width:${Math.min(100, (u.shield / u.maxHp) * 100)}%"></em>` : ''}<span>${u.hp}/${u.maxHp}${u.shield ? ` +${u.shield}` : ''}</span></div>
-      <div class="uc-stats"><span>Aim <b>${t.aim}</b></span><span>Def <b>${b.defense(u)}</b></span><span>Move <b>${b.mobility(u) * 5} ft</b></span><span>Reach <b>${b.reach(u) * 5} ft</b></span></div>
+      <div class="uc-stats"><span>Hit <b>${fmtBonus(toHitBonus(t.aim))}</b></span><span>AC <b>${armorClass(b.defense(u))}</b></span><span>Move <b>${b.mobility(u) * 5} ft</b></span><span>Reach <b>${b.reach(u) * 5} ft</b></span></div>
       ${tags.length ? `<div class="uc-tags">${tags.map((x) => `<span class="tag">${escapeHtml(x)}</span>`).join('')}</div>` : ''}`;
   }
 
@@ -160,13 +161,22 @@ export class Hud {
     };
     if (s.preview) {
       const { target, hc, ability } = s.preview;
-      const parts = hc.breakdown
-        .map(([label, v], i) => `<span class="${i === 0 ? '' : v < 0 ? 'neg' : 'pos'}">${label} ${i === 0 ? v : v > 0 ? `+${v}` : v}</span>`)
-        .join('');
+      const d = hc.d20;
+      const sign = (v: number) => (v >= 0 ? `+${v}` : `${v}`);
+      const row = ([label, v]: [string, number]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${escapeHtml(label)} ${sign(v)}</span>`;
+      const need = Math.max(2, Math.min(20, d.ac - d.bonus));
+      const adv = d.adv > 0 ? '<span class="pos">Advantage</span>' : d.adv < 0 ? `<span class="neg">Disadvantage: ${escapeHtml(d.advWhy.join(', '))}</span>` : '';
+      const confirm = ABILITIES[ability].effects.some((e) => e.kind === 'attack' && !e.melee) ? 'click again to aim at a body part' : 'click again to confirm';
+      if (d.auto) {
+        return show(`<div class="chance">100%</div><h3>${ABILITIES[ability].name} → ${escapeHtml(target.name)}</h3>
+          <div>Never misses · Target HP ${target.hp}${target.shield ? `+${target.shield}` : ''} · ${confirm}</div>`);
+      }
       return show(`<div class="chance">${hc.chance}%</div>
         <h3>${ABILITIES[ability].name} → ${escapeHtml(target.name)}</h3>
-        <div class="breakdown">${parts}</div>
-        <div>Crit ${hc.crit}%${hc.flanked ? ' · <span class="pos">Flanked!</span>' : ''} · Target HP ${target.hp}${target.shield ? `+${target.shield}` : ''} · ${ABILITIES[ability].effects.some((e) => e.kind === 'attack' && !e.melee) ? 'click again to aim at a body part' : 'click again to confirm'}</div>`);
+        <div class="d20-line"><b class="d20-chip">d20 ${sign(d.bonus)}</b> vs <b class="ac-chip">AC ${d.ac}</b> <span class="need">needs ${need}+ on the die</span> ${adv}</div>
+        <div class="breakdown"><em>Attack</em>${d.bonusParts.map(row).join('')}</div>
+        <div class="breakdown"><em>AC</em>${d.acParts.map(([k, v], i) => (i === 0 ? `<span>${escapeHtml(k)} ${v}</span>` : row([k, v]))).join('')}</div>
+        <div>Crit on ${d.critOn === 20 ? 'a natural 20' : `${d.critOn}-20`}${hc.flanked ? ' · <span class="pos">Flanked!</span>' : ''} · Target HP ${target.hp}${target.shield ? `+${target.shield}` : ''} · ${confirm}</div>`);
     }
     if (this.hover) {
       const def = ABILITIES[this.hover.id];
@@ -241,4 +251,58 @@ export class Hud {
       onButton();
     });
   }
+}
+
+const D20_SVG = `<svg viewBox="0 0 100 100" aria-hidden="true">
+  <polygon points="50,3 91,26 91,74 50,97 9,74 9,26" fill="#1a1d2e" stroke="#d4af37" stroke-width="3"/>
+  <polygon points="50,22 77,68 23,68" fill="none" stroke="#8f7630" stroke-width="2"/>
+  <path d="M50 3 L50 22 M91 26 L77 68 M9 26 L23 68 M50 97 L23 68 M50 97 L77 68 M91 74 L77 68 M9 74 L23 68 M9 26 L50 22 M91 26 L50 22" stroke="#8f7630" stroke-width="1.5" fill="none"/>
+</svg>`;
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Throws the d20 on screen: the die tumbles, lands on the natural roll, and the sum against the
+ * target's AC shows whether it hit. With advantage or disadvantage both dice land and the one
+ * that doesn't count fades.
+ */
+export async function showD20(roll: D20Roll, o: { who: string; enemy: boolean; hit: boolean; crit: boolean; fast?: boolean }): Promise<void> {
+  if (roll.auto) return;
+  let el = document.getElementById('dice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'dice';
+    document.body.appendChild(el);
+  }
+  const quick = o.enemy || o.fast;
+  const keep = roll.adv > 0 ? roll.dice.indexOf(Math.max(...roll.dice)) : roll.adv < 0 ? roll.dice.indexOf(Math.min(...roll.dice)) : 0;
+  el.className = o.enemy ? 'enemy' : '';
+  el.innerHTML = `<div class="dice-who">${escapeHtml(o.who)}${roll.adv > 0 ? ' · advantage' : roll.adv < 0 ? ' · disadvantage' : ''}</div>
+    <div class="dice-row">${roll.dice.map(() => `<div class="die spin">${D20_SVG}<b>?</b></div>`).join('')}</div>
+    <div class="dice-sum">&nbsp;</div>`;
+  void el.offsetWidth;
+  el.classList.add('show');
+  const dice = [...el.querySelectorAll<HTMLElement>('.die')];
+  const spinMs = quick ? 320 : 620;
+  const t0 = performance.now();
+  while (performance.now() - t0 < spinMs) {
+    for (const d of dice) d.querySelector('b')!.textContent = String(1 + Math.floor(Math.random() * 20));
+    await wait(55);
+  }
+  dice.forEach((d, i) => {
+    const n = roll.dice[i];
+    d.classList.remove('spin');
+    d.classList.add('land');
+    if (n === 20) d.classList.add('nat20');
+    if (n === 1) d.classList.add('nat1');
+    if (i !== keep) d.classList.add('drop');
+    d.querySelector('b')!.textContent = String(n);
+  });
+  const total = roll.natural + roll.bonus;
+  const verdict = o.crit ? '<span class="crit">CRITICAL</span>' : o.hit ? '<span class="hit">HIT</span>' : '<span class="miss">MISS</span>';
+  const why = roll.natural === 20 ? 'Natural 20' : roll.natural === 1 ? 'Natural 1' : `${roll.natural} ${roll.bonus >= 0 ? '+' : '−'} ${Math.abs(roll.bonus)} = ${total}`;
+  el.querySelector('.dice-sum')!.innerHTML = `${why} <small>vs AC ${roll.ac}</small> · ${verdict}`;
+  await wait(quick ? 520 : 900);
+  el.classList.remove('show');
+  await wait(120);
 }

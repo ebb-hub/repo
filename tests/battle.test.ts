@@ -128,7 +128,7 @@ describe('battle', () => {
   });
 
   it('an off-hand strike only reaches an enemy beside you and keeps both actions', () => {
-    const b = new Battle(duel, [squad[0]], () => 0.01, [['claw_trooper']]);
+    const b = new Battle(duel, [squad[0]], () => 0.99, [['claw_trooper']]);
     const [f] = b.living('player');
     const [t] = b.living('enemy');
     t.hp = t.maxHp = 99;
@@ -200,7 +200,8 @@ describe('abilities and statuses', () => {
   const duel: MapDef = { id: 'duel', name: 'duel', location: 'test', layout: ['##########', '#P.....h.#', '#.......1#', '##########'] };
 
   it('Action Surge is still usable after the attack that ended the turn', () => {
-    const b = new Battle(duel, [squad[0]], () => 0.99, [['claw_trooper']]);
+    // A natural 1: the shot misses, so the battle goes on.
+    const b = new Battle(duel, [squad[0]], () => 0.01, [['claw_trooper']]);
     const [f] = b.living('player');
     const [t] = b.living('enemy');
     b.useAbility(f, 'shoot', t);
@@ -232,10 +233,13 @@ describe('abilities and statuses', () => {
   });
 
   it('enemies drop loot into the mission haul', () => {
-    const b = new Battle(duel, [squad[0]], () => 0, [['claw_trooper']]);
+    // A natural 20 to hit, then the lowest rolls for damage and loot.
+    const queue: number[] = [];
+    const b = new Battle(duel, [squad[0]], () => queue.shift() ?? 0, [['claw_trooper']]);
     const [f] = b.living('player');
     const [t] = b.living('enemy');
     t.hp = 1;
+    queue.push(0.99, 0.99);
     b.useAbility(f, 'shoot', t);
     expect(t.dead).toBe(true);
     expect(b.loot.length).toBe(1);
@@ -253,5 +257,40 @@ describe('party items', () => {
     expect(b.useAbility(a, 'use_smoke').length).toBeGreaterThan(0);
     expect(b.partyCharges.use_smoke).toBe(0);
     expect(b.cannotUse(c, 'use_smoke')).toBe('No uses left');
+  });
+});
+
+describe('d20 attacks', () => {
+  const duel: MapDef = { id: 'duel', name: 'duel', location: 'test', layout: ['##########', '#P....1..#', '#........#', '##########'] };
+
+  it('turns aim and defense into d20 + bonus against AC, and a natural 20 always hits', () => {
+    const queue: number[] = [];
+    const b = new Battle(duel, [squad[0]], () => queue.shift() ?? 0.5, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    t.hp = t.maxHp = 99;
+    const hc = b.hitChance(f, t);
+    const need = Math.max(2, Math.min(20, hc.d20.ac - hc.d20.bonus));
+    if (hc.d20.adv === 0) expect(hc.chance).toBe((21 - need) * 5);
+    expect(hc.d20.bonusParts.some(([k]) => /modifier/.test(k))).toBe(true);
+    expect(hc.d20.acParts[0]).toEqual(['Base', 10]);
+    // A natural 1 misses, a natural 20 hits, whatever the numbers.
+    const dice = hc.d20.adv ? 2 : 1;
+    queue.push(...Array(dice).fill(0));
+    let ev = b.resolveAttack(f, t).find((e) => e.type === 'attack')!;
+    expect(ev.type === 'attack' && !ev.hit && ev.roll!.natural === 1).toBe(true);
+    queue.length = 0;
+    queue.push(...Array(dice).fill(0.99));
+    ev = b.resolveAttack(f, t).find((e) => e.type === 'attack')!;
+    expect(ev.type === 'attack' && ev.hit && ev.crit && ev.roll!.natural === 20).toBe(true);
+  });
+
+  it('gives reaction shots disadvantage', () => {
+    const b = new Battle(duel, [squad[0]], () => 0.5, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    const hc = b.hitChance(f, t, { reaction: true });
+    expect(hc.d20.adv).toBe(-1);
+    expect(hc.d20.advWhy).toContain('Reaction shot');
   });
 });

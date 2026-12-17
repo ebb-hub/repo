@@ -3,6 +3,7 @@ import { scaleEnemy, ENEMIES, SUMMONS } from '../data/enemies';
 import type { MapDef } from '../data/maps';
 import { STATUSES } from '../data/statuses';
 import { PARTS } from '../data/bodyparts';
+import { armorClass, toHitBonus } from './d20';
 import { CARDINALS, EIGHT_DIRS, Grid, chebyshev, dist, key, samePos } from './grid';
 import type {
   AbilityDef,
@@ -11,6 +12,7 @@ import type {
   BodyPart,
   Effect,
   HitChance,
+  D20Roll,
   PassiveFlag,
   Pos,
   StatusId,
@@ -335,53 +337,85 @@ export class Battle {
     return melee && att.template.melee ? att.template.melee : att.template;
   }
 
+  /**
+   * The odds of an attack, as a d20 roll: d20 + attack bonus against the target's armour class.
+   * Aim and defense are kept in 5% steps, so every 5 points is one point on the die. Cover adds
+   * to AC as in D&D (+2 half, +5 full), long range and reaction shots roll with disadvantage,
+   * a natural 20 always hits and crits, and a natural 1 always misses.
+   */
   hitChance(att: Unit, tgt: Unit, opts: AttackOpts = {}): HitChance {
     const from = opts.from ?? att.pos;
     const w = this.profile(att, opts.melee);
-    const breakdown: [string, number][] = [['Aim', w.aim]];
-    let chance = w.aim;
-    const add = (label: string, v: number) => {
-      if (!v) return;
-      breakdown.push([label, v]);
-      chance += v;
+    const d = (pct: number) => Math.round(pct / 5);
+    const toHit = (w as { toHit?: [string, number][] }).toHit ?? null;
+    const bonusParts: [string, number][] = toHit ? toHit.map(([k, v]) => [k, v] as [string, number]) : [['Attack bonus', toHitBonus(w.aim)]];
+    const acParts: [string, number][] = [['Base', 10]];
+    const advWhy: string[] = [];
+    let adv = 0;
+    const plus = (label: string, pct: number) => {
+      const v = d(pct);
+      if (v) bonusParts.push([label, v]);
+    };
+    const armour = (label: string, v: number) => {
+      if (v) acParts.push([label, v]);
     };
     let cover: 0 | 1 | 2 = this.grid.coverAgainst(tgt.pos, from);
-    add('Ability', opts.aim ?? 0);
+    plus('Ability', opts.aim ?? 0);
     const part = !opts.melee && opts.part && opts.part !== 'torso' ? PARTS[opts.part] : null;
-    if (part) add(`${part.name} shot`, part.aim);
-    add('Status', this.statusSum(att, 'aim'));
-    if (!opts.reaction && this.hasFlag(att, 'steady_aim') && !att.actedThisTurn) add('Steady aim', 10);
-    if (this.hasFlag(att, 'executioner') && tgt.hp <= tgt.maxHp / 2) add('Wounded target', 15);
-    add('Target exposed', this.statusSum(tgt, 'exposed'));
+    if (part) plus(`${part.name} shot`, part.aim);
+    plus('Status', this.statusSum(att, 'aim'));
+    if (!opts.reaction && this.hasFlag(att, 'steady_aim') && !att.actedThisTurn) plus('Steady aim', 10);
+    if (this.hasFlag(att, 'executioner') && tgt.hp <= tgt.maxHp / 2) plus('Wounded target', 15);
+    armour('Exposed', -d(this.statusSum(tgt, 'exposed')));
     if (opts.melee) {
-      add('Melee', 15);
+      plus('Melee', 15);
       cover = 0;
     } else {
-      if (cover === 2) add('Full cover', -40);
-      if (cover === 1) add('Half cover', -20);
-      const d = dist(from, tgt.pos);
-      if (d <= 2) add('Close range', 10);
-      else if (d > w.range && !this.hasFlag(att, 'sharpshooter')) add('Long range', -Math.ceil(d - w.range) * 8);
-    }
-    add('Defense', -this.defense(tgt));
-    if (opts.reaction) {
-      if (this.hasFlag(tgt, 'evasive')) add('Evasive', -20);
-      add('Stealth', -(tgt.template.reactionDefense ?? 0));
-      if (!this.hasFlag(att, 'sentinel')) {
-        const before = chance;
-        chance = Math.floor(chance * 0.7);
-        breakdown.push(['Reaction shot', chance - before]);
+      if (cover === 2) armour('Full cover', 5);
+      if (cover === 1) armour('Half cover', 2);
+      const dd = dist(from, tgt.pos);
+      if (dd <= 2) plus('Close range', 10);
+      else if (dd > w.range && !this.hasFlag(att, 'sharpshooter')) {
+        adv -= 1;
+        advWhy.push('Long range');
       }
     }
-    if (opts.autoHit) {
-      chance = 100;
-      breakdown.push(['Never misses', 0]);
+    armour('Defense', armorClass(this.defense(tgt)) - 10);
+    if (opts.reaction) {
+      if (this.hasFlag(tgt, 'evasive')) armour('Evasive', 4);
+      armour('Stealth', d(tgt.template.reactionDefense ?? 0));
+      if (!this.hasFlag(att, 'sentinel')) {
+        adv -= 1;
+        advWhy.push('Reaction shot');
+      }
     }
-    chance = Math.max(1, Math.min(100, chance));
+    const bonus = bonusParts.reduce((n, [, v]) => n + v, 0);
+    const ac = Math.max(1, acParts.reduce((n, [, v]) => n + v, 0));
+    const a = Math.max(-1, Math.min(1, adv)) as -1 | 0 | 1;
     const flanked = !opts.melee && cover === 0;
-    let crit = opts.reaction ? 0 : w.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit') + (part?.crit ?? 0);
-    crit = Math.max(0, Math.min(100, crit));
-    return { chance, crit, cover, flanked, breakdown };
+    const critPct = w.crit + (flanked ? 40 : 0) + (opts.crit ?? 0) + this.statusSum(att, 'crit') + (part?.crit ?? 0);
+    // Every 10% of crit widens the crit range by one, down to 15.
+    const critOn = Math.max(15, Math.min(20, 20 - Math.round(Math.max(0, critPct) / 10)));
+    const auto = !!opts.autoHit;
+    const need = Math.max(2, Math.min(20, ac - bonus));
+    const p1 = (21 - need) / 20;
+    const p = auto ? 1 : a > 0 ? 1 - (1 - p1) ** 2 : a < 0 ? p1 * p1 : p1;
+    const c1 = (21 - Math.max(critOn, need)) / 20;
+    const pc = a > 0 ? 1 - (1 - c1) ** 2 : a < 0 ? c1 * c1 : c1;
+    const chance = Math.round(p * 100);
+    const crit = Math.round((auto ? (21 - critOn) / 20 : p ? pc / p : 0) * 100);
+    // The flat list the HUD has always shown, in d20 terms.
+    const breakdown: [string, number][] = [['d20 +', bonus], ...bonusParts.map(([k, v]) => [k, v] as [string, number]), ...acParts.slice(1).map(([k, v]) => [`${k} (AC)`, -v] as [string, number])];
+    if (auto) breakdown.push(['Never misses', 0]);
+    return { chance, crit, cover, flanked, breakdown, d20: { bonus, ac, adv: a, critOn, auto, bonusParts, acParts, advWhy } };
+  }
+
+  /** Throws the d20 (two with advantage or disadvantage). */
+  rollD20(check: HitChance['d20']): D20Roll {
+    const die = () => 1 + Math.floor(this.rng() * 20);
+    const dice = check.adv ? [die(), die()] : [die()];
+    const natural = check.adv > 0 ? Math.max(...dice) : check.adv < 0 ? Math.min(...dice) : dice[0];
+    return { dice, natural, bonus: check.bonus, ac: check.ac, adv: check.adv, auto: check.auto };
   }
 
   rollDamage(att: Unit, bonus = 0, melee = false): number {
@@ -439,8 +473,9 @@ export class Battle {
 
   resolveAttack(att: Unit, tgt: Unit, opts: AttackOpts = {}): BattleEvent[] {
     const hc = this.hitChance(att, tgt, opts);
-    const hit = this.rng() * 100 < hc.chance;
-    const crit = hit && this.rng() * 100 < hc.crit;
+    const roll = this.rollD20(hc.d20);
+    const hit = roll.auto || roll.natural === 20 || (roll.natural !== 1 && roll.natural + roll.bonus >= roll.ac);
+    const crit = hit && roll.natural >= hc.d20.critOn;
     let damage = 0;
     let after = { hpAfter: tgt.hp, shieldAfter: tgt.shield };
     const extra: BattleEvent[] = [];
@@ -470,13 +505,14 @@ export class Battle {
         chance: hc.chance,
         reaction: !!opts.reaction,
         melee: !!opts.melee,
+        roll,
         ...after,
       },
       {
         type: 'log',
-        text: hit
-          ? `${att.name} ${crit ? 'CRITS' : 'hits'} ${tgt.name} for ${damage} (${hc.chance}%).`
-          : `${att.name} misses ${tgt.name} (${hc.chance}%).`,
+        text: `${att.name} ${roll.auto ? 'never misses' : `rolls ${roll.natural}${roll.bonus >= 0 ? '+' : ''}${roll.bonus} vs AC ${roll.ac}`}: ${
+          hit ? `${crit ? 'CRITS' : 'hits'} ${tgt.name} for ${damage}.` : `misses ${tgt.name}.`
+        }`,
       },
       ...extra,
     ];

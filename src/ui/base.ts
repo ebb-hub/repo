@@ -66,6 +66,7 @@ import {
 } from '../game/soldier';
 import type { PassiveFlag } from '../game/types';
 import { hex } from './theme';
+import { armorClass, d20Text, fmtBonus, toHitBonus } from '../game/d20';
 import { gfx, setGfxLevel, type GpuInfo } from '../three/quality';
 import { ABILITY_LIST, ABILITY_NAME, BACKGROUND, CLASS_RULES, FEAT, SKILL_ABILITY, SKILL_EFFECT, fmtMod, mod } from '../data/dnd';
 import type { AttackProfile } from '../game/types';
@@ -87,7 +88,7 @@ export interface BaseCallbacks {
 }
 
 const esc = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  d20Text(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export const FLAG_TEXT: Record<PassiveFlag, string> = {
   sneak_attack: 'Sneak Attack: +3 damage against flanked targets.',
@@ -332,7 +333,7 @@ export class BaseView {
         ${pend ? `<button class="ss-promote" data-act="ss-promote" data-id="${s.id}">Promotion ready</button>` : ''}
         <div class="ss-hp"><span>HP</span><div class="ss-pips">${'<i></i>'.repeat(Math.min(st.hp, 30))}</div><b>${st.hp}</b></div>
         <div class="ss-stats">
-          <div><small>Def</small><b>${st.defense}</b></div>
+          <div><small>AC</small><b>${armorClass(st.defense)}</b></div>
           <div><small>Move</small><b>${Math.max(3, st.mobility) * 5} ft</b></div>
           <div><small>Sight</small><b>${st.sight * 5} ft</b></div>
         </div>
@@ -345,7 +346,7 @@ export class BaseView {
             .map(([label, a]) => {
               const at = a as AttackProfile | null;
               if (!at) return '';
-              return `<div${at.proficient === false ? ' class="nonprof"' : ''}><small>${label}</small><b style="color:${RARITY_COLOR[at.weapon!.rarity] ?? 'inherit'}">${esc(at.name)}</b><em>${at.damage[0]}-${at.damage[1]} dmg · ${at.aim} aim${at.weapon!.melee ? '' : ` · range ${at.range * 5} ft`}${at.proficient === false ? ' · not proficient' : ''}</em></div>`;
+              return `<div${at.proficient === false ? ' class="nonprof"' : ''}><small>${label}</small><b style="color:${RARITY_COLOR[at.weapon!.rarity] ?? 'inherit'}">${esc(at.name)}</b><em>${at.damage[0]}-${at.damage[1]} dmg · ${fmtBonus(toHitBonus(at.aim))} to hit${at.weapon!.melee ? '' : ` · range ${at.range * 5} ft`}${at.proficient === false ? ' · not proficient' : ''}</em></div>`;
             })
             .join('')}
           <div${st.armorProficient ? '' : ' class="nonprof"'}><small>Armor</small><b${st.armor ? ` style="color:${RARITY_COLOR[st.armor.rarity] ?? 'inherit'}"` : ''}>${st.armor ? esc(st.armor.name) : 'None'}</b>${st.armor ? `<em>${ARMOR_LABEL[st.armor.category]} · +${st.armor.hp} HP · +${st.armor.defense} def</em>` : ''}</div>
@@ -455,7 +456,7 @@ export class BaseView {
       }<button class="link-btn" data-act="pick-slot" data-id="">Close</button></div>`;
     const attack = (label: string, a: AttackProfile | null) =>
       a
-        ? `<div class="atk"><small>${label}</small><b>${esc(a.name)}</b><span>${a.aim} aim · ${a.damage[0]}-${a.damage[1]} dmg · ${a.crit}% crit${
+        ? `<div class="atk"><small>${label}</small><b>${esc(a.name)}</b><span>${fmtBonus(toHitBonus(a.aim))} to hit · ${a.damage[0]}-${a.damage[1]} dmg · ${a.crit}% crit${
             a.weapon?.melee ? '' : ` · range ${a.range * 5} ft`
           }</span></div>`
         : '';
@@ -761,8 +762,8 @@ export class BaseView {
         <div class="pr-emblem"><span>${def.glyph}</span></div>
         <div class="pr-stats">
           <div><small>HP</small><b>${st.hp}</b><em>+${gainHp}</em></div>
-          <div><small>Aim</small><b>${st.aim}</b></div>
-          <div><small>Defense</small><b>${st.defense}</b></div>
+          <div><small>To hit</small><b>${fmtBonus(toHitBonus(st.aim))}</b></div>
+          <div><small>AC</small><b>${armorClass(st.defense)}</b></div>
           <div><small>Move</small><b>${st.mobility * 5} ft</b></div>
         </div>
         ${asiHtml}
