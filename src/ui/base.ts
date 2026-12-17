@@ -92,6 +92,7 @@ export const FLAG_TEXT: Record<PassiveFlag, string> = {
   sentinel: 'Sentinel: reaction shots are taken at full aim.',
   sharpshooter: 'Sharpshooter: no long-range penalty.',
   dual_wielder: 'Dual Wielder: Off-hand Strike hits at full damage.',
+  long_limbed: 'Long-Limbed: melee attacks reach 10 ft.',
 };
 
 interface LevelUpState {
@@ -314,8 +315,8 @@ export class BaseView {
         <div class="ss-hp"><span>HP</span><div class="ss-pips">${'<i></i>'.repeat(Math.min(st.hp, 30))}</div><b>${st.hp}</b></div>
         <div class="ss-stats">
           <div><small>Def</small><b>${st.defense}</b></div>
-          <div><small>Move</small><b>${Math.max(3, st.mobility)}</b></div>
-          <div><small>Sight</small><b>${st.sight}</b></div>
+          <div><small>Move</small><b>${Math.max(3, st.mobility) * 5} ft</b></div>
+          <div><small>Sight</small><b>${st.sight * 5} ft</b></div>
         </div>
         <div class="ss-scores">${ABILITY_LIST.map((ab) => `<span title="${ABILITY_NAME[ab]}"><small>${ab.toUpperCase()}</small><b>${s.scores[ab]}</b></span>`).join('')}</div>
         <div class="ss-label">Abilities</div>
@@ -326,7 +327,7 @@ export class BaseView {
             .map(([label, a]) => {
               const at = a as AttackProfile | null;
               if (!at) return '';
-              return `<div${at.proficient === false ? ' class="nonprof"' : ''}><small>${label}</small><b style="color:${RARITY_COLOR[at.weapon!.rarity] ?? 'inherit'}">${esc(at.name)}</b><em>${at.damage[0]}-${at.damage[1]} dmg · ${at.aim} aim${at.weapon!.melee ? '' : ` · range ${at.range}`}${at.proficient === false ? ' · not proficient' : ''}</em></div>`;
+              return `<div${at.proficient === false ? ' class="nonprof"' : ''}><small>${label}</small><b style="color:${RARITY_COLOR[at.weapon!.rarity] ?? 'inherit'}">${esc(at.name)}</b><em>${at.damage[0]}-${at.damage[1]} dmg · ${at.aim} aim${at.weapon!.melee ? '' : ` · range ${at.range * 5} ft`}${at.proficient === false ? ' · not proficient' : ''}</em></div>`;
             })
             .join('')}
           <div${st.armorProficient ? '' : ' class="nonprof"'}><small>Armor</small><b${st.armor ? ` style="color:${RARITY_COLOR[st.armor.rarity] ?? 'inherit'}"` : ''}>${st.armor ? esc(st.armor.name) : 'None'}</b>${st.armor ? `<em>${ARMOR_LABEL[st.armor.category]} · +${st.armor.hp} HP · +${st.armor.defense} def</em>` : ''}</div>
@@ -436,7 +437,7 @@ export class BaseView {
     const attack = (label: string, a: AttackProfile | null) =>
       a
         ? `<div class="atk"><small>${label}</small><b>${esc(a.name)}</b><span>${a.aim} aim · ${a.damage[0]}-${a.damage[1]} dmg · ${a.crit}% crit${
-            a.weapon?.melee ? '' : ` · range ${a.range}`
+            a.weapon?.melee ? '' : ` · range ${a.range * 5} ft`
           }</span></div>`
         : '';
     const scores = ABILITY_LIST.map(
@@ -496,7 +497,7 @@ export class BaseView {
         ${pend ? `<button class="deco-btn" data-act="level-up">Level up${pend > 1 ? ` (${pend})` : ''}</button>` : ''}
       </div>
       <div class="scores">${scores}<div class="score pb" title="Proficiency bonus"><small>PROF</small><b>+${st.profBonus}</b><em>bonus</em></div></div>
-      <div class="stats">${stat('HP', st.hp)}${stat('Defense', st.defense)}${stat('Move', st.mobility)}${stat('Sight', st.sight)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
+      <div class="stats">${stat('HP', st.hp)}${stat('Defense', st.defense)}${stat('Move', `${st.mobility * 5} ft`)}${stat('Sight', `${st.sight * 5} ft`)}${st.shieldStart ? stat('Ward', st.shieldStart) : ''}</div>
       <div class="attacks">${attack('Ranged attack', st.ranged)}${attack('Melee attack', st.melee)}</div>
       <div class="slots three">${slot('ranged', s.ranged)}${slot('melee', s.melee)}${slot('armor', s.armor)}</div>
       ${loadoutHtml}
@@ -724,7 +725,7 @@ export class BaseView {
           <div><small>HP</small><b>${st.hp}</b><em>+${gainHp}</em></div>
           <div><small>Aim</small><b>${st.aim}</b></div>
           <div><small>Defense</small><b>${st.defense}</b></div>
-          <div><small>Move</small><b>${st.mobility}</b></div>
+          <div><small>Move</small><b>${st.mobility * 5} ft</b></div>
         </div>
         ${asiHtml}
         ${newClass ? `<div class="pr-new">Joining ${esc(def.name)} grants ${def.starters.map((a) => esc(ABILITIES[a].name)).join(', ')}.</div>` : ''}

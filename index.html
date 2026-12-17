@@ -14,16 +14,18 @@
         <div id="mission"></div>
         <div id="turn"></div>
       </header>
-      <aside id="roster"></aside>
+      <nav id="turnorder" aria-label="Turn order"></nav>
       <main id="game"></main>
       <aside id="side">
-        <h2>Field Log</h2>
+        <button id="logtoggle" type="button" title="Show or hide the log (L)">Field Log <span class="caret">▾</span></button>
         <ol id="log"></ol>
       </aside>
       <footer id="actionbar">
         <div id="unitcard"></div>
-        <div id="actions"></div>
-        <div id="info"></div>
+        <div id="dock">
+          <div id="info"></div>
+          <div id="actions"></div>
+        </div>
         <button id="endturn" class="deco-btn">End Turn <kbd>Enter</kbd></button>
       </footer>
     </div>

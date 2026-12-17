@@ -735,3 +735,493 @@ body {
   font-size: 10px;
   color: #e8a33d;
 }
+
+/* ======================================================================
+   Battle HUD v2: XCOM-style focus with BioShock brass. Panels hug the
+   edges so the battlefield stays clear; detail appears only on demand.
+   ====================================================================== */
+:root {
+  --brass: #c9a04a;
+  --brass-hi: #f0d38a;
+  --brass-lo: #6e5524;
+  --glass: rgba(10, 14, 26, 0.78);
+  --amber: #e8a33d;
+}
+
+#shell {
+  display: block;
+  padding: 0;
+}
+
+#shell > * {
+  position: fixed;
+}
+
+/* Brass plate: dark glass, a fine brass rule and stepped Art Deco corners. */
+#topbar,
+#side,
+#unitcard,
+#info,
+#turnorder {
+  background: var(--glass) !important;
+  border: 1px solid var(--brass-lo);
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(240, 211, 138, 0.18),
+    0 4px 18px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+#topbar::before,
+#side::before {
+  display: none;
+}
+
+/* ---- Top strip ---- */
+#topbar {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+  padding: 0 18px;
+  border: none;
+  border-bottom: 1px solid var(--brass-lo);
+  background: linear-gradient(180deg, rgba(8, 11, 20, 0.92), rgba(8, 11, 20, 0.55)) !important;
+}
+
+#topbar .brand {
+  font-size: 17px;
+  letter-spacing: 2px;
+}
+
+#mission {
+  font-size: 14px;
+  letter-spacing: 4px;
+  color: var(--muted);
+}
+
+#turn {
+  font-size: 14px;
+}
+
+/* ---- Turn order (BG3-style) ---- */
+#turnorder {
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 12px 7px;
+  clip-path: var(--chamfer);
+  pointer-events: auto;
+  max-width: calc(100vw - 600px);
+  overflow-x: auto;
+}
+
+#turnorder:empty {
+  display: none;
+}
+
+.to-sep {
+  color: var(--brass);
+  font-size: 10px;
+  align-self: center;
+  margin: 0 4px;
+}
+
+.to-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: default;
+  transition: transform 0.15s, opacity 0.15s;
+}
+
+.to-chip.player {
+  cursor: pointer;
+}
+
+.to-face {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 15px;
+  color: var(--cream);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--cc) 85%, white 15%), var(--cc) 60%, color-mix(in srgb, var(--cc) 60%, black));
+  border: 2px solid var(--brass-lo);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.45);
+}
+
+.to-chip.enemy .to-face {
+  border-color: #5e1f1a;
+  filter: saturate(0.85);
+}
+
+.to-chip.current {
+  transform: translateY(4px) scale(1.18);
+}
+
+.to-chip.current .to-face {
+  border-color: var(--brass-hi);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 12px rgba(240, 211, 138, 0.65);
+}
+
+.to-chip.enemy.current .to-face {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 12px rgba(208, 70, 59, 0.7);
+}
+
+.to-chip.spent {
+  opacity: 0.4;
+}
+
+.to-hp {
+  width: 30px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.to-hp i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+
+.to-chip.enemy .to-hp i {
+  background: var(--crimson);
+}
+
+.to-ap {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 7px;
+}
+
+.to-ap i {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: 1px solid var(--teal);
+}
+
+.to-ap i.on {
+  background: var(--teal);
+}
+
+.to-ap b {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid rgba(232, 163, 61, 0.25);
+}
+
+.to-ap b.on {
+  border-bottom-color: var(--amber);
+}
+
+/* ---- Field log: small, top right, foldable ---- */
+#side {
+  top: 50px;
+  right: 12px;
+  width: 250px;
+  padding: 0;
+  display: block;
+}
+
+#logtoggle {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  font-family: var(--title);
+  font-size: 12px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--brass);
+  cursor: pointer;
+}
+
+#side.closed {
+  width: auto;
+}
+
+#side.closed #log {
+  display: none;
+}
+
+#side.closed .caret {
+  display: inline-block;
+  transform: rotate(-90deg);
+  margin-left: 8px;
+}
+
+#log {
+  max-height: 112px;
+  padding: 0 10px 6px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  border-top: 1px solid rgba(201, 160, 74, 0.2);
+}
+
+#log li {
+  padding: 3px 0 3px 11px;
+}
+
+#log li::before {
+  top: 5px;
+  font-size: 6px;
+}
+
+/* ---- Bottom: soldier plate, ability dock, end turn ---- */
+#actionbar {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  padding: 0;
+  border: none;
+  background: none !important;
+  backdrop-filter: none;
+  display: block;
+}
+
+#actionbar::before {
+  display: none;
+}
+
+#unitcard {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  width: 270px;
+  padding: 10px 14px 10px;
+  clip-path: var(--chamfer);
+}
+
+#unitcard.empty {
+  display: none;
+}
+
+.uc-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.uc-face {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 17px;
+  color: var(--cream);
+  background: var(--cc);
+  border: 2px solid var(--brass);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.4);
+}
+
+#unitcard .name {
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+#unitcard .cls {
+  font-size: 10.5px;
+  letter-spacing: 1.5px;
+  line-height: 1.3;
+}
+
+.uc-hp {
+  position: relative;
+  height: 12px;
+  margin: 8px 0 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--brass-lo);
+}
+
+.uc-hp i,
+.uc-hp em {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, #e65a4a, #a3261d);
+}
+
+.uc-hp em {
+  left: auto;
+  right: 0;
+  background: var(--ward);
+  opacity: 0.8;
+}
+
+.uc-hp span {
+  position: absolute;
+  inset: 0;
+  font-size: 9.5px;
+  line-height: 11px;
+  text-align: center;
+  color: var(--cream);
+  text-shadow: 0 1px 2px #000;
+}
+
+.uc-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.uc-stats b {
+  color: var(--cream);
+  font-weight: 600;
+}
+
+.uc-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+#dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+#dock > * {
+  pointer-events: auto;
+}
+
+#actions {
+  display: flex;
+  gap: 6px;
+  padding: 7px 12px;
+  background: linear-gradient(180deg, rgba(30, 24, 12, 0.85), rgba(10, 9, 6, 0.9));
+  border: 1px solid var(--brass-lo);
+  border-top-color: var(--brass);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+  padding-left: 22px;
+  padding-right: 22px;
+}
+
+#actions:empty {
+  display: none;
+}
+
+/* Plasmid-slot buttons: a brass ring around the icon. */
+.ability {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  clip-path: none;
+  border: 2px solid var(--brass-lo);
+  background: radial-gradient(circle at 50% 35%, #2a3352, #121a30 70%);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(240, 211, 138, 0.15);
+}
+
+.ability .icon {
+  font-size: 19px;
+  color: var(--brass-hi);
+}
+
+.ability kbd {
+  top: -2px;
+  left: -2px;
+  font-size: 9px;
+  color: var(--brass);
+}
+
+.ability .badge {
+  top: -2px;
+  right: -2px;
+  font-size: 9px;
+}
+
+.ability .bonus-mark {
+  left: auto;
+  right: 0;
+  bottom: -1px;
+  font-size: 9px;
+}
+
+.ability:hover:not(:disabled) {
+  border-color: var(--brass-hi);
+  background: radial-gradient(circle at 50% 35%, #3a4670, #18213d 70%);
+}
+
+.ability.active {
+  border-color: var(--brass-hi);
+  background: radial-gradient(circle at 50% 35%, #6a5420, #2a230f 70%);
+  box-shadow: 0 0 10px rgba(240, 211, 138, 0.5);
+}
+
+.ability.bonus {
+  border-color: #8a5e22;
+}
+
+.ability:disabled {
+  opacity: 0.3;
+}
+
+#info {
+  width: 460px;
+  max-width: 60vw;
+  padding: 8px 14px;
+  border-left: none;
+  font-size: 12.5px;
+  clip-path: var(--chamfer);
+}
+
+#info.empty {
+  display: none;
+}
+
+#info h3 {
+  font-size: 13px;
+}
+
+#info h3 small {
+  font-family: var(--body);
+  letter-spacing: 1px;
+  text-transform: none;
+  color: var(--amber);
+  margin-left: 8px;
+}
+
+#info .chance {
+  font-size: 24px;
+}
+
+#endturn {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  width: 150px;
+  padding: 10px 8px;
+  font-size: 14px;
+}

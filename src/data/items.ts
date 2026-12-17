@@ -28,6 +28,8 @@ export interface WeaponDef {
   /** D&D weapon properties that drive loadout trade-offs. */
   weight?: 'light' | 'heavy';
   polearm?: boolean;
+  /** D&D reach: melee attacks out to 10 ft (2 tiles). */
+  reach?: boolean;
 }
 
 export interface ArmorDef {
@@ -159,12 +161,14 @@ const ARMOR_TAGS: Record<string, ArmorCategory> = {
 /** Light weapons make a nimble loadout; heavy ones hit harder but weigh you down. */
 const LIGHT = new Set(['pepperbox', 'dagger', 'shortsword', 'hand_crossbow', 'khyber_dagger', 'unarmed', 'aurum_rapier', 'rapier', 'shortbow']);
 const HEAVY = new Set(['long_rifle', 'greataxe', 'heavy_crossbow', 'karrnathi_glaive', 'cannith_crossbow', 'longbow', 'pf_longbow', 'daelkyr_bonebow', 'flame_lance']);
+const REACH = new Set(['karrnathi_glaive', 'flame_lance']);
 const POLEARM = new Set(['karrnathi_glaive', 'flame_lance', 'quarterstaff']);
 for (const i of LIST) {
   if (i.slot === 'weapon') {
     if (LIGHT.has(i.id)) i.weight = 'light';
     if (HEAVY.has(i.id)) i.weight = 'heavy';
     if (POLEARM.has(i.id)) i.polearm = true;
+    if (REACH.has(i.id)) i.reach = true;
   }
   if (i.slot === 'weapon' && WEAPON_TAGS[i.id]) {
     const [prof, stat, kind] = WEAPON_TAGS[i.id];
@@ -187,9 +191,10 @@ export const RARITY_COLOR: Record<Rarity, string> = { common: '#c9bfa6', rare: '
 
 export function describeItem(i: ItemDef): string {
   if (i.slot === 'weapon') {
-    const parts = [PROF_LABEL[i.prof] + (i.melee ? ' melee' : ' ranged'), `${i.damage[0]}-${i.damage[1]} dmg`, ...(i.melee ? [] : [`range ${i.range}`]), `crit ${i.crit}%`];
+    const parts = [PROF_LABEL[i.prof] + (i.melee ? ' melee' : ' ranged'), `${i.damage[0]}-${i.damage[1]} dmg`, ...(i.melee ? [] : [`range ${i.range * 5} ft`]), `crit ${i.crit}%`];
     if (i.aim) parts.push(`${i.aim > 0 ? '+' : ''}${i.aim} aim`);
     if (i.weight) parts.push(i.weight === 'heavy' ? 'heavy' : 'light');
+    if (i.reach) parts.push('reach 10 ft');
     if (i.onHit) parts.push(`inflicts ${i.onHit[0]}`);
     if (i.flag) parts.push(i.flag.replace('_', ' '));
     return parts.join(' · ');

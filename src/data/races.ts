@@ -32,11 +32,11 @@ const LIST: RaceDef[] = [
   },
   {
     id: 'elf', name: 'Elf', blurb: 'Aerenal’s ancestor-cults or the Valenar warbands of the south.',
-    traits: [{ name: 'Keen Senses', text: '+2 sight.' }, { name: 'Fleet of Foot', text: '+1 movement.' }], stats: { sight: 2, mobility: 1 }, look: { scale: 0.98 },
+    traits: [{ name: 'Keen Senses', text: '+10 ft sight.' }, { name: 'Fleet of Foot', text: '+5 ft movement.' }], stats: { sight: 2, mobility: 1 }, look: { scale: 0.98 },
   },
   {
     id: 'half_elf', name: 'Half-Elf', blurb: 'Khoravar of House Lyrandar and House Medani.',
-    traits: [{ name: 'Fey Ancestry', text: '+5 defense.' }, { name: 'Keen Senses', text: '+1 sight.' }], stats: { defense: 5, sight: 1 }, look: {},
+    traits: [{ name: 'Fey Ancestry', text: '+5 defense.' }, { name: 'Keen Senses', text: '+5 ft sight.' }], stats: { defense: 5, sight: 1 }, look: {},
   },
   {
     id: 'dwarf', name: 'Dwarf', blurb: 'Clans of the Mror Holds, bankers to half of Khorvaire.',
@@ -73,13 +73,23 @@ const LIST: RaceDef[] = [
   },
   {
     id: 'shifter', name: 'Shifter', blurb: 'Lycanthrope-blooded folk of the Eldeen Reaches.',
-    traits: [{ name: 'Shifting', text: '+2 HP and +1 movement.' }, { name: 'Darkvision', text: '+1 sight.' }], stats: { hp: 2, mobility: 1, sight: 1 },
+    traits: [{ name: 'Shifting', text: '+2 HP and +5 ft movement.' }, { name: 'Darkvision', text: '+5 ft sight.' }], stats: { hp: 2, mobility: 1, sight: 1 },
     look: { hairStyle: 'Hair_Long', hair: [0x5a4a3a, 0x7a6a5a, 0x3a3028, 0x9a8a7a] },
   },
   {
     id: 'kalashtar', name: 'Kalashtar', blurb: 'Bound to exiled spirits of Dal Quor, hunted by the Dreaming Dark.',
-    traits: [{ name: 'Mind Link', text: '+5 aim and +2 sight.' }, { name: 'Severed from Dreams', text: '+5 defense.' }], stats: { aim: 5, sight: 2, defense: 5 },
+    traits: [{ name: 'Mind Link', text: '+5 aim and +10 ft sight.' }, { name: 'Severed from Dreams', text: '+5 defense.' }], stats: { aim: 5, sight: 2, defense: 5 },
     look: { circlet: 0x9ab8ff },
+  },
+  {
+    id: 'bugbear', name: 'Bugbear', blurb: 'Goblinoids of Darguun, heirs to the old Dhakaani Empire.',
+    traits: [
+      { name: 'Long-Limbed', text: 'Melee attacks reach 10 ft (2 tiles) instead of 5 ft.' },
+      { name: 'Powerful Build', text: '+2 HP.' },
+      { name: 'Surprise Attack', text: '+5% crit.' },
+    ],
+    stats: { hp: 2, crit: 5 }, flag: 'long_limbed',
+    look: { scale: 1.16, skins: [0xb07a46, 0x9a6a3e, 0xc08a52], hair: [0x5a3a22, 0x3a2416, 0x7a5232], hairStyle: 'Hair_Long' },
   },
 ];
 
@@ -88,7 +98,7 @@ export const RACE_LIST = LIST;
 
 /** A stable race for a soldier id, weighted toward the common folk of Sharn. */
 export function raceForId(id: string): string {
-  const pool = ['human', 'human', 'human', 'elf', 'half_elf', 'half_elf', 'dwarf', 'halfling', 'gnome', 'half_orc', 'tiefling', 'warforged', 'warforged', 'changeling', 'shifter', 'kalashtar'];
+  const pool = ['human', 'human', 'human', 'elf', 'half_elf', 'half_elf', 'dwarf', 'halfling', 'gnome', 'half_orc', 'tiefling', 'warforged', 'warforged', 'changeling', 'shifter', 'kalashtar', 'bugbear'];
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
   return pool[(h >>> 0) % pool.length];

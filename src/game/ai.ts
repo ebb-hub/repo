@@ -48,10 +48,21 @@ function advance(b: Battle, u: Unit): BattleEvent[] {
 function meleeTurn(b: Battle, u: Unit): BattleEvent[] {
   const support = supportAction(b, u);
   if (support.length && (u.dead || u.ap < 1)) return support;
+  const weakest = (list: Unit[]) => list.sort((a, c) => a.hp + a.shield - (c.hp + c.shield))[0];
   const targets = b.abilityTargets(u, 'strike') as Unit[];
-  if (targets.length) {
-    targets.sort((a, c) => a.hp + a.shield - (c.hp + c.shield));
-    return [...support, ...b.useAbility(u, 'strike', targets[0])];
+  if (targets.length) return [...support, ...b.useAbility(u, 'strike', weakest(targets))];
+  // Close to melee range with one action, then strike with the other.
+  if (u.ap >= 2) {
+    const reachable = b
+      .living('player')
+      .map((p) => ({ p, at: b.approachFor(u, p, b.mobility(u)) }))
+      .filter((x): x is { p: Unit; at: Pos } => !!x.at);
+    if (reachable.length) {
+      const pick = reachable.sort((a, c) => a.p.hp + a.p.shield - (c.p.hp + c.p.shield))[0];
+      const events = [...support, ...b.move(u, pick.at)];
+      if (!u.dead && !b.outcome && !b.cannotUse(u, 'strike') && b.inReach(u, pick.p)) events.push(...b.useAbility(u, 'strike', pick.p));
+      return events;
+    }
   }
   return [...support, ...advance(b, u)];
 }

@@ -142,6 +142,25 @@ describe('battle', () => {
     expect(f.bonus).toBe(0);
   });
 
+  it('melee only reaches adjacent enemies, and a Bugbear reaches 10 ft', () => {
+    const b = new Battle(duel, [squad[0]], () => 0.01, [['claw_trooper']]);
+    const [f] = b.living('player');
+    const [t] = b.living('enemy');
+    b.startPhase('player');
+    f.pos = { x: t.pos.x - 3, y: t.pos.y };
+    expect(b.abilityTargets(f, 'strike')).toHaveLength(0);
+    f.pos = { x: t.pos.x - 2, y: t.pos.y };
+    expect(b.abilityTargets(f, 'strike')).toHaveLength(0);
+    f.template = { ...f.template, reach: 2 };
+    expect(b.abilityTargets(f, 'strike')).toHaveLength(1);
+    f.template = { ...f.template, reach: 1 };
+    f.pos = { x: t.pos.x - 1, y: t.pos.y };
+    expect(b.abilityTargets(f, 'strike')).toHaveLength(1);
+    const bug = newSoldier('bb', 'Grisk', 'fighter');
+    bug.race = 'bugbear';
+    expect(buildTemplate(bug).reach).toBe(2);
+  });
+
   it('fireball destroys low cover and hurts everyone in the blast', () => {
     const b = new Battle(duel, [squad[1]], () => 0.5, [['claw_trooper']]);
     const [wizard] = b.living('player');

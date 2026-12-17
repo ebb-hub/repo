@@ -397,11 +397,11 @@ export interface LoadoutPerk {
 export function loadoutPerks(s: Soldier): LoadoutPerk[] {
   const weapons = [s.ranged, s.melee].map((id) => (id ? (ITEMS[id] as WeaponDef | undefined) : undefined)).filter((w): w is WeaponDef => !!w);
   const out: LoadoutPerk[] = [];
-  if (weapons.length === 1) out.push({ name: 'Travelling Light', text: 'One weapon slot is empty: +1 movement.' });
+  if (weapons.length === 1) out.push({ name: 'Travelling Light', text: 'One weapon slot is empty: +5 ft movement.' });
   if (weapons.length && weapons.every((w) => w.weight === 'light')) out.push({ name: 'Nimble', text: 'Only light weapons: +5 defense.' });
   const heavy = weapons.filter((w) => w.weight === 'heavy').length;
   if (heavy) out.push({ name: 'Heavy Hitter', text: 'Heavy weapons deal +1 damage.' });
-  if (heavy === 2) out.push({ name: 'Siege Kit', text: 'Two heavy weapons: -1 movement, but +10% crit with both.' });
+  if (heavy === 2) out.push({ name: 'Siege Kit', text: 'Two heavy weapons: -5 ft movement, but +10% crit with both.' });
   return out;
 }
 
@@ -588,5 +588,6 @@ export function buildTemplate(s: Soldier): UnitTemplate {
     seed: s.id,
     race: s.race,
     subclass: s.classes[0].subclass,
+    reach: 1 + (st.flags.includes('long_limbed') ? 1 : 0) + (st.melee?.weapon?.reach ? 1 : 0),
   };
 }

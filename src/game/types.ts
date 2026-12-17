@@ -44,7 +44,8 @@ export type PassiveFlag =
   | 'healer' // heals and wards are 2 points stronger
   | 'sentinel' // reaction shots at full aim
   | 'sharpshooter' // no long-range penalty
-  | 'dual_wielder'; // Off-hand Strike at full damage
+  | 'dual_wielder' // Off-hand Strike at full damage
+  | 'long_limbed'; // melee reach of 10 ft
 
 export interface Stats {
   hp: number;
@@ -105,6 +106,8 @@ export interface UnitTemplate {
   seed?: string;
   /** Soldiers: race id, which changes the figure too. */
   race?: string;
+  /** Melee reach in tiles (default 1 = 5 ft; 2 = 10 ft for reach weapons and Bugbears). */
+  reach?: number;
   /** Soldiers: the primary class's subclass id, shown on the figure. */
   subclass?: string;
 }

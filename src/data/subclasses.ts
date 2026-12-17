@@ -265,8 +265,8 @@ const STAT_KEYS: Record<string, [keyof Stats, (n: number) => string]> = {
   dmg: ['damage', (n) => `+${n} damage`],
   hp: ['hp', (n) => `+${n} HP`],
   def: ['defense', (n) => `+${n} defense`],
-  mob: ['mobility', (n) => `+${n} movement`],
-  sight: ['sight', (n) => `+${n} sight`],
+  mob: ['mobility', (n) => `+${n * 5} ft movement`],
+  sight: ['sight', (n) => `+${n * 5} ft sight`],
   ward: ['shieldStart', (n) => `start every battle with a ${n}-point ward`],
 };
 

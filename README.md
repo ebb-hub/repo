@@ -56,6 +56,8 @@ npm run dev        # open http://localhost:5173
 - **Loadout trade-offs:** an empty weapon slot gives +1 movement, carrying only light weapons gives +5 defense, heavy weapons deal +1 damage, and two heavy weapons give −1 movement but +10% crit.
 - Every soldier has a **background** with two skills, an origin feat and +1 to two scores. Soldiers can mix two classes. A rare **Polymath** recruit can take a third.
 - Tiles watched by an enemy on overwatch are marked with a red eye, and a path through them is drawn in red.
+- Every tile is 5 ft, as in D&D. Melee attacks only reach enemies within 5 ft (adjacent), or 10 ft with a reach weapon (glaive, lance) or as a **Bugbear** (Long-Limbed). Move next to an enemy first, then strike.
+- The battle HUD shows a turn-order tracker along the top, a small foldable field log (press **L**), and an icon-only ability bar. Hover an ability to read it.
 - Half cover is −20 to hit, full cover −40. Cover only counts on the side facing the attacker.
 - A target with no cover toward the attacker is **flanked**: +40% crit chance.
 - Overwatch fires at the first enemy that moves in sight, at 70% of normal aim.

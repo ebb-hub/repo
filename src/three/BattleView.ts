@@ -131,6 +131,8 @@ export class BattleView {
   private preview: { target: Unit; hc: HitChance; ability: AbilityId } | null = null;
   private hover: Pos | null = null;
   private vision = new Set<string>();
+  /** The enemy whose turn is playing out, for the turn-order tracker. */
+  private acting: string | null = null;
   private busy = true;
   private danger: string | null = null;
 
@@ -660,9 +662,14 @@ export class BattleView {
       } else {
         this.coverShields(u.pos);
       }
-      const primary = u.template.abilities.includes('strike') ? 'strike' : 'shoot';
-      if (!this.battle.cannotUse(u, primary)) {
-        for (const t of this.battle.abilityTargets(u, primary) as Unit[]) this.targetMarker(u, t, primary, false);
+      const marked = new Set<string>();
+      for (const id of ['strike', 'shoot'] as const) {
+        if (!u.template.abilities.includes(id) || this.battle.cannotUse(u, id)) continue;
+        for (const t of this.battle.abilityTargets(u, id) as Unit[]) {
+          if (marked.has(t.id)) continue;
+          marked.add(t.id);
+          this.targetMarker(u, t, id, false);
+        }
       }
       return finish();
     }
@@ -715,7 +722,8 @@ export class BattleView {
   }
 
   private renderHud(): void {
-    this.hud.render({ battle: this.battle, selected: this.selected, mode: this.mode, preview: this.preview, busy: this.busy, danger: this.danger });
+    const seen = this.battle.living('enemy').filter((e) => this.vision.has(key(e.pos)));
+    this.hud.render({ battle: this.battle, selected: this.selected, mode: this.mode, preview: this.preview, busy: this.busy, danger: this.danger, acting: this.acting, seen });
   }
 
   private drawFog(): void {
@@ -842,8 +850,11 @@ export class BattleView {
     }
 
     if (visibleEnemy) {
-      const primary = u.template.abilities.includes('strike') ? 'strike' : 'shoot';
-      if (!this.battle.cannotUse(u, primary) && (this.battle.abilityTargets(u, primary) as Unit[]).includes(visibleEnemy)) {
+      // Strike an enemy within reach; otherwise shoot.
+      const primary = (['strike', 'shoot'] as const).find(
+        (id) => u.template.abilities.includes(id) && !this.battle.cannotUse(u, id) && (this.battle.abilityTargets(u, id) as Unit[]).includes(visibleEnemy),
+      );
+      if (primary) {
         this.mode = primary;
         this.setPreview(primary, visibleEnemy);
       }
@@ -987,10 +998,13 @@ export class BattleView {
       if (this.battle.outcome) break;
       const events = takeEnemyTurn(this.battle, e);
       if (!events.length) continue;
+      this.acting = e.id;
+      this.refresh();
       await this.play(events);
       this.refresh();
       await sleep(200);
     }
+    this.acting = null;
     if (this.battle.outcome) return this.finish();
     const playerStart = this.battle.endPhase();
     await this.play(playerStart);

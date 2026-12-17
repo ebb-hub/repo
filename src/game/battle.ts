@@ -456,14 +456,29 @@ export class Battle {
     return events;
   }
 
-  /** Where a melee unit would step to reach the target this turn, or null. */
+  /** Melee reach in tiles (1 tile = 5 ft): 5 ft, or 10 ft with a reach weapon or long limbs. */
+  reach(u: Unit): number {
+    return u.template.reach ?? 1;
+  }
+
+  /** True when the target stands within melee reach of a unit at `from`. */
+  inReach(u: Unit, tgt: Unit, from: Pos = u.pos): boolean {
+    const d = chebyshev(from, tgt.pos);
+    if (d < 1 || d > this.reach(u)) return false;
+    return d === 1 || this.grid.lineOfSight(from, tgt.pos);
+  }
+
+  /** Melee needs the target within reach: you must close the distance with a move first. */
   strikePlan(u: Unit, tgt: Unit): Pos | null {
-    if (chebyshev(u.pos, tgt.pos) === 1) return u.pos;
-    if (u.ap < 1) return null;
-    const nodes = this.paths(u, this.mobility(u));
+    return this.inReach(u, tgt) ? u.pos : null;
+  }
+
+  /** The closest tile this turn from which the target would be within reach, or null. */
+  approachFor(u: Unit, tgt: Unit, maxCost: number): Pos | null {
     let best: PathNode | null = null;
-    for (const n of nodes.values()) {
-      if (chebyshev(n.pos, tgt.pos) !== 1) continue;
+    for (const n of this.paths(u, maxCost).values()) {
+      if (this.unitAt(n.pos) && !samePos(n.pos, u.pos)) continue;
+      if (!this.inReach(u, tgt, n.pos)) continue;
       if (!best || n.cost < best.cost) best = n;
     }
     return best ? best.pos : null;
@@ -537,7 +552,7 @@ export class Battle {
     const attacks = ATTACKS(def);
     switch (def.target) {
       case 'enemy': {
-        if (attacks.some((a) => a.adjacent)) return foes.filter((f) => chebyshev(u.pos, f.pos) === 1);
+        if (attacks.some((a) => a.adjacent)) return foes.filter((f) => this.inReach(u, f));
         if (attacks.some((a) => a.melee)) return foes.filter((f) => this.strikePlan(u, f) !== null);
         if (attacks.length) return foes.filter((f) => this.canSee(u, f.pos));
         return foes.filter((f) => dist(u.pos, f.pos) <= (def.range ?? 9) && this.canSee(u, f.pos));

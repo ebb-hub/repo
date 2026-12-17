@@ -33,7 +33,7 @@ export const SKILL_ABILITY: Record<Skill, Ability> = {
 
 /** What a skill does on the battlefield, when it does anything. */
 export const SKILL_EFFECT: Partial<Record<Skill, string>> = {
-  Perception: '+1 sight (expertise: +2)',
+  Perception: '+5 ft sight (expertise: +10 ft)',
   Acrobatics: '+3 defense (expertise: +6)',
   Stealth: 'Reaction shots against you take -5 aim (expertise: -10)',
   Athletics: 'Melee attacks +3 aim (expertise: +6)',
@@ -186,10 +186,10 @@ export interface FeatDef {
 }
 
 export const FEATS: FeatDef[] = [
-  { id: 'alert', name: 'Alert', description: 'Always ready: +2 sight and +5 defense.', origin: true },
+  { id: 'alert', name: 'Alert', description: 'Always ready: +10 ft sight and +5 defense.', origin: true },
   { id: 'tough', name: 'Tough', description: '+1 HP for every level you have.', origin: true },
   { id: 'lucky', name: 'Lucky', description: 'Fortune smiles: +5 aim, +5 defense, and +5% crit.', origin: true },
-  { id: 'mobile', name: 'Mobile', description: '+1 movement, and reaction shots against you take -20 aim.' },
+  { id: 'mobile', name: 'Mobile', description: '+5 ft movement, and reaction shots against you take -20 aim.' },
   { id: 'sharpshooter', name: 'Sharpshooter', description: 'Ranged attacks ignore long-range penalties and deal +1 damage.' },
   { id: 'great_weapon_master', name: 'Great Weapon Master', description: 'Melee attacks deal +2 damage at -5 aim.' },
   { id: 'crossbow_expert', name: 'Crossbow Expert', description: 'Crossbows gain +10 aim and +10% crit.' },
@@ -199,18 +199,18 @@ export const FEATS: FeatDef[] = [
   { id: 'skulker', name: 'Skulker', description: '+10 defense while next to cover.' },
   { id: 'healer', name: 'Healer', description: 'Your heals and wards are 2 points stronger.', origin: true },
   { id: 'resilient', name: 'Resilient', description: '+1 Constitution and +2 HP.', plusOne: ['con'] },
-  { id: 'observant', name: 'Observant', description: '+1 Wisdom or Intelligence and +2 sight.', plusOne: ['wis', 'int'] },
-  { id: 'athlete', name: 'Athlete', description: '+1 Strength or Dexterity and +1 movement.', plusOne: ['str', 'dex'] },
+  { id: 'observant', name: 'Observant', description: '+1 Wisdom or Intelligence and +10 ft sight.', plusOne: ['wis', 'int'] },
+  { id: 'athlete', name: 'Athlete', description: '+1 Strength or Dexterity and +5 ft movement.', plusOne: ['str', 'dex'] },
   { id: 'magic_initiate', name: 'Magic Initiate', description: 'Proficiency with spellcasting foci; spell attacks use your best mental score.', origin: true },
   { id: 'weapon_master', name: 'Weapon Master', description: '+1 Strength or Dexterity and proficiency with martial weapons.', plusOne: ['str', 'dex'] },
   { id: 'lightly_armored', name: 'Lightly Armored', description: '+1 Strength or Dexterity and proficiency with light armor.', plusOne: ['str', 'dex'], requires: { notArmor: 'light' } },
   { id: 'moderately_armored', name: 'Moderately Armored', description: '+1 Strength or Dexterity and proficiency with medium armor.', plusOne: ['str', 'dex'], requires: { armor: 'light', notArmor: 'medium' } },
   { id: 'heavily_armored', name: 'Heavily Armored', description: '+1 Strength and proficiency with heavy armor.', plusOne: ['str'], requires: { armor: 'medium', notArmor: 'heavy' } },
   { id: 'actor', name: 'Actor', description: '+1 Charisma; a born mimic, so reaction shots against you take -10 aim.', plusOne: ['cha'] },
-  { id: 'charger', name: 'Charger', description: '+1 Strength or Dexterity; +1 movement and +1 melee damage.', plusOne: ['str', 'dex'] },
+  { id: 'charger', name: 'Charger', description: '+1 Strength or Dexterity; +5 ft movement and +1 melee damage.', plusOne: ['str', 'dex'] },
   { id: 'defensive_duelist', name: 'Defensive Duelist', description: '+1 Dexterity; +10 defense while your melee weapon is a finesse blade.', plusOne: ['dex'] },
   { id: 'dual_wielder', name: 'Dual Wielder', description: '+1 Strength or Dexterity; your Off-hand Strike hits at full damage and you gain +5 defense.', plusOne: ['str', 'dex'] },
-  { id: 'dungeon_delver', name: 'Dungeon Delver', description: 'At home in Khyber’s tunnels: +2 sight and +2 HP.' },
+  { id: 'dungeon_delver', name: 'Dungeon Delver', description: 'At home in Khyber’s tunnels: +10 ft sight and +2 HP.' },
   { id: 'durable', name: 'Durable', description: '+1 Constitution; recover 1 HP at the start of each turn.', plusOne: ['con'] },
   { id: 'elemental_adept', name: 'Elemental Adept', description: '+1 to your spellcasting score; spell attacks deal +1 damage and gain +5% crit.', plusOne: ['int', 'wis', 'cha'] },
   { id: 'mage_slayer', name: 'Mage Slayer', description: '+1 Strength or Dexterity; melee attacks gain +10% crit and you shrug off Bound and Stunned.', plusOne: ['str', 'dex'] },
