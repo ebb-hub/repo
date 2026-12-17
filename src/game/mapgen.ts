@@ -172,6 +172,45 @@ function interior(g: G, r: () => number, theme: ThemeId): void {
   scatter(g, r, theme === 'coffeehouse' ? 16 : 11);
 }
 
+/**
+ * A lightning rail at speed: a seven-wide train of coaches running left to right, with narrow
+ * couplings between cars and nothing but the plains rushing past on either side.
+ * Coach roofs carry luggage and vents, flatcars carry crates and cargo cabins.
+ */
+function rail(g: G, r: () => number): void {
+  const mid = Math.floor(H / 2);
+  const top = mid - 3;
+  const bottom = mid + 3;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) g[y][x] = y >= top && y <= bottom && x > 0 && x < W - 1 ? '.' : 'v';
+  // Couplings: a gap between cars with a three-wide gangway.
+  const cuts = [6 + ri(r, 0, 1), 12 + ri(r, -1, 1), 17 + ri(r, -1, 0)];
+  for (const x of cuts) {
+    for (let y = top; y <= bottom; y++) g[y][x] = 'v';
+    const gy = mid + ri(r, -1, 1);
+    for (let y = gy - 1; y <= gy + 1; y++) g[y][x] = '.';
+  }
+  // Car contents: cabins (full cover) and cargo (half cover), clear of the squad's car.
+  const cars: [number, number][] = [];
+  let x0 = 1;
+  for (const x of [...cuts, W - 1]) {
+    cars.push([x0, x - 1]);
+    x0 = x + 1;
+  }
+  cars.forEach(([a, b], i) => {
+    if (i === 0) return;
+    const flat = r() < 0.5;
+    if (flat) {
+      // A flatcar: a cargo cabin and loose crates.
+      const cx = ri(r, a, Math.max(a, b - 1));
+      rect(g, cx, r() < 0.5 ? top : bottom - 1, 2, 2, '#');
+    } else {
+      // A coach roof: a raised clerestory down the middle with gaps to cross.
+      for (let x = a + 1; x <= b - 1; x++) if (r() < 0.55) g[mid][x] = 'h';
+    }
+  });
+  scatter(g, r, 10);
+}
+
 /** Half cover sprinkled across the field, mostly in the middle. */
 function scatter(g: G, r: () => number, n: number): void {
   for (let i = 0; i < n * 3 && n > 0; i++) {
@@ -186,20 +225,23 @@ function scatter(g: G, r: () => number, n: number): void {
 
 // ------------------------------------------------------------------ spawns and checks
 
-function placeSpawns(g: G, r: () => number): boolean {
+function placeSpawns(g: G, r: () => number, narrow = false): boolean {
   // Squad: six tiles in the left columns.
   const left: [number, number][] = [];
-  for (let x = 1; x <= 3; x++) for (let y = 1; y < H - 1; y++) left.push([x, y]);
+  const mid0 = Math.floor(H / 2);
+  for (let x = 1; x <= 3; x++) for (let y = 1; y < H - 1; y++) if (!narrow || Math.abs(y - mid0) <= 3) left.push([x, y]);
   for (const [x, y] of left) if (g[y][x] !== '.') g[y][x] = '.';
   const mid = Math.floor(H / 2);
   const squad = left.sort((a, b) => Math.abs(a[1] - mid) + a[0] - (Math.abs(b[1] - mid) + b[0])).slice(0, 6);
   for (const [x, y] of squad) g[y][x] = 'P';
   // Pods: three clusters of five, on the right side and the far middle.
-  const anchors: [number, number][] = [
-    [W - 4, ri(r, 2, 5)],
-    [W - 4, ri(r, 10, 13)],
-    [ri(r, 11, 14), ri(r, 6, 9)],
-  ];
+  const anchors: [number, number][] = narrow
+    ? [[W - 3, mid0 - 2], [W - 4, mid0 + 2], [ri(r, 9, 11), mid0]]
+    : [
+        [W - 4, ri(r, 2, 5)],
+        [W - 4, ri(r, 10, 13)],
+        [ri(r, 11, 14), ri(r, 6, 9)],
+      ];
   for (let p = 0; p < 3; p++) {
     const [ax, ay] = anchors[p];
     const spots: [number, number][] = [];
@@ -255,8 +297,9 @@ export function generateMap(theme: ThemeId, seed: number): MapDef {
     if (theme === 'skybridge' || theme === 'rooftop' || theme === 'docks') openAir(g, r, theme);
     else if (theme === 'street') street(g, r);
     else if (theme === 'sewer') sewer(g, r);
+    else if (theme === 'rail') rail(g, r);
     else interior(g, r, theme);
-    if (!placeSpawns(g, r) || !connect(g)) continue;
+    if (!placeSpawns(g, r, theme === 'rail') || !connect(g)) continue;
     return {
       id: genMapId(theme, seed),
       theme,

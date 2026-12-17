@@ -2,7 +2,7 @@ import type { Faction } from './enemies';
 
 /** Where in Sharn a battle takes place. Each theme changes the layout, materials, props, light and weather. */
 export type ThemeId =
-  | 'skybridge' | 'rooftop' | 'street' | 'docks' | 'sewer' | 'apartment' | 'coffeehouse' | 'factory' | 'temple' | 'bank';
+  | 'skybridge' | 'rooftop' | 'street' | 'docks' | 'sewer' | 'apartment' | 'coffeehouse' | 'factory' | 'temple' | 'bank' | 'rail';
 
 export interface ThemeDef {
   id: ThemeId;
@@ -12,7 +12,7 @@ export interface ThemeDef {
   /** Floor: two alternating colours and a pattern. */
   floor: { a: string; b: string; line: string; pattern: 'deco' | 'wood' | 'cobble' | 'grate' | 'stone' | 'marble' | 'tar' };
   /** What full-cover blocks look like. */
-  wall: 'pillar' | 'brick' | 'plaster' | 'machine' | 'stone' | 'chimney' | 'marble' | 'crate_stack';
+  wall: 'pillar' | 'brick' | 'plaster' | 'machine' | 'stone' | 'chimney' | 'marble' | 'crate_stack' | 'cabin';
   /** Half cover, picked per tile. */
   cover: CoverProp[];
   /** How 'v' tiles read: a drop to the street, sewer water, or a pit. */
@@ -25,7 +25,7 @@ export interface ThemeDef {
 
 export type CoverProp =
   | 'planter' | 'crate' | 'barrel' | 'sofa' | 'table' | 'counter' | 'bookcase' | 'pew' | 'machine' | 'pipe' | 'vent' | 'tank'
-  | 'carriage' | 'cart' | 'stall' | 'bench' | 'desk' | 'statue' | 'coffee_bar' | 'skylight';
+  | 'carriage' | 'cart' | 'stall' | 'bench' | 'desk' | 'statue' | 'coffee_bar' | 'skylight' | 'luggage';
 
 export const THEMES: Record<ThemeId, ThemeDef> = {
   skybridge: {
@@ -78,12 +78,18 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     light: { lamp: 0xffe0a0, strength: 5, key: 0xffe8c0, keyStrength: 1.6, ambient: 0.85 },
     names: ['Kundarak Vault Hall', 'Aurum Salon', 'Gilded Exchange'], locations: ['Upper Central', 'Platinum Heights', 'Upper Menthis'],
   },
+  // On the roofs and flatcars of a lightning rail at full speed, the plains racing by below.
+  rail: {
+    id: 'rail', outdoor: true, rain: false, floor: { a: '#5a3424', b: '#62392a', line: '#2a1810', pattern: 'wood' }, wall: 'cabin', cover: ['luggage', 'crate', 'barrel', 'vent'], gap: 'drop',
+    light: { lamp: 0x9ad8ff, strength: 7, key: 0xb8c8f0, keyStrength: 2.0, ambient: 0.85 },
+    names: ['Orien Lightning Rail', 'The Thronehold Express', 'Freight Coaches of House Orien'], locations: ['The Sharn–Wroat line', 'Over the Brey Valley', 'Crossing the Talenta Plains'],
+  },
 };
 
 /** Where each faction tends to be found. */
 export const FACTION_THEMES: Record<Faction, ThemeId[]> = {
-  claw: ['rooftop', 'sewer', 'apartment', 'skybridge', 'docks', 'factory'],
-  dragonbelow: ['sewer', 'factory', 'street', 'apartment', 'rooftop'],
-  pureflame: ['temple', 'street', 'coffeehouse', 'rooftop', 'skybridge'],
-  aurum: ['bank', 'coffeehouse', 'docks', 'apartment', 'skybridge'],
+  claw: ['rooftop', 'sewer', 'apartment', 'skybridge', 'docks', 'factory', 'rail'],
+  dragonbelow: ['sewer', 'factory', 'street', 'apartment', 'rooftop', 'rail'],
+  pureflame: ['temple', 'street', 'coffeehouse', 'rooftop', 'skybridge', 'rail'],
+  aurum: ['bank', 'coffeehouse', 'docks', 'apartment', 'skybridge', 'rail'],
 };

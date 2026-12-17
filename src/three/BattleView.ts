@@ -18,6 +18,7 @@ import { COLORS, hex } from '../ui/theme';
 import { attackClip, isCaster, lookFor, makeFigure, type Figure } from './assets';
 import { PALETTE, airTraffic, box, brass, clouds, freeze, nightSky, darkBrass, environment, glowMat, makeRenderer, railing, searchlight, skyline, stone } from './deco';
 import { Post } from './post';
+import { lightningRail } from './rail3d';
 import { gfx } from './quality';
 
 export interface BattleData {
@@ -278,7 +279,16 @@ export class BattleView {
     this.traffic = null;
     this.rainFx = null;
     this.streets = null;
-    if (th.outdoor) {
+    if (th.id === 'rail') {
+      // Out on the plains: open sky, no towers, the train racing through the night.
+      s.add(nightSky());
+      s.fog = new THREE.Fog(0x0e1830, 40, 150);
+      const cl = clouds(20, 160, 6, 4);
+      cl.position.add(centre);
+      s.add(cl);
+      this.streets = lightningRail(grid.width, grid.height, (x, y) => grid.tile({ x, y }) !== 'void');
+      s.add(this.streets.group);
+    } else if (th.outdoor) {
       s.add(nightSky());
       this.traffic = airTraffic(centre, 10, 90, 10, 32, 23);
       s.add(this.traffic.group);
@@ -407,10 +417,10 @@ export class BattleView {
     const m = new THREE.Matrix4();
     const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     if (th.gap === 'drop') {
-      // The bridge's underside: girders dropping into the haze.
+      // The bridge's underside: girders dropping into the haze. A train's coaches are built separately.
       const under = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 3, 1), stone(), tiles.length);
       tiles.forEach(([p], i) => under.setMatrixAt(i, m.makeTranslation(p.x, -1.8, p.y)));
-      this.floorLayer.add(under);
+      if (th.id !== 'rail') this.floorLayer.add(under);
       for (const [p] of tiles) {
         for (const [dx, dy] of dirs) {
           if (grid.tile({ x: p.x + dx, y: p.y + dy }) !== 'void') continue;

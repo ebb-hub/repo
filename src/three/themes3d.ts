@@ -237,6 +237,14 @@ export function themeWall(t: ThemeDef, h: number, seed: number): THREE.Group {
         g.add(box(1.0, 0.05, 1.0, brass(), 0, h - 0.03, 0));
       }
       return g;
+    case 'cabin': {
+      // A lacquered cargo cabin with brass bands and a lit porthole.
+      g.add(box(0.96, h, 0.96, std('t-lacquer', 0x4a1a1a, 0.45, 0.2)));
+      g.add(box(1.0, 0.08, 1.0, brass(), 0, h - 0.05, 0));
+      g.add(box(1.0, 0.06, 1.0, brass(), 0, 0.12, 0));
+      if (h > 1) g.add(box(0.3, 0.3, 0.03, glowMat(0x9ad8ff, 2), 0, h * 0.6, 0.49));
+      return g;
+    }
     case 'crate_stack': {
       let y = 0;
       while (y < h - 0.1) {
@@ -284,6 +292,14 @@ export function coverProp(kind: CoverProp, seed: number): THREE.Group {
       g.add(box(0.72, 0.05, 0.72, darkWood(), 0, 0.27, 0));
       if (r() > 0.5) g.add(box(0.42, 0.35, 0.42, wood(), 0.1, 0.55, -0.05));
       break;
+    case 'luggage': {
+      // Strapped trunks and a hatbox, lashed to the roof rack.
+      g.add(box(0.7, 0.36, 0.42, std('t-trunk', [0x5a2a1a, 0x2a3a4a, 0x4a4a2a][Math.floor(r() * 3)], 0.7), 0, 0, -0.08));
+      g.add(box(0.72, 0.04, 0.44, brass(), 0, 0.18, -0.08));
+      g.add(box(0.46, 0.26, 0.32, std('t-trunk2', 0x6a4a2a, 0.7), 0.08, 0.36, -0.05));
+      g.add(cyl(0.13, 0.13, 0.2, std('t-hatbox', 0x8a2a3a, 0.8), -0.2, 0, 0.24, 12));
+      break;
+    }
     case 'barrel':
       for (const [x, z] of [[-0.18, -0.12], [0.18, 0.1]]) {
         g.add(cyl(0.2, 0.2, 0.6, wood(), x, 0, z));
