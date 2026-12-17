@@ -12,7 +12,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export const PROPS = [
   '1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Rapier', 'Badge_Shield', 'Round_Shield', 'Spike_Shield', 'Rectangle_Shield',
   '1H_Axe', '2H_Axe', '1H_Axe_Offhand', 'Barbarian_Round_Shield', 'Mace', 'Warhammer', 'Glaive', 'Mug',
-  'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife', 'Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Pistol', 'Rifle', 'Longbow', 'Throwable',
+  'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife', 'Knife_Offhand', '1H_Crossbow', '1H_Crossbow_Offhand', '2H_Crossbow', 'Pistol', 'Pistol_Offhand', 'Rifle', 'Longbow', 'Throwable',
 ] as const;
 export type PropId = (typeof PROPS)[number];
 
@@ -222,8 +222,10 @@ const builders: Record<PropId, () => Part[]> = {
   '1H_Wand': () => [[rod(0.01, 0.34, 0.1, 8, 0.007), darkWood()], [box(0.035, 0.035, 0.035, 0.0), brass()], [new THREE.OctahedronGeometry(0.025).scale(1.6, 1, 1).translate(0.29, 0, 0), shard()]],
   '2H_Staff': () => [[rod(0.019, 1.75, 0.3, 8, 0.015), darkWood()], [new THREE.TorusGeometry(0.06, 0.009, 6, 16).rotateY(Math.PI / 2).translate(1.2, 0, 0), brass()], [new THREE.OctahedronGeometry(0.05).scale(1.6, 1, 1).translate(1.24, 0, 0), shard()]],
   '1H_Crossbow': () => crossbow(false),
+  '1H_Crossbow_Offhand': () => crossbow(false),
   '2H_Crossbow': () => crossbow(true),
   Pistol: () => firearm(false),
+  Pistol_Offhand: () => firearm(false),
   Rifle: () => firearm(true),
   Longbow: longbow,
   Throwable: () => [[new THREE.SphereGeometry(0.045, 10, 8).translate(0.04, 0, 0), darkSteel()], [box(0.02, 0.02, 0.03, 0.09), brass()]],
@@ -249,6 +251,7 @@ export function buildProp(id: PropId): THREE.Group {
 export function propMount(id: PropId): { bone: string; pos: [number, number, number]; rot: [number, number, number] } {
   const off = /Offhand|Shield|Spellbook/.test(id);
   if (/Shield/.test(id)) return { bone: 'lowerarm_l', pos: [0.0, 0.16, -0.08], rot: [Math.PI / 2, 0, 0] };
+  if (/(Crossbow|Pistol)_Offhand/.test(id)) return { bone: 'hand_l', pos: [0, 0.05, -0.04], rot: [0, 0, 0] };
   if (/Crossbow|Pistol|Rifle/.test(id)) return { bone: 'hand_r', pos: [0, 0.05, -0.04], rot: [0, 0, 0] };
   if (id === 'Longbow') return { bone: 'hand_l', pos: [0, 0.08, 0], rot: [0, Math.PI, 0] };
   if (/Spellbook/.test(id)) return { bone: 'hand_l', pos: [0, 0.1, -0.03], rot: [0, Math.PI, 0] };

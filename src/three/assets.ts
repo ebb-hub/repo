@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeHolds } from './holds';
 import { addOutlines } from './toon';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -279,12 +280,14 @@ export function makeFigure(look: Look): Figure {
     const { bone, mesh } = buildBadge(look.badge);
     attach(bone, mesh);
   }
+  const held: { id: PropId; obj: THREE.Object3D }[] = [];
   for (const p of look.props) {
     const mount = propMount(p);
     const obj = buildProp(p);
     obj.position.set(...mount.pos);
     obj.rotation.set(...mount.rot);
     attach(mount.bone, obj);
+    held.push({ id: p, obj });
   }
   body.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -301,6 +304,16 @@ export function makeFigure(look: Look): Figure {
   root.add(body);
   const mixer = new THREE.AnimationMixer(body);
   let current: THREE.AnimationAction | null = null;
+  // Weapon holds run after the clip has posed the body, on every update, wherever it is called from.
+  const holds = makeHolds(body, bones, held);
+  if (holds) {
+    const update = mixer.update.bind(mixer);
+    mixer.update = (dt: number) => {
+      update(dt);
+      holds.apply(current?.getClip().name ?? 'Idle', dt);
+      return mixer;
+    };
+  }
   const fig: Figure = {
     root,
     body,
@@ -358,7 +371,7 @@ const CLASS_LOOKS: Record<string, ClassLook> = {
   monk: { outfit: 'peasant', gear: ['kasa'], props: [], leather: 0x3a2a1a },
   paladin: { outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['helm', 'plume'], props: ['1H_Sword', 'Round_Shield'], plate: 0xd8d2c0 },
   ranger: { outfit: 'ranger', pieces: ['hood', 'pauldron', 'bracers', 'belts'], gear: ['quiver'], props: ['Longbow'] },
-  rogue: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['bandana'], props: ['1H_Crossbow', 'Knife_Offhand'], leather: 0x1e1a1a },
+  rogue: { outfit: 'ranger', pieces: ['hood', 'bracers', 'belts'], gear: ['bandana'], props: ['1H_Crossbow', '1H_Crossbow_Offhand'], leather: 0x1e1a1a },
   sorcerer: { outfit: 'peasant', gear: ['orbs'], props: ['1H_Wand'], glow: 0xff8a3a },
   warlock: { outfit: 'ranger', pieces: ['hood', 'belts'], gear: ['pact_eye'], props: ['1H_Wand', 'Spellbook'], leather: 0x1e1a1a },
   wizard: { outfit: 'peasant', gear: ['wizard_hat'], props: ['2H_Staff', 'Spellbook_open'] },
