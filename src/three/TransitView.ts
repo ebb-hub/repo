@@ -78,11 +78,16 @@ class TransitScene implements StageView {
 
     this.ship = airship();
     s.add(this.ship.group);
+    // A ranger (or failing that a rogue) keeps watch from the crow's nest.
+    const lookout = squad.slice(0, 6).findIndex((sol) => sol.classes[0]?.classId === 'ranger') >= 0
+      ? squad.slice(0, 6).findIndex((sol) => sol.classes[0]?.classId === 'ranger')
+      : squad.slice(0, 6).findIndex((sol) => sol.classes[0]?.classId === 'rogue');
     squad.slice(0, 6).forEach((sol, i) => {
       const look = lookFor({ template: buildTemplate(sol) });
       if (!look) return;
       const f = makeFigure(look);
-      f.root.position.set(-2.1 + i * 0.62, this.ship.deckY, i % 2 ? 0.35 : -0.25);
+      if (i === lookout) f.root.position.copy(this.ship.nest);
+      else f.root.position.set(-2.1 + i * 0.62, this.ship.deckY, i % 2 ? 0.35 : -0.25);
       f.root.rotation.y = Math.PI / 2 + (i % 2 ? -0.5 : 0.4);
       f.root.scale.setScalar(0.85);
       this.ship.group.add(f.root);
