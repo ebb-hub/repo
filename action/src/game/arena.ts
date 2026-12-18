@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {
-  PALETTE, airTraffic, airship, brass, canvasTexture, darkBrass, freeze, glowMat, lamp, nightSky, pillar, planter, rng, searchlight, skyline, stoneLight,
+  PALETTE, airTraffic, airship, brass, canvasTexture, darkBrass, freeze, glowMat, lamp, pillar, planter, rng, sky, skyline, stoneLight,
 } from '../../../src/three/deco';
 
 /**
- * The Cogsworth Terrace: a round rooftop plaza high in Sharn's Upper Central, at night in the rain.
+ * The Cogsworth Terrace: a round rooftop plaza high in Sharn's Upper Central, at golden hour.
  * A sunburst of brass is inlaid in the floor, pillars give cover, a ziggurat shrine holds a glowing
  * dragonshard, and the city's towers, air traffic and a moored elemental airship fill the sky.
  */
@@ -21,14 +21,14 @@ export interface Arena {
   circles: Circle[];
   /** Meshes the camera should not pass through. */
   blockers: THREE.Object3D[];
-  update(dt: number, camPos: THREE.Vector3): void;
+  update(dt: number): void;
 }
 
 function floorMaterial(): THREE.MeshStandardMaterial {
   // Polished black marble with brass sunburst rays and concentric rings, drawn once to a canvas.
   const tex = canvasTexture(2048, 2048, (g) => {
     const c = 1024;
-    g.fillStyle = '#10141f';
+    g.fillStyle = '#b8ae9a';
     g.fillRect(0, 0, 2048, 2048);
     // Marble tiles in rings.
     for (let r = 120; r < 1024; r += 110) {
@@ -40,16 +40,18 @@ function floorMaterial(): THREE.MeshStandardMaterial {
         g.arc(c, c, r + 110, a0, a1);
         g.arc(c, c, r, a1, a0, true);
         g.closePath();
-        const l = 14 + ((i * 7 + r) % 9);
-        g.fillStyle = `rgb(${l},${l + 4},${l + 14})`;
+        // Ivory and pale travertine marble, alternating ring by ring.
+        const l = 172 + ((i * 7 + r) % 13);
+        const ring = Math.floor(r / 110) % 2;
+        g.fillStyle = ring ? `rgb(${l},${l - 8},${l - 24})` : `rgb(${l - 14},${l - 10},${l - 12})`;
         g.fill();
-        g.strokeStyle = 'rgba(0,0,0,0.6)';
+        g.strokeStyle = 'rgba(70,50,30,0.45)';
         g.lineWidth = 3;
         g.stroke();
       }
     }
     // Sunburst rays.
-    g.strokeStyle = '#b8892f';
+    g.strokeStyle = '#a07424';
     for (let i = 0; i < 32; i++) {
       const a = (i / 32) * Math.PI * 2;
       g.lineWidth = i % 2 ? 4 : 10;
@@ -88,7 +90,7 @@ function floorMaterial(): THREE.MeshStandardMaterial {
     }
   });
   // Rain makes the marble wet: low roughness gives the lamps long reflections.
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.28, metalness: 0.35 });
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.05 });
 }
 
 /** A stepped ziggurat shrine with a floating dragonshard. */
@@ -125,9 +127,18 @@ export function buildArena(scene: THREE.Scene): Arena {
   const blockers: THREE.Object3D[] = [];
   const R = ARENA_RADIUS;
 
-  scene.background = new THREE.Color(PALETTE.night);
-  scene.fog = new THREE.FogExp2(0x0c1430, 0.012);
-  group.add(nightSky());
+  // Golden hour: a clear sky from deep blue overhead to peach at the horizon, and a low sun.
+  scene.background = new THREE.Color(0xf0b88a);
+  scene.fog = new THREE.FogExp2(0xe6b896, 0.0065);
+  group.add(sky(0x3f6fc4, 0xffc48e, 0xc8907a));
+  const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 40), new THREE.MeshBasicMaterial({ color: 0xfff0c8, fog: false }));
+  sunDisc.position.set(-260, 60, -200);
+  sunDisc.lookAt(0, 0, 0);
+  group.add(sunDisc);
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(60, 40), new THREE.MeshBasicMaterial({ color: 0xffd29a, transparent: true, opacity: 0.25, fog: false, depthWrite: false }));
+  halo.position.copy(sunDisc.position).multiplyScalar(1.01);
+  halo.lookAt(0, 0, 0);
+  group.add(halo);
 
   // Floor disc, its brass rim and the drum it stands on.
   const floor = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 96), floorMaterial());
@@ -184,7 +195,7 @@ export function buildArena(scene: THREE.Scene): Arena {
     l.position.set(Math.cos(a) * (R + 0.3), 0, Math.sin(a) * (R + 0.3));
     statics.add(l);
     if (i % 2 === 0) {
-      const pl = new THREE.PointLight(PALETTE.amber, 9, 9, 1.6);
+      const pl = new THREE.PointLight(PALETTE.amber, 4, 7, 1.6);
       pl.position.set(l.position.x * 0.97, 2.3, l.position.z * 0.97);
       group.add(pl);
       lights.push(pl);
@@ -211,10 +222,10 @@ export function buildArena(scene: THREE.Scene): Arena {
   tealLight.position.set(0, 4, 0);
   group.add(tealLight);
 
-  // Moonlight and sky fill.
-  group.add(new THREE.HemisphereLight(0x7a8cd0, 0x2a1c20, 1.7));
-  const moon = new THREE.DirectionalLight(0xa8b8ff, 1.5);
-  moon.position.set(-12, 22, 8);
+  // Low warm sun and a bright sky fill.
+  group.add(new THREE.HemisphereLight(0xd8e6ff, 0x8a6a50, 2.4));
+  const moon = new THREE.DirectionalLight(0xffd8a8, 3.4);
+  moon.position.set(-18, 16, -12);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
   const sc = moon.shadow.camera;
@@ -244,27 +255,6 @@ export function buildArena(scene: THREE.Scene): Arena {
   });
 
   const beams: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i++) {
-    const b = searchlight(i === 1 ? 0xffd0a0 : 0xc8e0ff, 200);
-    b.position.set(Math.cos(i * 2.1) * 70, -40, Math.sin(i * 2.1) * 70);
-    group.add(b);
-    beams.push(b);
-  }
-
-  // Rain: streaks that fall round the camera and wrap.
-  const DROPS = 1800;
-  const rp = new Float32Array(DROPS * 6);
-  const seeds = new Float32Array(DROPS * 3);
-  for (let i = 0; i < DROPS; i++) {
-    seeds[i * 3] = (Math.random() - 0.5) * 30;
-    seeds[i * 3 + 1] = Math.random() * 16;
-    seeds[i * 3 + 2] = (Math.random() - 0.5) * 30;
-  }
-  const rainGeo = new THREE.BufferGeometry();
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rp, 3));
-  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0x8aa0d0, transparent: true, opacity: 0.35, depthWrite: false }));
-  rain.frustumCulled = false;
-  group.add(rain);
 
   scene.add(group);
   let t = 0;
@@ -272,7 +262,7 @@ export function buildArena(scene: THREE.Scene): Arena {
     group,
     circles,
     blockers,
-    update(dt, camPos) {
+    update(dt) {
       t += dt;
       traffic.update(dt);
       for (const m of fireMats) m.uniforms.time.value = t;
@@ -285,20 +275,6 @@ export function buildArena(scene: THREE.Scene): Arena {
         b.rotation.z = Math.sin(t * 0.13 + i * 2) * 0.35;
         b.rotation.x = Math.cos(t * 0.11 + i) * 0.3;
       });
-      for (let i = 0; i < DROPS; i++) {
-        let y = seeds[i * 3 + 1] - t * 14;
-        y = ((y % 16) + 16) % 16;
-        const x = camPos.x + seeds[i * 3] + y * 0.08;
-        const z = camPos.z + seeds[i * 3 + 2];
-        const k = i * 6;
-        rp[k] = x;
-        rp[k + 1] = y - 4;
-        rp[k + 2] = z;
-        rp[k + 3] = x - 0.03;
-        rp[k + 4] = y - 4 - 0.35;
-        rp[k + 5] = z;
-      }
-      rainGeo.attributes.position.needsUpdate = true;
     },
   };
 }

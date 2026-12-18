@@ -54,6 +54,10 @@ export const BULWARK_LOOK: Look = {
 const CORPSE = 0x9aa494;
 
 export const FOE_LOOKS: Record<EnemyKind, Look> = {
+  construct: {
+    outfit: 'ranger', pieces: ['pauldron', 'bracers', 'belts'], gear: ['warforged', 'cuirass'], noHead: true, metal: true, plate: 0xc9a227,
+    leather: 0x6a4a2a, glow: 0x5ff0dc, props: ['1H_Sword'], cape: 0x2a4a5a, sex: 'm', seed: 'construct', idle: 'Idle_Combat',
+  },
   legionnaire: {
     outfit: 'ranger', pieces: ['hood', 'pauldron', 'bracers', 'belts'], gear: ['mask'], plate: 0x3a4440, glow: 0x3ee08f,
     props: ['1H_Sword'], cape: 0x1f6b45, leather: 0x1a1a1a, idle: 'Idle_Combat',
@@ -73,6 +77,7 @@ export const FOE_LOOKS: Record<EnemyKind, Look> = {
 
 /** Ichor colour by kind: living blood reads crimson, the Claw's dead bleed grave-green. */
 export const ICHOR: Record<EnemyKind, number> = {
+  construct: 0x5ff0dc,
   legionnaire: 0xd0463b,
   arcanist: 0xd0463b,
   revenant: 0x6aff8a,

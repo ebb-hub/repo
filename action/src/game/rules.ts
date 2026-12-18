@@ -133,7 +133,7 @@ export const HERO_HEAVY = A({ id: 'heavy', clip: '2H_Melee_Attack_Slice', speed:
 export const HERO_RIPOSTE = A({ id: 'riposte', clip: '1H_Melee_Attack_Stab', speed: 1.4, windup: 0.12, active: 0.1, recover: 0.25, damage: 14, posture: 30, range: 1.5, arc: 1.0, lunge: 0.8 });
 export const HERO_DASH_STRIKE = A({ id: 'dash', clip: '1H_Melee_Attack_Chop', speed: 1.3, windup: 0.1, active: 0.12, recover: 0.3, damage: 11, posture: 12, range: 1.4, arc: 1.2, lunge: 1.2 });
 
-export type EnemyKind = 'legionnaire' | 'revenant' | 'arcanist' | 'boneknight';
+export type EnemyKind = 'legionnaire' | 'revenant' | 'arcanist' | 'boneknight' | 'construct';
 
 export interface EnemyDef {
   name: string;
@@ -152,6 +152,20 @@ export interface EnemyDef {
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
+  /** A House Cannith sparring construct for the tutorial: slow, clear swings that barely hurt. */
+  construct: {
+    name: 'Sparring Construct',
+    hp: 90,
+    posture: 50,
+    speed: 1.8,
+    radius: 0.34,
+    guard: 0,
+    reach: 1.2,
+    strings: [
+      [A({ id: 'cs1', clip: '1H_Melee_Attack_Chop', speed: 0.6, windup: 0.6, active: 0.1, recover: 0.6, damage: 4, posture: 12, range: 1.3, arc: 0.9, lunge: 0.3 })],
+      [A({ id: 'csP', clip: '2H_Melee_Attack_Slice', speed: 0.75, windup: 1.0, active: 0.14, recover: 0.7, damage: 6, posture: 0, range: 1.5, arc: 1.4, lunge: 0.5, perilous: true, hyper: true })],
+    ],
+  },
   legionnaire: {
     name: 'Claw Legionnaire',
     hp: 60,

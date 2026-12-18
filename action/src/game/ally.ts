@@ -127,18 +127,21 @@ export class Ally extends Actor {
         const h = g.hero;
         let goal: THREE.Vector3;
         if (!t) {
-          // No fight: fall in behind the hero's shoulder.
-          const back = h.forward().multiplyScalar(-1.6);
-          const side = new THREE.Vector3(-back.z, 0, back.x).normalize().multiplyScalar(this.kind === 'ves' ? 1.2 : -1.2);
-          goal = h.pos.clone().add(back).add(side);
+          // No fight: walk at the hero's flank, a little ahead, clear of the camera behind them.
+          const fwd = h.forward();
+          const side = new THREE.Vector3(-fwd.z, 0, fwd.x).multiplyScalar(this.kind === 'ves' ? 1.5 : -1.5);
+          goal = h.pos.clone().add(side).addScaledVector(fwd, 0.4);
         } else if (this.kind === 'ves') {
-          // Keep range: a spot on a circle round the target, on the hero's side.
+          // Keep range: a spot on a circle round the target, off to the side of the hero's line.
           this.orbit += dt * 0.25;
-          const base = Math.atan2(h.pos.x - t.pos.x, h.pos.z - t.pos.z) + Math.sin(this.orbit) * 0.9 + 0.8;
+          const base = Math.atan2(h.pos.x - t.pos.x, h.pos.z - t.pos.z) + 1.1 + Math.sin(this.orbit) * 0.5;
           goal = t.pos.clone().add(new THREE.Vector3(Math.sin(base) * 6, 0, Math.cos(base) * 6));
         } else {
-          const dir = new THREE.Vector3(this.pos.x - t.pos.x, 0, this.pos.z - t.pos.z).normalize();
-          goal = t.pos.clone().addScaledVector(dir, t.radius + this.radius + 0.75);
+          // Flank the target from the side, so Bulwark never stands between the camera and the hero.
+          const line = new THREE.Vector3(t.pos.x - h.pos.x, 0, t.pos.z - h.pos.z).normalize();
+          const side = new THREE.Vector3(-line.z, 0, line.x);
+          if (side.dot(new THREE.Vector3(this.pos.x - t.pos.x, 0, this.pos.z - t.pos.z)) < 0) side.negate();
+          goal = t.pos.clone().addScaledVector(side, t.radius + this.radius + 0.75).addScaledVector(line, 0.3);
         }
         const to = new THREE.Vector3(goal.x - this.pos.x, 0, goal.z - this.pos.z);
         const d = to.length();

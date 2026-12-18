@@ -15,6 +15,8 @@ import {
   COMBO_TIMEOUT, MAX_TOLL, WAVES, comboRank, crossCombo, rallyGain, resolveDefence, tollModifiers, type AttackDef,
 } from './rules';
 import type { Hud } from '../ui/hud';
+import { settings } from './settings';
+import { Tutorial, type Counter } from './tutorial';
 
 interface Projectile {
   mesh: THREE.Object3D;
@@ -62,7 +64,7 @@ export class Game {
   private projectiles: Projectile[] = [];
   private tokens = new Set<Foe>();
   private seq: Sequence | null = null;
-  private fill = new THREE.PointLight(0xffe2c4, 5, 9, 1.2);
+  private fill = new THREE.PointLight(0xffe2c4, 2.2, 7, 1.4);
 
   /** Real seconds of freeze-frame left. */
   private hitstop = 0;
@@ -81,7 +83,14 @@ export class Game {
   wave = -1;
   private waveDelay = 0;
   private spawnQueue: { kind: Foe['kind']; t: number }[] = [];
-  state: 'intro' | 'play' | 'won' | 'lost' = 'intro';
+  state: 'menu' | 'play' | 'won' | 'lost' = 'menu';
+  mode: 'campaign' | 'tutorial' = 'campaign';
+  tutorial: Tutorial | null = null;
+  /** Running totals of notable moves, which the tutorial watches. */
+  readonly events: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0 };
+  onPause: (paused: boolean) => void = () => undefined;
+  onEnd: (result: 'won' | 'lost' | 'trained') => void = () => undefined;
+  private menuT = 0;
   readonly stats: Stats = { time: 0, maxCombo: 0, deflects: 0, executions: 0, severs: 0, combos: 0 };
   boss: Foe | null = null;
   paused = false;
@@ -100,7 +109,8 @@ export class Game {
     // A soft warm fill that rides with the camera, so fighters read against the night.
     this.fill.position.set(0, 0, 0);
     this.scene.add(this.fill);
-    this.post = new Post(this.renderer, this.scene, this.cam.cam, 0.7);
+    this.post = new Post(this.renderer, this.scene, this.cam.cam, 0.35);
+    this.renderer.toneMappingExposure = 1.05;
     this.hero = new Hero(this);
     this.hero.pos.set(0, 0, 6);
     this.scene.add(this.hero.root, this.hero.trail.mesh);
@@ -123,9 +133,31 @@ export class Game {
     this.post.setSize(w, h);
   }
 
-  start(): void {
+  start(mode: 'campaign' | 'tutorial'): void {
+    this.mode = mode;
     this.state = 'play';
     this.waveDelay = 1.2;
+    this.cam.cinematic = null;
+    this.cam.yaw = this.hero.yaw;
+    this.input.flush();
+    if (mode === 'tutorial') {
+      this.tutorial = new Tutorial(this);
+      this.hud.banner('Training Yard', 'House Cannith sparring constructs');
+      this.tutorial.start();
+    }
+  }
+
+  lessonPassed(): void {
+    sfx.combo(3);
+    this.hud.lessonPassed();
+    this.hud.popup('LESSON COMPLETE', 'good');
+  }
+
+  tutorialDone(): void {
+    sfx.bell(false);
+    this.hud.lesson(null);
+    this.state = 'won';
+    setTimeout(() => this.onEnd('trained'), 1200);
   }
 
   // ------------------------------------------------------------ tokens
@@ -185,6 +217,7 @@ export class Game {
     // The foe guards: sparks, a clang, and the hero is knocked back. Heavy strikes break guard.
     if (f.wantsGuard(!!a.heavy)) {
       if (a.heavy && mul > 1.4) {
+        this.events.heavyFull++;
         f.posture += a.posture * mul * 1.2;
         this.fx.sparks(contact, 0xffd27a, 50, 5, { gravity: 4 });
         sfx.clang(false);
@@ -212,6 +245,10 @@ export class Game {
     }
 
     const combo = crossCombo(f, !!a.heavy);
+    this.events.hits++;
+    if (a.id === 'l4') this.events.chain4++;
+    if (a.id === 'heavy' && mul > 1.4) this.events.heavyFull++;
+    if (combo) this.events[combo]++;
     let dmg = a.damage * mul * toll.damage;
     let posture = a.posture * mul;
     if (f.staggered > 0) posture *= 1.5;
@@ -321,6 +358,7 @@ export class Game {
     const camDir = this.cam.cam.position.clone().sub(contact);
     switch (res) {
       case 'perfect-dodge':
+        if (perilous) this.events.dodgePeril++;
         h.onPerfectDodge();
         this.slow(0.9, 0.25);
         this.addFocus(10);
@@ -328,9 +366,11 @@ export class Game {
         this.fx.ring(h.chest(), 0x5ff0dc, 1.6, 0.4, camDir);
         return;
       case 'dodged':
+        if (perilous) this.events.dodgePeril++;
         return;
       case 'deflect': {
         this.stats.deflects++;
+        this.events.deflect++;
         h.posture += posture * 0.15;
         h.postureHold = 0.4;
         h.riposte = 0.8;
@@ -595,6 +635,7 @@ export class Game {
         if (!struck && t >= 0.5) {
           struck = true;
           this.stats.executions++;
+          this.events.execute++;
           sfx.execute();
           this.freeze(0.14);
           this.cam.shake(0.7);
@@ -643,7 +684,7 @@ export class Game {
       p = new THREE.Plane().setFromNormalAndCoplanarPoint(n, c);
     }
     const push = new THREE.Vector3(f.pos.x - this.hero.pos.x, 0, f.pos.z - this.hero.pos.z).normalize().multiplyScalar(1.2);
-    this.fx.sever(f, p, ICHOR[f.kind] === 0xd0463b ? 0xff6a3a : 0x6aff8a, push);
+    this.fx.sever(f, p, f.kind === 'construct' ? 0x5ff0dc : ICHOR[f.kind] === 0xd0463b ? 0xff6a3a : 0x6aff8a, push);
     sfx.slice();
     this.stats.severs++;
   }
@@ -689,6 +730,7 @@ export class Game {
         h.trail.active = t > 0.3 && t < 0.62;
         if (!struck && t >= 0.52) {
           struck = true;
+          this.events.tag++;
           sfx.execute();
           if (ally.kind === 'bulwark') sfx.slam();
           else sfx.shatter();
@@ -782,6 +824,7 @@ export class Game {
     if (executable && !f.def.boss) {
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center);
       this.severFoe(f, plane);
+      this.events.focusSever++;
       this.hud.popup('SEVERED', 'big');
       h.hp = Math.min(h.maxHp, h.hp + 25);
       h.rally = 0;
@@ -824,7 +867,7 @@ export class Game {
     if (this.focusMode) this.exitFocus();
     if (h.toll >= MAX_TOLL) {
       this.state = 'lost';
-      setTimeout(() => this.hud.showEnd(false, this.stats), 1800);
+      setTimeout(() => this.onEnd('lost'), 1800);
       return;
     }
     // The Mourning Toll: rise again, stronger and frailer.
@@ -869,7 +912,7 @@ export class Game {
     this.wave++;
     if (this.wave >= WAVES.length) {
       this.state = 'won';
-      this.hud.showEnd(true, this.stats);
+      setTimeout(() => this.onEnd('won'), 1500);
       return;
     }
     const w = WAVES[this.wave];
@@ -878,19 +921,27 @@ export class Game {
     this.spawnQueue = w.spawn.map((kind, i) => ({ kind, t: 1.5 + i * 0.9 }));
   }
 
-  private spawn(kind: Foe['kind']): void {
+  /** Puts a foe on the field at a spot, with a flash of grave-fire. */
+  spawnAt(kind: Foe['kind'], at: THREE.Vector3): Foe {
     const f = new Foe(this, kind);
-    // Arrive from the far side of the terrace, away from the hero.
-    const away = Math.atan2(-this.hero.pos.x, -this.hero.pos.z);
-    const a = away + (Math.random() - 0.5) * 2.2;
-    const d = kind === 'boneknight' ? 7 : 9 + Math.random() * 2.5;
-    f.pos.set(Math.sin(a) * d, 0, Math.cos(a) * d);
+    f.pos.set(at.x, 0, at.z);
+    const r = Math.hypot(at.x, at.z);
+    if (r > ARENA_RADIUS - 1.5) f.pos.multiplyScalar((ARENA_RADIUS - 1.5) / r);
     f.yaw = f.yawTo(this.hero);
     this.scene.add(f.root);
     this.foes.push(f);
     f.spawn();
-    this.fx.ring(f.pos.clone().setY(0.05), 0x3ee08f, 2.4, 0.6);
-    this.fx.sparks(f.chest(), 0x3ee08f, 50, 3, { gravity: -2, life: 1 });
+    this.fx.ring(f.pos.clone().setY(0.05), kind === 'construct' ? 0x5ff0dc : 0x3ee08f, 2.4, 0.6);
+    this.fx.sparks(f.chest(), kind === 'construct' ? 0x5ff0dc : 0x3ee08f, 50, 3, { gravity: -2, life: 1 });
+    return f;
+  }
+
+  private spawn(kind: Foe['kind']): void {
+    // Arrive from the far side of the terrace, away from the hero.
+    const away = Math.atan2(-this.hero.pos.x, -this.hero.pos.z);
+    const a = away + (Math.random() - 0.5) * 2.2;
+    const d = kind === 'boneknight' ? 7 : 9 + Math.random() * 2.5;
+    const f = this.spawnAt(kind, new THREE.Vector3(Math.sin(a) * d, 0, Math.cos(a) * d));
     if (kind === 'boneknight') {
       this.boss = f;
       this.hud.bossBar(f);
@@ -899,7 +950,7 @@ export class Game {
   }
 
   private updateWaves(dt: number): void {
-    if (this.state !== 'play') return;
+    if (this.state !== 'play' || this.mode !== 'campaign') return;
     for (const s of this.spawnQueue) s.t -= dt;
     const ready = this.spawnQueue.filter((s) => s.t <= 0);
     this.spawnQueue = this.spawnQueue.filter((s) => s.t > 0);
@@ -1014,9 +1065,8 @@ export class Game {
     const input = this.input;
     input.now += realDt;
     input.poll(realDt);
-    if (input.take('pause', 0.1) && (this.state === 'play' || this.paused)) {
-      this.setPaused(!this.paused);
-    }
+    input.frozen = this.state === 'menu';
+    if (this.state !== 'menu' && !this.paused && input.take('pause', 0.1)) this.setPaused(true);
     if (this.paused) {
       input.endFrame();
       this.hud.update(this, realDt);
@@ -1045,15 +1095,24 @@ export class Game {
     const hdt = realDt * heroScale;
 
     // Camera look: mouse and right stick. In Blade Focus the same motion aims the cut instead.
-    const sens = 0.0024;
+    const sens = 0.0024 * settings.sens;
+    const inv = settings.invertY ? -1 : 1;
     if (this.focusMode) {
       const m = input.motion;
       if (Math.hypot(m.x, m.y) > 4) this.cutAngle = Math.atan2(m.y, m.x);
     } else {
-      this.cam.look(input.mouseDX * sens + input.lookX, input.mouseDY * sens + input.lookY);
+      if (this.state !== 'menu') this.cam.look(input.mouseDX * sens + input.lookX * settings.sens, (input.mouseDY * sens + input.lookY * settings.sens) * inv);
     }
     // Lock-on and target switching (flick the mouse or the right stick while locked).
-    if (input.take('lock')) {
+    if (this.state === 'menu') {
+      // Attract mode behind the menus: a slow orbit round the terrace.
+      this.menuT += realDt;
+      const a = this.menuT * 0.06 + 2.4;
+      this.cam.cinematic = { pos: new THREE.Vector3(Math.sin(a) * 9, 3.2, Math.cos(a) * 9), look: new THREE.Vector3(0, 1.2, 0), t: 1 };
+      input.flush();
+    }
+    if (this.tutorial && input.take('skip')) this.tutorial.skip();
+    if (this.state !== 'menu' && input.take('lock')) {
       if (this.hero.lock) this.hero.lock = null;
       else this.pickLock(0);
     }
@@ -1066,6 +1125,7 @@ export class Game {
       }
     }
 
+    if (this.tutorial && this.state === 'play') this.tutorial.update(realDt);
     if (this.state === 'play' || this.state === 'won' || this.state === 'lost') {
       // Squad commands and specials.
       if (!this.seq && this.hero.state !== 'down') {
@@ -1113,7 +1173,7 @@ export class Game {
 
     const lockAt = this.hero.lock?.alive ? this.hero.lock.chest() : this.focusMode && this.focusTarget?.alive ? this.focusTarget.chest() : null;
     this.cam.update(realDt, this.hero.pos, lockAt, this.hero.moving);
-    this.arena.update(wdt, this.cam.cam.position);
+    this.arena.update(wdt);
     this.fill.position.copy(this.cam.cam.position).add(new THREE.Vector3(0, 0.8, 0));
     // Fade anyone standing between the camera and the hero, so the squad never blocks the view.
     for (const a of [...this.allies, ...this.foes]) {
@@ -1130,10 +1190,13 @@ export class Game {
   }
 
   setPaused(p: boolean): void {
+    if (this.paused === p) return;
     this.paused = p;
-    this.hud.showPause(p);
-    if (!p) this.input.requestLock();
-    else if (document.pointerLockElement) document.exitPointerLock();
+    this.onPause(p);
+    if (!p) {
+      this.input.flush();
+      this.input.requestLock();
+    } else if (document.pointerLockElement) document.exitPointerLock();
   }
 
   render(): void {

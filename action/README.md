@@ -1,10 +1,11 @@
 # Blades of Sharn
 
-An over-the-shoulder action game with a squad, set on a rain-soaked Art Deco rooftop in Sharn (Eberron).
+An over-the-shoulder action game with a squad, set on an Art Deco rooftop in Sharn (Eberron) at golden hour.
 It lives beside the tactics game in this repository and borrows its Quaternius CC0 figures, animations,
 and Art Deco kit (`../src/three`), so the two share one look.
 
-This is the first playable combat prototype: one arena, four waves, and a boss.
+This is an early playable prototype: a main menu, a 12-lesson Training Yard, and one arena with four waves and a boss.
+It is built for a controller first.
 
 ## Play it
 
@@ -14,25 +15,33 @@ cd action
 npm run dev          # open http://localhost:5174
 ```
 
-Click the window to capture the mouse. An Xbox controller (or any XInput / standard-mapping pad) works too:
-plug it in and press a button, and the on-screen prompts switch to pad buttons. Pads rumble on hits and deflects.
+It's built for a controller. Xbox (XInput) and PlayStation (DualShock / DualSense) pads both work. Plug one in and press a
+button: menus, the controller diagram and every on-screen prompt switch to that pad's buttons (Settings can force Xbox or
+PlayStation pictures). Pads rumble on hits and deflects. With keyboard and mouse, click the window to capture the mouse.
+
+The main menu leads to the **Training Yard** (lessons against House Cannith sparring constructs, one move at a time) or
+**The Cogsworth Terrace** (the fight). A controller diagram is shown before either starts and is also under Controls.
+Settings has camera speed, invert Y, rumble and button pictures, kept between visits.
 
 ## Controls
 
-| Action | Keyboard and mouse | Xbox controller |
-| --- | --- | --- |
-| Move / sprint | WASD / Shift | Left stick / click L3 |
-| Camera | Mouse | Right stick |
-| Strike (chains up to 4) | Left click | RB |
-| Heavy (hold to charge) | F | RT |
-| Guard, tap to deflect | Right click | LB |
-| Dodge | Space | A |
-| Lock on (flick to switch) | Q or middle click | R3 |
-| Ves: Frost Lattice | 1 | X |
-| Bulwark: Seismic Hammer | 2 | Y |
-| Tag Team takedown | E | B |
-| Blade Focus (hold) | V | LT |
-| Pause | Esc | Menu |
+| Action | Xbox | PlayStation | Keyboard and mouse |
+| --- | --- | --- | --- |
+| Move / sprint | Left stick / click L3 | Left stick / click L3 | WASD / Shift |
+| Camera | Right stick | Right stick | Mouse |
+| Strike (chains up to 4) | RB | R1 | Left click |
+| Heavy (hold to charge) | RT | R2 | F |
+| Guard, tap to deflect | LB | L1 | Right click |
+| Dodge | A | ✕ | Space |
+| Lock on (flick to switch) | R3 | R3 | Q or middle click |
+| Ves: Frost Lattice | X | □ | 1 |
+| Bulwark: Seismic Hammer | Y | △ | 2 |
+| Tag Team takedown | B | ○ | E |
+| Blade Focus (hold) | LT | L2 | V |
+| Skip a lesson | View | Share | Tab |
+| Pause | Menu | Options | Esc |
+
+In menus: d-pad or left stick to move, A / ✕ to select, B / ○ to go back.
 
 ## How the combat works
 
@@ -76,7 +85,11 @@ All the tuning numbers (windows, damage, posture, the enemy attack tables, waves
 | `src/game/audio.ts` | Synthesised sound effects (no audio files) |
 | `src/game/input.ts` | Keyboard, mouse and gamepad with input buffering and rumble |
 | `src/game/arena.ts` | The Cogsworth Terrace and the city around it |
-| `src/ui/` | Art Deco HUD, button prompts, screens |
+| `src/game/tutorial.ts` | The Training Yard lessons |
+| `src/game/settings.ts` | Player settings saved in the browser |
+| `src/ui/menu.ts` | Controller-driven menus |
+| `src/ui/diagram.ts` | The drawn Xbox / PlayStation controller diagram |
+| `src/ui/` | Art Deco HUD, button prompts |
 
 ## Desktop build (Windows .exe)
 

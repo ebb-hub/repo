@@ -19,7 +19,8 @@
         "fullscreen": false,
         "minWidth": 1280,
         "minHeight": 760,
-        "center": true
+        "center": true,
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
       }
     ],
     "security": {

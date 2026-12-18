@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import type { Actor } from '../game/actor';
 import type { Foe } from '../game/foe';
 import type { Game, Stats } from '../game/game';
+import { lessonText, type Tutorial } from '../game/tutorial';
 import { MAX_TOLL, comboRank } from '../game/rules';
-import { key } from './prompts';
+import { key, lookName, moveName } from './prompts';
 
 type PopKind = 'good' | 'bad' | 'peril' | 'combo' | 'big' | 'ally' | 'info';
 
@@ -49,15 +50,15 @@ export class Hud {
   private markers = new Map<Foe, Marker>();
   private markerLayer = h('div', 'markers');
   private hint = h('div', 'hint');
-  private pauseEl = h('div', 'screen pause hidden');
-  private endEl = h('div', 'screen end hidden');
+  private lessonEl = h('div', 'lesson hidden');
+  private tut: Tutorial | null = null;
   private v = new THREE.Vector3();
   private lastDevice = '';
   private game: Game | null = null;
 
   constructor(parent: HTMLElement) {
     parent.appendChild(this.root);
-    this.root.append(this.vignette, this.focusOverlay, this.markerLayer, this.pops, this.bannerEl, this.prompt, this.hint, this.pauseEl, this.endEl);
+    this.root.append(this.vignette, this.focusOverlay, this.markerLayer, this.pops, this.bannerEl, this.prompt, this.hint, this.lessonEl);
     this.focusOverlay.append(h('div', 'letterbox top'), h('div', 'letterbox bottom'), this.cutLine, h('div', 'focus-title', 'BLADE FOCUS'));
 
     const hero = h('div', 'hero-panel');
@@ -147,26 +148,33 @@ export class Hud {
     setTimeout(() => e.remove(), 300);
   }
 
-  showPause(on: boolean): void {
-    this.pauseEl.classList.toggle('hidden', !on);
-    if (on) this.pauseEl.innerHTML = `<div class="frame"><h1>Paused</h1>${controlsTable(this.game?.input.device ?? 'kbm')}<p class="go">Click or press ${key('pause', this.game?.input.device ?? 'kbm')} to resume</p></div>`;
+  /** Shows the current tutorial lesson card, or hides it. */
+  lesson(t: Tutorial | null): void {
+    this.tut = t;
+    this.lastDevice = '';
+    this.lessonEl.classList.toggle('hidden', !t?.lesson);
+    if (t?.lesson) {
+      this.lessonEl.classList.remove('passed');
+      void this.lessonEl.offsetWidth;
+      this.lessonEl.classList.add('enter');
+    }
   }
 
-  showEnd(won: boolean, s: Stats): void {
-    const t = `${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`;
-    this.endEl.innerHTML = `<div class="frame">
-      <h1>${won ? 'Sharn Endures' : 'The Bell Falls Silent'}</h1>
-      <p class="sub">${won ? 'Varrus is cut down and the Claw driven from the Cogsworth Terrace.' : 'The Mourning Toll has rung its last.'}</p>
-      <table class="stats">
-        <tr><td>Time</td><td>${t}</td></tr>
-        <tr><td>Best combo</td><td>${s.maxCombo}</td></tr>
-        <tr><td>Deflects</td><td>${s.deflects}</td></tr>
-        <tr><td>Executions</td><td>${s.executions}</td></tr>
-        <tr><td>Severed</td><td>${s.severs}</td></tr>
-        <tr><td>Squad combos</td><td>${s.combos}</td></tr>
-      </table>
-      <p class="go">Press any key or ${key('dodge', 'pad')} to fight again</p></div>`;
-    this.endEl.classList.remove('hidden');
+  lessonPassed(): void {
+    this.lessonEl.classList.add('passed');
+  }
+
+  private drawLesson(g: Game): void {
+    const t = this.tut;
+    const l = t?.lesson;
+    if (!t || !l) return;
+    const gl = g.input.glyphs;
+    const sprint = gl === 'kbm' ? '<span class="btn kbm">Shift</span>' : '<span class="btn pad-shoulder">L3</span>';
+    const ticks = Array.from({ length: t.total }, (_, i) => `<span class="tick ${i < t.index ? 'done' : i === t.index ? 'now' : ''}"></span>`).join('');
+    this.lessonEl.innerHTML = `<div class="lnum">Lesson ${t.index + 1} of ${t.total}</div>
+      <div class="ltitle">${l.title}</div>
+      <div class="ltext">${lessonText(l.text, (a) => key(a, gl), moveName(gl), lookName(gl), sprint)}</div>
+      <div class="lfoot"><span class="ticks">${ticks}</span><span class="lskip">${key('skip', gl)} skip</span></div>`;
   }
 
   // ------------------------------------------------------------ per frame
@@ -195,9 +203,10 @@ export class Hud {
     this.postureWrap.classList.toggle('danger', hp > 0.75);
 
     // Squad cards, rebuilt only when the device changes.
-    const dev = g.input.device;
+    const dev = g.input.glyphs;
     if (dev !== this.lastDevice) {
       this.lastDevice = dev;
+      this.drawLesson(g);
       this.squad.innerHTML = g.allies
         .map(
           (a, i) => `<div class="mate ${a.kind}">
@@ -285,27 +294,25 @@ export class Hud {
         this.markers.delete(f);
       }
     }
-    this.prompt.innerHTML = execPrompt ? `<span class="diamond"></span> EXECUTE ${key('light', dev)}` : g.focusMode ? `${key('light', dev)} cut · aim the cut with the ${dev === 'pad' ? 'right stick' : 'mouse'} · release ${key('focus', dev)} to leave` : '';
+    this.prompt.innerHTML = execPrompt ? `<span class="diamond"></span> EXECUTE ${key('light', dev)}` : g.focusMode ? `${key('light', dev)} cut · aim with ${lookName(dev)} · release ${key('focus', dev)} to leave` : '';
     this.prompt.classList.toggle('on', execPrompt || g.focusMode);
     this.cutLine.style.transform = `translate(-50%,-50%) rotate(${g.cutAngle}rad)`;
-    this.hint.classList.toggle('hidden', g.stats.time > 40 || g.focusMode);
+    this.hint.classList.toggle('hidden', g.stats.time > 40 || g.focusMode || !!this.tut || g.state === 'menu');
+
   }
 }
 
-export function controlsTable(dev: 'kbm' | 'pad'): string {
-  const rows: [string, string][] = [
-    ['Move', dev === 'pad' ? 'Left stick (L3: sprint)' : 'WASD (Shift: sprint)'],
-    ['Camera', dev === 'pad' ? 'Right stick' : 'Mouse'],
-    ['Strike (chain up to 4)', key('light', dev)],
-    ['Heavy (hold to charge, breaks guard)', key('heavy', dev)],
-    ['Guard · tap just before a hit to deflect', key('guard', dev)],
-    ['Dodge · strike late in a dodge to dash-cut', key('dodge', dev)],
-    ['Lock on · flick to switch', key('lock', dev)],
-    ['Ves: Frost Lattice (Brittle → SHATTER)', key('ally1', dev)],
-    ['Bulwark: Seismic Hammer (Stagger → CRUSH)', key('ally2', dev)],
-    ['Tag Team takedown (35 Focus)', key('tag', dev)],
-    ['Blade Focus: hold, aim, cut (40 Focus)', key('focus', dev)],
-    ['Pause', key('pause', dev)],
+/** End-of-run numbers, for the results screen. */
+export function statsTable(s: Stats): string {
+  const t = `${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`;
+  const rows: [string, string | number][] = [
+    ['Time', t],
+    ['Best combo', s.maxCombo],
+    ['Deflects', s.deflects],
+    ['Executions', s.executions],
+    ['Severed', s.severs],
+    ['Squad combos', s.combos],
   ];
-  return `<table class="controls">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
+  return `<table class="stats">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
 }
+

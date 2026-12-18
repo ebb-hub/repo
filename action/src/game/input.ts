@@ -3,7 +3,9 @@
  * which WebView2 in the Windows build also uses). Presses are buffered for a short window so an attack pressed slightly early
  * still chains, the way action games forgive timing. Mouse look needs pointer lock.
  */
-export type Act = 'light' | 'heavy' | 'guard' | 'dodge' | 'lock' | 'focus' | 'ally1' | 'ally2' | 'tag' | 'pause';
+import { settings } from './settings';
+
+export type Act = 'light' | 'heavy' | 'guard' | 'dodge' | 'lock' | 'focus' | 'ally1' | 'ally2' | 'tag' | 'pause' | 'skip';
 
 const KEYS: Record<string, Act> = {
   Space: 'dodge',
@@ -16,6 +18,7 @@ const KEYS: Record<string, Act> = {
   KeyE: 'tag',
   Escape: 'pause',
   KeyP: 'pause',
+  Tab: 'skip',
 };
 
 /** Standard-mapping button indices (Xbox layout). */
@@ -28,7 +31,7 @@ const PAD: Record<number, Act> = {
   5: 'light', // RB
   6: 'focus', // LT
   7: 'heavy', // RT
-  8: 'pause', // View
+  8: 'skip', // View / Share
   9: 'pause', // Menu
   11: 'lock', // R3
 };
@@ -36,6 +39,13 @@ const DEADZONE = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEADZONE ? 0 : (v - Math.sign(v) * DEADZONE) / (1 - DEADZONE));
 
 export type Device = 'kbm' | 'pad';
+/** Which button pictures to draw: keyboard and mouse, Xbox, or PlayStation. */
+export type Glyphs = 'kbm' | 'xbox' | 'ps';
+
+/** PlayStation pads report Sony's vendor id (054c) or their product name. */
+export function padFamily(id: string): 'xbox' | 'ps' {
+  return /054c|playstation|dualsense|dualshock|wireless controller|ps[345]/i.test(id) ? 'ps' : 'xbox';
+}
 
 export class Input {
   /** Which device was used last, so on-screen prompts show the right buttons. */
@@ -47,6 +57,8 @@ export class Input {
   /** Right-stick look in radians this frame, already scaled. */
   lookX = 0;
   lookY = 0;
+  /** Set behind menus: the hero ignores movement and held buttons. */
+  frozen = false;
   readonly keys = new Set<string>();
   private held = new Set<Act>();
   private presses = new Map<Act, number>();
@@ -108,6 +120,21 @@ export class Input {
     });
   }
 
+  /** Button pictures for the device in use, honouring the player's choice in Settings. */
+  get glyphs(): Glyphs {
+    if (this.device === 'kbm') return 'kbm';
+    if (settings.glyphs !== 'auto') return settings.glyphs;
+    const p = this.pad();
+    return p ? padFamily(p.id) : 'xbox';
+  }
+
+  /** Drops buffered presses, so a menu button doesn't also swing a sword. */
+  flush(): void {
+    this.presses.clear();
+    const p = this.pad();
+    if (p) this.padPrev = p.buttons.map((b) => b.pressed || b.value > 0.45);
+  }
+
   get hasPad(): boolean {
     return this.padIndex !== null;
   }
@@ -159,7 +186,7 @@ export class Input {
 
   /** Rumble on pads that support it. `strong` is the low motor, `weak` the high one. */
   rumble(strong: number, weak: number, ms: number): void {
-    if (this.device !== 'pad') return;
+    if (this.device !== 'pad' || !settings.rumble) return;
     const p = this.pad() as (Gamepad & { vibrationActuator?: { playEffect?: (t: string, o: object) => Promise<unknown> } }) | null;
     p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strong), weakMagnitude: Math.min(1, weak) })?.catch(() => undefined);
   }
@@ -188,7 +215,7 @@ export class Input {
   }
 
   isHeld(a: Act): boolean {
-    return this.held.has(a);
+    return !this.frozen && this.held.has(a);
   }
 
   /** True once if `a` was pressed within the last `window` seconds; consumes the press. */
@@ -213,6 +240,7 @@ export class Input {
 
   /** WASD as a local (x = right, y = forward) vector, length 0..1. */
   move(): { x: number; y: number } {
+    if (this.frozen) return { x: 0, y: 0 };
     const k = this.keys;
     let x = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     let y = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);

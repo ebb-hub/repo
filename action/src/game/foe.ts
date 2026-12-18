@@ -32,6 +32,8 @@ export class Foe extends Actor {
   phase = 1;
   /** Flags the boss's second phase speed-up. */
   haste = 1;
+  /** Which attacks this foe may use; the tutorial narrows it to teach one thing at a time. */
+  mode: 'any' | 'passive' | 'normal' | 'peril' = 'any';
 
   constructor(
     private game: Game,
@@ -60,7 +62,8 @@ export class Foe extends Actor {
   }
 
   private pickString(): AttackDef[] {
-    const s = this.def.strings;
+    const all = this.def.strings;
+    const s = this.mode === 'normal' ? all.filter((x) => !x.some((a) => a.perilous)) : this.mode === 'peril' ? all.filter((x) => x.some((a) => a.perilous)) : all;
     const d = this.distTo(this.target);
     // Perilous attacks are rarer, and favoured when the hero hangs back guarding.
     const weights: number[] = s.map((str) => (str.some((a) => a.perilous) ? (this.game.hero.guarding ? 0.45 : 0.22) : 1));
@@ -103,7 +106,7 @@ export class Foe extends Actor {
       case 'stalk': {
         this.cooldown -= dt * (this.staggered > 0 ? 0 : 1);
         this.turnTo(this.yawTo(this.target), 6, dt);
-        const ready = this.cooldown <= 0 && this.staggered <= 0 && g.grantToken(this);
+        const ready = this.mode !== 'passive' && this.cooldown <= 0 && this.staggered <= 0 && g.grantToken(this);
         let move = new THREE.Vector3();
         const toward = new THREE.Vector3(this.target.pos.x - this.pos.x, 0, this.target.pos.z - this.pos.z).normalize();
         const side = new THREE.Vector3(-toward.z, 0, toward.x).multiplyScalar(this.circleDir);
