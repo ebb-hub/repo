@@ -101,14 +101,16 @@ async function main(): Promise<void> {
     viewer: {
       fig,
       camera,
-      shot(o: { yaw: number; pitch?: number; dist?: number; y?: number; pose?: string; t?: number; move?: number; gun?: boolean; sheathed?: boolean }) {
+      shot(o: { yaw: number; pitch?: number; dist?: number; y?: number; pose?: string; t?: number; move?: number; gun?: boolean; sheathed?: boolean; free?: boolean; at?: [number, number, number] }) {
         outfit.setSheathed(!!o.sheathed);
+        // `free` drops the holds so the clip's own hands show, for checking grips.
+        if (o.free) fig.holding = false;
         manual = true;
         fig.body.visible = floor.visible = !o.gun;
         yaw = o.yaw;
         pitch = o.pitch ?? 0.08;
         dist = o.dist ?? 2.5;
-        target = new THREE.Vector3(0, o.y ?? 0.52, 0);
+        target = o.at ? new THREE.Vector3(...o.at) : new THREE.Vector3(0, o.y ?? 0.52, 0);
         void fig.play(o.pose ?? 'Idle_Combat', { loop: true, fade: 0 });
         fig.root.position.set(0, 0, 0);
         // Step the clock; `move` slides the figure forward so the coat flares as it would in play.
