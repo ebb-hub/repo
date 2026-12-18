@@ -56,6 +56,18 @@ export class Ally extends Actor {
     this.stateT = 0;
   }
 
+  /** Back on their feet at full health, for a retried wave. */
+  revive(at: THREE.Vector3): void {
+    this.downed = false;
+    this.hp = this.maxHp;
+    this.attack = null;
+    this.pos.copy(at);
+    this.vel.set(0, 0, 0);
+    this.yaw = Math.PI;
+    this.play('Idle', { loop: true, fade: 0.1 });
+    this.setState('move');
+  }
+
   /** Squad members don't die: they go down, then get back up. */
   hurt(n: number): void {
     if (this.downed) return;

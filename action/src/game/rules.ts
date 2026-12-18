@@ -15,6 +15,8 @@ export const RALLY_TIME = 3.2;
 export const RALLY_RATE = 0.6;
 /** Seconds without a hit before the combo counter drops. */
 export const COMBO_TIMEOUT = 3;
+/** Seconds between revolver shots while fanning the hammer. */
+const GUN_FAN_GAP = 0.11;
 
 export type Defence = 'deflect' | 'block' | 'guardbreak' | 'dodged' | 'perfect-dodge' | 'hit';
 
@@ -33,13 +35,19 @@ export interface DefenceState {
  * they must be dodged. A deflect needs the guard pressed just before impact, so holding guard
  * forever only blocks, and blocking fills the hero's own posture.
  */
-export function resolveDefence(s: DefenceState, perilous: boolean): Defence {
+/** The parry timing a stance gives; without one, the plain deflect window. */
+export type ParryTiming = Pick<Stance, 'parryWindow' | 'perfectWindow' | 'parryPeril'>;
+const PLAIN: ParryTiming = { parryWindow: DEFLECT_WINDOW, perfectWindow: 0.08, parryPeril: false };
+
+export function resolveDefence(s: DefenceState, perilous: boolean, stance: ParryTiming = PLAIN): Defence {
   if (s.dodgeAge !== null && s.dodgeAge >= DODGE_IFRAMES[0] && s.dodgeAge <= DODGE_IFRAMES[1]) {
     return s.dodgeAge <= PERFECT_DODGE_WINDOW ? 'perfect-dodge' : 'dodged';
   }
   if (s.staggered) return 'hit';
+  // Mirror stance can turn even a perilous blow, but only with a perfect parry.
+  if (perilous && stance.parryPeril && s.sinceGuardPress <= stance.perfectWindow) return 'deflect';
   if (perilous) return s.guarding ? 'guardbreak' : 'hit';
-  if (s.sinceGuardPress <= DEFLECT_WINDOW) return 'deflect';
+  if (s.sinceGuardPress <= stance.parryWindow) return 'deflect';
   if (s.guarding) return 'block';
   return 'hit';
 }
@@ -77,11 +85,125 @@ export function comboRank(count: number): Rank | null {
   return out;
 }
 
-/** Damage scaling from the Mourning Toll: each revival hits harder but leaves less to lose. */
-export function tollModifiers(toll: number): { damage: number; maxHp: number } {
-  return { damage: 1 + toll * 0.12, maxHp: Math.pow(0.88, toll) };
+// ------------------------------------------------------------ parrying
+
+/** Seconds after a parry in which the next one adds to the parry chain. */
+export const PARRY_CHAIN_TIME = 2.5;
+
+/** A parry timed this close to the blow is perfect: the Ronin cuts back on his own. */
+export function isPerfectParry(sinceGuardPress: number, stance: Stance): boolean {
+  return sinceGuardPress <= stance.perfectWindow;
 }
-export const MAX_TOLL = 4;
+
+/**
+ * Posture a parry does to the attacker. Each parry in an unbroken chain hits harder, up to
+ * double, so a fighter who keeps turning blows aside breaks a guard fast.
+ */
+export function parryPosture(attackPosture: number, chain: number, perfect: boolean, stance: Stance): number {
+  const base = attackPosture * 1.1 + 8;
+  const chainMul = 1 + 0.25 * Math.min(Math.max(chain - 1, 0), 4);
+  return base * chainMul * stance.parryPosture * (perfect ? 1.25 : 1);
+}
+
+// ------------------------------------------------------------ stances
+
+export type StanceId = 'anvil' | 'mirror' | 'tempest';
+
+/**
+ * Three ways to hold the blade, swapped at will. Each changes the sword and the revolver:
+ * Anvil hits hard and breaks guards, Mirror lives on parries, Tempest sweeps crowds.
+ */
+export interface Stance {
+  id: StanceId;
+  name: string;
+  /** One line for the HUD and the tutorial. */
+  blurb: string;
+  color: number;
+  /** Multipliers on the light string. */
+  light: { speed: number; damage: number; posture: number; arc: number; range: number };
+  /** Seconds of holding for a full heavy charge. */
+  charge: number;
+  /** Multiplier on the posture the hero's own blocks cost him. */
+  blockCost: number;
+  parryWindow: number;
+  perfectWindow: number;
+  parryPosture: number;
+  /** A perfect parry turns perilous attacks too. */
+  parryPeril: boolean;
+  /** How far a swing glides to reach the next foe. */
+  glide: number;
+  gun: { damage: number; posture: number; fanGap: number; ricochet: boolean };
+}
+
+export const STANCES: Stance[] = [
+  {
+    id: 'anvil',
+    name: 'Anvil',
+    blurb: 'Slow, crushing cuts and fast heavy charges. The revolver fires slugs that rock posture.',
+    color: 0xffa040,
+    light: { speed: 0.85, damage: 1.3, posture: 1.6, arc: 1, range: 1 },
+    charge: 0.42,
+    blockCost: 0.5,
+    parryWindow: 0.16,
+    perfectWindow: 0.07,
+    parryPosture: 1.2,
+    parryPeril: false,
+    glide: 6,
+    gun: { damage: 1.6, posture: 2.2, fanGap: 0.22, ricochet: false },
+  },
+  {
+    id: 'mirror',
+    name: 'Mirror',
+    blurb: 'A wide parry window, and a perfect parry turns even red attacks and cuts back on its own.',
+    color: 0x5ff0dc,
+    light: { speed: 1, damage: 1, posture: 1, arc: 1, range: 1 },
+    charge: 0.7,
+    blockCost: 1,
+    parryWindow: 0.28,
+    perfectWindow: 0.12,
+    parryPosture: 1.3,
+    parryPeril: true,
+    glide: 6,
+    gun: { damage: 1, posture: 1, fanGap: GUN_FAN_GAP, ricochet: false },
+  },
+  {
+    id: 'tempest',
+    name: 'Tempest',
+    blurb: 'Quick, wide sweeps that glide across the field. Fanned shots ricochet to a second foe.',
+    color: 0xb48cff,
+    light: { speed: 1.25, damage: 0.85, posture: 0.8, arc: 1.6, range: 1.25 },
+    charge: 0.7,
+    blockCost: 1.2,
+    parryWindow: 0.18,
+    perfectWindow: 0.07,
+    parryPosture: 1,
+    parryPeril: false,
+    glide: 10,
+    gun: { damage: 0.8, posture: 0.8, fanGap: 0.07, ricochet: true },
+  },
+];
+
+/** An attack as the given stance throws it. */
+export function stanced(a: AttackDef, s: Stance): AttackDef {
+  const l = s.light;
+  if (a.heavy && a.id === 'heavy') return a;
+  return {
+    ...a,
+    speed: a.speed * l.speed,
+    windup: a.windup / l.speed,
+    active: a.active / l.speed,
+    recover: a.recover / l.speed,
+    damage: a.damage * l.damage,
+    posture: a.posture * l.posture,
+    arc: Math.min(Math.PI, a.arc * l.arc),
+    range: a.range * l.range,
+  };
+}
+
+// ------------------------------------------------------------ freeflow
+
+/** Combo hits that charge one Takedown. */
+export const TAKEDOWN_COMBO = 8;
 
 /** Cross-class combos: a primed status on a target turns the next hero strike into something bigger. */
 export type Combo = 'shatter' | 'crush' | null;
@@ -248,6 +370,7 @@ export const WAVES: Wave[] = [
 
 // ------------------------------------------------------------ the quickdraw
 
+
 /**
  * The Ronin's revolver. Six dragonshard chambers that recharge on their own while the gun is
  * holstered, and one at once on every perfect deflect, so the sword feeds the gun.
@@ -259,7 +382,7 @@ export const GUN = {
   /** Seconds from the press to the first shot: hand off the hilt, gun out of the holster. */
   draw: 0.09,
   /** Seconds between shots while fanning the hammer (fire held). */
-  fanGap: 0.11,
+  fanGap: GUN_FAN_GAP,
   /** Seconds the arm stays up after the last shot, then the time to holster. */
   hold: 0.22,
   holster: 0.14,

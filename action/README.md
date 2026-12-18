@@ -7,7 +7,7 @@ and Art Deco kit (`../src/three`), so the two share one look.
 You play the Ronin of Sharn: part samurai, part gunslinger, part inquisitive. He wears a long duster and a wide hat,
 carries a katana on his hip and a revolver in a cross-draw holster.
 
-This is an early playable prototype: a main menu, a 15-lesson Training Yard, and one arena with four waves and a boss.
+This is an early playable prototype: a main menu, an 18-lesson Training Yard, and one arena with four waves and a boss.
 It is built for a controller first.
 
 ## Play it
@@ -33,8 +33,9 @@ Settings has camera speed, invert Y, rumble and button pictures, kept between vi
 | Move / sprint | Left stick / click L3 | Left stick / click L3 | WASD / Shift |
 | Camera | Right stick | Right stick | Mouse |
 | Strike (chains up to 4) | RB | R1 | Left click |
-| Heavy (hold to charge) | RT | R2 | F |
-| Guard, tap to deflect | LB | L1 | Right click |
+| Heavy (hold to charge) · Takedown | RT | R2 | F |
+| Guard, tap to parry | LB | L1 | Right click |
+| Next stance | Y | △ | C |
 | Dodge | A | ✕ | Space |
 | Lock on (flick to switch) | R3 | R3 | Q or middle click |
 | Quickdraw (hold to fan) | X | □ | R |
@@ -52,14 +53,22 @@ In menus: d-pad or left stick to move, A / ✕ to select, B / ○ to go back.
 - **Posture.** Every fighter has a posture bar as well as health. Strikes and deflects fill an enemy's posture.
   When it fills they're **broken**: down on one knee with a gold ◆ over them. Strike to **execute** them in a
   cinematic deathblow that cuts them in two (a boss loses a big chunk of health instead).
-- **Deflect.** Tap guard just before a blow lands. A glint on the enemy's blade marks the moment. A deflect costs
-  you nothing, hurts their posture, and turns your next strike into a **riposte**. Holding guard only blocks,
-  which fills *your* posture until your guard breaks.
-- **Perilous attacks** flash a red ! and ring a brass chime. You can't block or deflect them, so dodge.
+- **Parry.** Tap guard just before a blow lands. A diamond lights over an enemy winding up at you and flashes
+  white in the parry window, so you can parry someone behind you too. A parry costs you nothing, hurts their
+  posture, and turns your next strike into a **riposte**. Parries in a row build a **parry chain**: each one hits
+  their posture harder, up to double. Holding guard only blocks, which fills *your* posture until it breaks.
+  - **Perfect parry.** At the last instant: time slows and the Ronin **cuts back on his own**.
+- **Stances.** Three ways to hold the blade, changed at any time with Y / △ / C. Each changes the sword and the gun:
+  - **Anvil** (orange): slow, crushing cuts, a fast heavy charge, cheaper blocks; the revolver fires slugs that rock posture.
+  - **Mirror** (teal, where you start): the widest parry window and stronger parries. A perfect parry even turns a
+    perilous attack.
+  - **Tempest** (violet): quick, wide sweeps that glide up to ten metres to the next foe; fanned shots ricochet.
+- **Perilous attacks** flash a red ! and ring a brass chime. You can't block or parry them (except with a perfect parry in Mirror), so dodge.
 - **Dodge** has invulnerable frames. Dodging at the last moment is a **perfect dodge**: time slows and your
   next strike is a riposte. Strike late in a dodge for a dashing cut.
-- **Freeflow.** Strikes home in on the enemy you're pushing toward, closing gaps of several metres,
-  so you can flow from foe to foe across a crowd. Enemies take turns: only two swing at you at once.
+- **Freeflow.** Strikes glide to the enemy you're pushing toward, closing gaps of several metres,
+  so you can flow from foe to foe across a crowd. Every 8 hits without being struck charges a **Takedown**:
+  the combo counter glows, and the heavy button glides to a foe and finishes it in one stroke. Enemies take turns: only two swing at you at once.
   They also guard, and a fully charged heavy strike breaks their guard.
 - **Draw cut.** The katana goes back in its scabbard while you run. Striking from the sheath is a fast, wide
   draw cut. Guarding, charging or executing draws the blade too.
@@ -71,7 +80,7 @@ In menus: d-pad or left stick to move, A / ✕ to select, B / ○ to go back.
     to its posture. A perilous attack now has two answers: dodge it or shoot it first.
   - **Dead Calm.** Shots fired in the slow time after a perfect dodge or deflect hit much harder.
   - Bolts thrown at you can be shot out of the air.
-- **Rally.** Part of the health you lose stays orange on the bar for a few seconds. Hit back to win it back. you lose stays orange on the bar for a few seconds. Hit back to win it back.
+- **Rally.** Part of the health you lose stays orange on the bar for a few seconds. Hit back to win it back.
 - **Squad combos.** Ves's Frost Lattice makes a target **Brittle**, so your next strike **SHATTERS** it for triple damage.
   Bulwark's Seismic Hammer **Staggers** everyone it lands on, and a heavy strike on a staggered foe **CRUSHES** their posture.
   A **Tag Team** takedown (35 Focus) has you and a squad mate finish a foe together.
@@ -79,8 +88,7 @@ In menus: d-pad or left stick to move, A / ✕ to select, B / ○ to go back.
   right stick and click to cut. A foe that is broken, low, or nearly broken is severed along your line, and you
   siphon health from the shard they carry. Pull the heavy trigger instead to fire the revolver: every shot in Blade
   Focus is a Dead Calm shot, and each one goes to the next foe in line.
-- **The Mourning Toll.** When you fall, a bell tolls and you rise again. Each toll makes you hit harder but lowers
-  your maximum health. The fourth time you fall, the run ends.
+- **Falling.** If you go down, the wave starts again from the top with everyone at full health.
 - **Combo ranks** climb in jazz-club slang: Snappy, Swell, Ritzy, The Bee's Knees, The Cat's Pajamas.
 
 All the tuning numbers (windows, damage, posture, the enemy attack tables, waves) are in

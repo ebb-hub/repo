@@ -171,7 +171,7 @@ function endScreen(result: 'won' | 'lost' | 'trained'): void {
   if (document.pointerLockElement) document.exitPointerLock();
   const title = result === 'won' ? 'Sharn Endures' : result === 'lost' ? 'The Bell Falls Silent' : 'Training Complete';
   const sub =
-    result === 'won' ? 'Varrus is cut down and the Claw driven from the terrace' : result === 'lost' ? 'The Mourning Toll has rung its last' : 'Ves and Bulwark are ready when you are';
+    result === 'won' ? 'Varrus is cut down and the Claw driven from the terrace' : result === 'lost' ? 'The Claw holds the terrace' : 'Ves and Bulwark are ready when you are';
   menu.open({
     title,
     sub,

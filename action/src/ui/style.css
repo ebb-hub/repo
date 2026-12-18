@@ -54,10 +54,10 @@ canvas#view.focus { filter: saturate(0.35) contrast(1.2) sepia(0.3) brightness(1
 .chambers .gun-key { margin-left: 6px; transform: scale(0.85); transform-origin: left center; }
 .bar.focus .marks::after { left: 40%; }
 .bar.focus .marks.tag::before, .bar.focus .marks.ready::after { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
-.bells { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
-.bells .lbl { font: 10px var(--body); letter-spacing: 0.25em; color: #8a7a5a; margin-right: 4px; }
-.bell { width: 12px; height: 14px; border: 1px solid var(--brass); border-radius: 6px 6px 2px 2px; }
-.bell.rung { background: var(--crimson); border-color: #ff8070; box-shadow: 0 0 8px var(--crimson); }
+.stances { margin-top: 10px; display: flex; align-items: center; gap: 6px; }
+.stances .st { font: 10px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: #7a6c52; padding: 3px 7px; border: 1px solid rgba(212, 175, 55, 0.25); }
+.stances .st.on { color: #fff; border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, transparent); box-shadow: 0 0 10px var(--c); }
+.stances .stance-key { margin-left: 4px; }
 
 .posture { position: absolute; left: 50%; bottom: 40px; width: 300px; height: 8px; transform: translateX(-50%); transition: opacity 0.3s;
   background: rgba(5, 10, 20, 0.7); border-top: 1px solid var(--brass); border-bottom: 1px solid var(--brass); }
@@ -117,6 +117,8 @@ canvas#view.focus { filter: saturate(0.35) contrast(1.2) sepia(0.3) brightness(1
 .marker .icon { top: -40px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font: 22px var(--display); }
 .marker .icon.normal { border: 2px solid var(--amber); transform: translateX(-50%) rotate(45deg) scale(0.7); box-shadow: 0 0 12px var(--amber); animation: tele 0.25s ease-out; }
 .marker .icon.peril { color: #fff; background: radial-gradient(circle, #ff3a2a 40%, rgba(255, 40, 20, 0) 72%); border-radius: 50%; width: 44px; height: 44px; top: -48px; animation: tele 0.25s ease-out, pulse 0.15s infinite alternate; }
+.marker .icon.normal.now { border-color: #fff; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 22px #fff, 0 0 40px var(--amber); transform: translateX(-50%) rotate(45deg) scale(0.95); }
+.marker .icon.peril.now { background: radial-gradient(circle, #fff 30%, #5ff0dc 50%, rgba(95, 240, 220, 0) 72%); color: #c0102a; }
 .marker .icon.broken { color: var(--gold); text-shadow: 0 0 12px var(--gold), 0 0 24px var(--amber); font-size: 30px; animation: pulse 0.4s infinite alternate; }
 .marker .status { top: -20px; font-size: 14px; color: var(--ice); text-shadow: 0 0 6px var(--ice); }
 .marker.locked::before { content: ''; position: absolute; left: -9px; top: 22px; width: 14px; height: 14px; border: 2px solid var(--teal-hi); transform: rotate(45deg); box-shadow: 0 0 10px var(--teal-hi); }
@@ -250,3 +252,7 @@ table.controls td:last-child, table.stats td:last-child { text-align: right; col
 @keyframes lesson-in { from { opacity: 0; transform: translate(-50%, -12px); } }
 
 .padnote { margin-top: 8px; font-size: 13px; color: #ffd27a; letter-spacing: 0.04em; }
+
+.combo .takedown { margin-top: 6px; font: 13px var(--display); letter-spacing: 0.2em; color: var(--gold); text-shadow: 0 0 10px var(--amber); animation: pulse 0.5s infinite alternate; }
+.combo .takedown.hidden { display: none; }
+.combo.ready .num { color: var(--gold); text-shadow: 0 0 18px var(--amber), 0 0 34px var(--gold); }

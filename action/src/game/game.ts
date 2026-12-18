@@ -12,7 +12,7 @@ import { Hero } from './hero';
 import { Input } from './input';
 import { ICHOR } from './looks';
 import {
-  COMBO_TIMEOUT, GUN, MAX_TOLL, WAVES, comboRank, crossCombo, rallyGain, resolveDefence, resolveShot, tollModifiers, type AttackDef,
+  COMBO_TIMEOUT, GUN, PARRY_CHAIN_TIME, TAKEDOWN_COMBO, WAVES, comboRank, crossCombo, isPerfectParry, parryPosture, rallyGain, resolveDefence, resolveShot, type AttackDef, type Stance,
 } from './rules';
 import type { Hud } from '../ui/hud';
 import { settings } from './settings';
@@ -79,6 +79,9 @@ export class Game {
 
   comboCount = 0;
   private comboT = 0;
+  /** Parries in a row, each within a few seconds of the last. */
+  parryChain = 0;
+  private parryChainT = 0;
   private lastRank = -1;
   wave = -1;
   private waveDelay = 0;
@@ -87,7 +90,7 @@ export class Game {
   mode: 'campaign' | 'tutorial' = 'campaign';
   tutorial: Tutorial | null = null;
   /** Running totals of notable moves, which the tutorial watches. */
-  readonly events: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0 };
+  readonly events: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0, perfect: 0, counter: 0, chain3: 0, takedown: 0, stance: 0 };
   onPause: (paused: boolean) => void = () => undefined;
   onEnd: (result: 'won' | 'lost' | 'trained') => void = () => undefined;
   private menuT = 0;
@@ -209,7 +212,6 @@ export class Game {
 
   private strikeFoe(f: Foe, a: AttackDef, mul: number): void {
     const h = this.hero;
-    const toll = tollModifiers(h.toll);
     const contact = f.chest().lerp(h.chest(), 0.35);
     const away = new THREE.Vector3(f.pos.x - h.pos.x, 0, f.pos.z - h.pos.z).normalize();
     const camDir = this.cam.cam.position.clone().sub(contact);
@@ -250,7 +252,7 @@ export class Game {
     if (a.id === 'iai') this.events.iai++;
     if (a.id === 'heavy' && mul > 1.4) this.events.heavyFull++;
     if (combo) this.events[combo]++;
-    let dmg = a.damage * mul * toll.damage;
+    let dmg = a.damage * mul;
     let posture = a.posture * mul;
     if (f.staggered > 0) posture *= 1.5;
     if (combo === 'shatter') {
@@ -345,14 +347,17 @@ export class Game {
   private strikeHero(src: Actor, damage: number, posture: number, perilous: boolean, knock: number, projectile?: Projectile): void {
     const h = this.hero;
     if (h.state === 'scripted' || h.state === 'down' || this.focusMode) return;
+    const stance = h.stance;
+    const since = h.canDeflect ? this.input.since('guard') : Infinity;
     const res = resolveDefence(
       {
-        sinceGuardPress: h.canDeflect ? this.input.since('guard') : Infinity,
+        sinceGuardPress: since,
         guarding: h.guarding,
         dodgeAge: h.dodgeAge,
         staggered: h.state === 'guardbroken',
       },
       perilous,
+      stance,
     );
     const contact = h.chest().lerp(src.chest(), 0.4);
     const push = new THREE.Vector3(h.pos.x - src.pos.x, 0, h.pos.z - src.pos.z).normalize();
@@ -372,7 +377,12 @@ export class Game {
       case 'deflect': {
         this.stats.deflects++;
         this.events.deflect++;
-        h.posture += posture * 0.15;
+        const perfect = isPerfectParry(since, stance) || perilous;
+        this.parryChain = this.parryChainT > 0 ? this.parryChain + 1 : 1;
+        this.parryChainT = PARRY_CHAIN_TIME;
+        if (this.parryChain === 3) this.events.chain3++;
+        if (perfect) this.events.perfect++;
+        h.posture += posture * (perfect ? 0 : 0.15);
         h.postureHold = 0.4;
         h.riposte = 0.8;
         h.reloadOne();
@@ -384,8 +394,13 @@ export class Game {
         this.cam.shake(0.25);
         this.input.rumble(0.4, 1, 120);
         this.hud.flash('deflect');
-        this.addFocus(8);
+        this.addFocus(perfect ? 12 : 8);
         this.bumpCombo();
+        if (perfect) {
+          this.hud.popup(perilous ? 'MIRRORED' : 'PERFECT PARRY', 'good');
+          this.fx.ring(contact, stance.color, 1.8, 0.3, camDir);
+          this.slow(0.3, 0.4);
+        } else if (this.parryChain >= 2) this.hud.popup(`PARRY ×${this.parryChain}`, 'good');
         h.play('Idle_Shield', { fade: 0.02 });
         if (projectile) {
           // Send the bolt back to whoever threw it.
@@ -399,14 +414,18 @@ export class Game {
           return;
         }
         if (src instanceof Foe) {
-          src.posture += posture * 1.1 + 8;
+          src.posture += parryPosture(posture || 20, this.parryChain, perfect, stance);
           src.postureHold = 1.5;
+          if (perilous) src.interrupt(push.clone().multiplyScalar(-1.5));
           if (src.posture >= src.postureMax) this.breakFoe(src);
+          // A perfect parry cuts straight back, Arkham-quick.
+          else if (perfect) h.queueCounter(src);
         }
         return;
       }
       case 'block':
-        h.posture += posture;
+        this.parryChain = 0;
+        h.posture += posture * stance.blockCost;
         h.postureHold = 1;
         this.fx.sparks(contact, 0xffc070, 22, 3.5, { gravity: 6 });
         sfx.block();
@@ -424,8 +443,8 @@ export class Game {
         return;
       case 'guardbreak':
       case 'hit': {
-        const toll = this.hero.toll;
-        h.takeDamage(damage * (res === 'guardbreak' ? 1 : 1) * (1 + toll * 0.05));
+        this.parryChain = 0;
+        h.takeDamage(damage);
         h.posture += posture * 0.5;
         this.fx.sparks(contact, 0xd0463b, 30, 4, { dir: push.clone().setY(0.3), spread: 0.8, gravity: 9 });
         sfx.hurt();
@@ -597,6 +616,27 @@ export class Game {
     } else if (target) {
       to = target.chest();
       const r = resolveShot({ windingUp: target.windingUp, perilous: !!target.attack?.perilous, boss: !!target.def.boss }, deadCalm, fanned);
+      const gun = h.stance.gun;
+      r.damage *= gun.damage;
+      r.posture *= gun.posture;
+      // Tempest: a fanned round skips off its mark into the next foe along.
+      if (gun.ricochet && fanned) {
+        const next = this.foes.filter((f) => f !== target && f.alive && f.state !== 'spawn' && f.distTo(target) < 5).sort((a, b) => a.distTo(target) - b.distTo(target))[0];
+        if (next) {
+          const at = target.chest();
+          const to2 = next.chest();
+          next.hp -= r.damage * 0.6;
+          next.posture += r.posture * 0.6;
+          next.postureHold = 1;
+          next.flash(0xffffff, 0.05);
+          this.fx.sparks(to2, ICHOR[next.kind], 12, 3);
+          const d2 = to2.clone().sub(at);
+          this.fx.streak(at.clone().lerp(to2, 0.5), d2, this.cam.cam.position.clone().sub(at), h.stance.color, d2.length());
+          const away2 = new THREE.Vector3(next.pos.x - target.pos.x, 0, next.pos.z - target.pos.z).normalize();
+          if (next.hp <= 0) this.killFoe(next, away2);
+          else if (next.posture >= next.postureMax) this.breakFoe(next);
+        }
+      }
       const away = new THREE.Vector3(target.pos.x - h.pos.x, 0, target.pos.z - h.pos.z).normalize();
       const camDir = this.cam.cam.position.clone().sub(to);
       target.hp -= r.damage;
@@ -733,7 +773,7 @@ export class Game {
           this.addFocus(18);
           h.hp = Math.min(h.maxHp, h.hp + 8);
           if (f.def.boss) {
-            f.hp -= f.maxHp * 0.22 * tollModifiers(h.toll).damage;
+            f.hp -= f.maxHp * 0.22;
             f.posture = 0;
             this.fx.sparks(f.chest(), ICHOR[f.kind], 120, 6, { gravity: 5 });
             this.hud.popup('DEATHBLOW', 'big');
@@ -752,7 +792,7 @@ export class Game {
       },
       end: () => {
         h.trail.active = false;
-        h.trail.setColor(0x9ff6ff);
+        h.trail.setColor(h.stance.color);
         h.setState('free');
         if (f.alive) f.setState('stalk');
       },
@@ -853,6 +893,82 @@ export class Game {
     };
   }
 
+  /** For the tutorial: a full meter, held long enough to read the lesson. */
+  primeTakedown(): void {
+    this.comboCount = Math.max(this.comboCount, TAKEDOWN_COMBO);
+    this.comboT = 30;
+  }
+
+  /** The hero has changed stance. */
+  onStance(s: Stance): void {
+    const h = this.hero;
+    this.events.stance++;
+    sfx.slice();
+    this.fx.ring(h.chest(), s.color, 1.2, 0.25, this.cam.cam.position.clone().sub(h.chest()));
+    this.fx.sparks(h.chest(), s.color, 18, 2, { gravity: 0, life: 0.3 });
+    this.hud.popup(`${s.name.toUpperCase()} STANCE`, 'info');
+  }
+
+  /**
+   * A combo Takedown: with the meter full, the heavy glides to a foe and finishes it in one stroke
+   * (a boss loses a slice of health and posture instead). Spends the meter's charge.
+   */
+  takedown(f: Foe): boolean {
+    if (this.seq || this.comboCount < TAKEDOWN_COMBO || !f.alive) return false;
+    const h = this.hero;
+    this.comboCount -= TAKEDOWN_COMBO;
+    this.lastRank = comboRank(this.comboCount)?.level ?? -1;
+    this.comboT = COMBO_TIMEOUT;
+    this.fx.afterimage(h, h.stance.color);
+    h.setState('scripted');
+    f.setState('scripted');
+    this.releaseToken(f);
+    const dir = new THREE.Vector3(h.pos.x - f.pos.x, 0, h.pos.z - f.pos.z).normalize();
+    h.pos.copy(f.pos).addScaledVector(dir, f.radius + h.radius + 0.5);
+    h.yaw = h.yawTo(f);
+    f.yaw = f.yawTo(h);
+    h.play('2H_Melee_Attack_Slice', { speed: 1.6, fade: 0.04 });
+    h.trail.setColor(0xffd27a);
+    sfx.focusIn();
+    this.hud.popup('TAKEDOWN', 'big');
+    let struck = false;
+    this.seq = {
+      t: 0,
+      dur: 0.65,
+      step: (t) => {
+        h.trail.active = t > 0.18 && t < 0.45;
+        if (!struck && t >= 0.34) {
+          struck = true;
+          this.events.takedown++;
+          this.stats.executions++;
+          sfx.execute();
+          this.freeze(0.12);
+          this.cam.shake(0.6);
+          this.input.rumble(1, 1, 240);
+          this.addFocus(10);
+          if (f.def.boss) {
+            f.hp -= f.maxHp * 0.08;
+            f.posture += 40;
+            this.fx.sparks(f.chest(), ICHOR[f.kind], 80, 5);
+            if (f.hp <= 0) {
+              this.severFoe(f);
+              this.onBossDown();
+            } else if (f.posture >= f.postureMax) this.breakFoe(f);
+          } else this.severFoe(f);
+          this.bumpCombo();
+          this.slow(0.4, 0.35);
+        }
+      },
+      end: () => {
+        h.trail.active = false;
+        h.trail.setColor(h.stance.color);
+        h.setState('free');
+        if (f.alive && f.state === 'scripted') f.setState('stalk');
+      },
+    };
+    return true;
+  }
+
   private enterFocus(): void {
     const h = this.hero;
     if (h.focus < 40) {
@@ -944,8 +1060,12 @@ export class Game {
     }
   }
 
-  // ------------------------------------------------------------ hero down / Mourning Toll
+  // ------------------------------------------------------------ hero down
 
+  /**
+   * The hero falls: the screen dims, and the fight starts over from the top of the wave (or the
+   * lesson, in training) with full health. No lives to count; just try it again.
+   */
   private heroDown(): void {
     const h = this.hero;
     h.hp = 0;
@@ -956,38 +1076,47 @@ export class Game {
     this.breakCombo();
     this.slow(1.2, 0.3);
     if (this.focusMode) this.exitFocus();
-    if (h.toll >= MAX_TOLL) {
-      this.state = 'lost';
-      setTimeout(() => this.onEnd('lost'), 1800);
-      return;
-    }
-    // The Mourning Toll: rise again, stronger and frailer.
+    this.hud.popup('FALLEN', 'big');
     this.seq = {
       t: 0,
-      dur: 3.2,
-      step: (t) => {
-        if (t > 1.6 && h.state === 'down') {
-          h.toll++;
-          const m = tollModifiers(h.toll);
-          h.maxHp = 100 * m.maxHp;
-          h.hp = h.maxHp;
-          h.rally = 0;
-          h.posture = 0;
-          h.play('Spawn_Ground', { fade: 0.1 });
-          h.setState('scripted');
-          sfx.bell(true);
-          this.hud.toll(h.toll);
-          this.fx.ring(h.pos.clone().setY(0.05), 0xff3a5a, 6, 0.8);
-          this.fx.sparks(h.chest(), 0xff3a5a, 120, 5, { gravity: -1, life: 1.2 });
-          for (const f of this.foes) {
-            if (!f.alive || f.distTo(h) > 5) continue;
-            f.vel.set(f.pos.x - h.pos.x, 0, f.pos.z - h.pos.z).normalize().multiplyScalar(6);
-            f.flinch(f.vel.clone());
-          }
-        }
-      },
-      end: () => h.setState('free'),
+      dur: 2.6,
+      step: () => undefined,
+      end: () => this.retry(),
     };
+  }
+
+  /** Back to the start of the current wave, fresh. */
+  private retry(): void {
+    const h = this.hero;
+    h.hp = h.maxHp;
+    h.rally = 0;
+    h.posture = 0;
+    h.chambers = GUN.chambers;
+    h.pos.set(0, 0, 6);
+    h.vel.set(0, 0, 0);
+    h.yaw = Math.PI;
+    this.cam.yaw = h.yaw;
+    h.lock = null;
+    h.play('Spawn_Ground', { fade: 0.1 });
+    h.setState('free');
+    this.parryChain = 0;
+    this.projectiles.forEach((p) => (p.life = 0));
+    this.allies.forEach((a, i) => a.revive(new THREE.Vector3(i === 0 ? -1.5 : 1.5, 0, 7.5)));
+    if (this.mode === 'tutorial') {
+      this.hud.banner('Again', 'The constructs reset');
+      return;
+    }
+    for (const f of this.foes) {
+      this.scene.remove(f.root);
+      this.releaseToken(f);
+    }
+    this.foes = [];
+    this.boss = null;
+    this.hud.bossBar(null);
+    this.spawnQueue = [];
+    this.wave--;
+    this.waveDelay = 1.5;
+    this.hud.banner('Once More', 'The wave begins again');
   }
 
   // ------------------------------------------------------------ waves
@@ -1265,6 +1394,7 @@ export class Game {
     this.fx.update(Math.max(wdt, hdt * 0.5));
     this.updateWaves(wdt);
 
+    if (this.parryChainT > 0) this.parryChainT -= wdt;
     if (this.comboCount > 0) {
       this.comboT -= wdt;
       if (this.comboT <= 0) this.breakCombo();

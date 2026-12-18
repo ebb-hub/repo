@@ -7,7 +7,7 @@ import type { Game } from './game';
  * The training yard: one lesson at a time against House Cannith sparring constructs.
  * Each lesson sets the stage, shows what to press, and moves on when the player has done it.
  */
-export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits' | 'shots' | 'snap' | 'fan' | 'iai';
+export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits' | 'shots' | 'snap' | 'fan' | 'iai' | 'perfect' | 'counter' | 'chain3' | 'takedown' | 'stance';
 
 interface Lesson {
   title: string;
@@ -56,10 +56,22 @@ const LESSONS: Lesson[] = [
     done: (t) => t.since('heavyFull') >= 1,
   },
   {
-    title: 'Deflect',
-    text: 'The construct will swing now. Tap {guard} the moment its blade glints. Deflect twice.',
+    title: 'Parry',
+    text: 'The construct will swing now. A diamond lights over it as it winds up. Tap {guard} the moment it flashes white. Parry twice.',
     setup: (t) => t.ensure(1, 'normal', true),
     done: (t) => t.since('deflect') >= 2,
+  },
+  {
+    title: 'Perfect parry',
+    text: 'Tap {guard} at the very last instant for a Perfect Parry: time slows and the Ronin cuts back on his own. Parries in a row hit the foe\'s posture harder each time.',
+    setup: (t) => t.ensure(1, 'normal', true),
+    done: (t) => t.since('counter') >= 1,
+  },
+  {
+    title: 'Stances',
+    text: 'Press {stance} to change stance. Anvil hits hard and fires slugs. Mirror, where you start, widens the parry. Tempest sweeps wide, glides far and ricochets shots. Cycle through all three.',
+    setup: (t) => t.ensure(1, 'passive'),
+    done: (t) => t.since('stance') >= 3,
   },
   {
     title: 'Perilous attacks',
@@ -125,6 +137,15 @@ const LESSONS: Lesson[] = [
     },
     done: (t) => t.since('tag') >= 1,
   },
+  {
+    title: 'Takedown',
+    text: 'Every 8 hits without being struck charges a Takedown. With the combo counter glowing, press {heavy} and the Ronin glides to a foe and finishes it in one stroke.',
+    setup: (t) => {
+      t.ensure(2, 'passive', true);
+      t.game.primeTakedown();
+    },
+    done: (t) => t.since('takedown') >= 1,
+  },
 ];
 
 export class Tutorial {
@@ -133,7 +154,7 @@ export class Tutorial {
   turned = 0;
   private lastPos = new THREE.Vector3();
   private lastYaw = 0;
-  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0 };
+  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0, perfect: 0, counter: 0, chain3: 0, takedown: 0, stance: 0 };
   private doneT = 0;
   finished = false;
 

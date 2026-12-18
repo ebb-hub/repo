@@ -5,7 +5,7 @@ import type { Game } from './game';
 import { RONIN_LOOK } from './looks';
 import { dressRonin, holsterGun, MUZZLE, type Outfit } from './outfit';
 import { reach, type Arm } from '../../../src/three/holds';
-import { GUN, HERO_DASH_STRIKE, HERO_HEAVY, HERO_IAI, HERO_LIGHT, HERO_RIPOSTE, RALLY_TIME, rechargeChambers, type AttackDef } from './rules';
+import { GUN, HERO_DASH_STRIKE, HERO_HEAVY, HERO_IAI, HERO_LIGHT, HERO_RIPOSTE, RALLY_TIME, STANCES, TAKEDOWN_COMBO, rechargeChambers, stanced, type AttackDef, type Stance } from './rules';
 import type { Foe } from './foe';
 import { Trail } from './fx';
 
@@ -41,7 +41,11 @@ export class Hero extends Actor {
   rally = 0;
   rallyT = 0;
   focus = 30;
-  toll = 0;
+  /** Which of the three stances the blade is in (Mirror to start: the parrying stance). */
+  stanceIx = 1;
+  /** A perfect parry's counter-cut, waiting for the hero to be free to throw it. */
+  private counterOn: Foe | null = null;
+  private counterT = 0;
   /** Target the current swing homes in on. */
   private homing: Foe | null = null;
   readonly trail = new Trail(0x9ff6ff);
@@ -74,6 +78,25 @@ export class Hero extends Actor {
     this.outfit.setSheathed(true);
     const b = (n: string) => this.fig.body.getObjectByName(n)!;
     this.armL = { upper: b('upperarm_l'), lower: b('lowerarm_l'), hand: b('hand_l'), side: -1 };
+    this.trail.setColor(this.stance.color);
+  }
+
+  get stance(): Stance {
+    return STANCES[this.stanceIx];
+  }
+
+  /** Steps to the next stance: a flick of the wrist, a new grip and a new trail colour. */
+  cycleStance(): void {
+    this.stanceIx = (this.stanceIx + 1) % STANCES.length;
+    const s = this.stance;
+    this.trail.setColor(s.color);
+    this.game.onStance(s);
+  }
+
+  /** After a perfect parry: cut back at the attacker as soon as the hero can move. */
+  queueCounter(f: Foe): void {
+    this.counterOn = f;
+    this.counterT = 0.05;
   }
 
   get sheathed(): boolean {
@@ -152,13 +175,18 @@ export class Hero extends Actor {
     return best;
   }
 
-  startAttack(a: AttackDef, mul = 1, keepClip = false): void {
+  startAttack(base: AttackDef, mul = 1, keepClip = false, at: Foe | null = null): void {
+    const a = stanced(base, this.stance);
     this.attack = a;
     this.attackT = 0;
     this.chargeMul = mul;
     this.struck.clear();
-    this.homing = this.pickTarget(a.id === 'dash' ? 7 : 6);
-    if (this.homing) this.yaw = this.yawTo(this.homing);
+    // Freeflow: the swing glides to the next foe, further in Tempest.
+    this.homing = at ?? this.pickTarget(this.stance.glide + (a.id === 'dash' ? 1 : 0));
+    if (this.homing) {
+      this.yaw = this.yawTo(this.homing);
+      if (this.distTo(this.homing) > 2.6) this.game.fx.afterimage(this, this.stance.color);
+    }
     if (!keepClip) this.play(a.clip, { speed: a.speed, fade: 0.06 });
     else this.setClipSpeed(a.speed);
     this.setState('attack');
@@ -205,6 +233,20 @@ export class Hero extends Actor {
     if (this.state !== 'shoot') ({ chambers: this.chambers, timer: this.rechargeT } = rechargeChambers(this.chambers, this.rechargeT, dt));
     // Anything that needs the blade draws it: swings, charges, executions and set pieces.
     if (this.outfit.sheathed && (this.state === 'attack' || this.state === 'charge' || this.state === 'scripted')) this.drawBlade();
+
+    if (this.counterOn) {
+      this.counterT -= dt;
+      const ready = this.state === 'free' || this.state === 'charge' || (this.state === 'attack' && this.canDeflect);
+      if (!this.counterOn.alive || this.state === 'down' || this.state === 'scripted' || this.state === 'hurt') this.counterOn = null;
+      else if (this.counterT <= 0 && ready) {
+        const f = this.counterOn;
+        this.counterOn = null;
+        this.riposte = 0;
+        this.combo = 1;
+        this.startAttack(HERO_RIPOSTE, 1.4, false, f);
+        this.game.events.counter++;
+      }
+    }
 
     const wish = this.wish();
     const wishLen = Math.min(1, wish.length());
@@ -255,10 +297,10 @@ export class Hero extends Actor {
           if (this.homing?.alive) {
             this.turnTo(this.yawTo(this.homing), 20, dt);
             const gap = this.distTo(this.homing) - (this.homing.radius + this.radius + a.range * 0.45);
-            need = Math.max(0, Math.min(gap, 6));
+            need = Math.max(0, Math.min(gap, this.stance.glide));
           }
           const span = a.windup + a.active;
-          const sp = Math.min(16, need / Math.max(0.05, span - t) + a.lunge / span);
+          const sp = Math.min(22, need / Math.max(0.05, span - t) + a.lunge / span);
           const f = this.forward();
           this.vel.x = f.x * sp;
           this.vel.z = f.z * sp;
@@ -310,8 +352,9 @@ export class Hero extends Actor {
         if (lock) this.turnTo(this.yawTo(lock), 8, dt);
         this.vel.multiplyScalar(Math.max(0, 1 - dt * 10));
         const b = this.blade();
-        if (b && Math.random() < 0.6) g.fx.sparks(b.tip, this.chargeT > 0.7 ? 0xffd27a : 0x9ff6ff, 1, 0.8, { gravity: -1, life: 0.3 });
-        if (this.chargeT > 0.7 && this.chargeT - dt <= 0.7) {
+        const full = this.stance.charge;
+        if (b && Math.random() < 0.6) g.fx.sparks(b.tip, this.chargeT > full ? 0xffd27a : 0x9ff6ff, 1, 0.8, { gravity: -1, life: 0.3 });
+        if (this.chargeT > full && this.chargeT - dt <= full) {
           sfx.clang(true);
           g.fx.ring(this.chest(), 0xffd27a, 0.8, 0.25, g.cam.cam.position.clone().sub(this.chest()));
         }
@@ -319,9 +362,9 @@ export class Hero extends Actor {
           this.startDodge();
           break;
         }
-        if (!input.isHeld('heavy') || this.chargeT > 1.2) {
-          const full = this.chargeT > 0.7;
-          this.startAttack(HERO_HEAVY, full ? 1.8 : 1 + this.chargeT * 0.6, true);
+        if (!input.isHeld('heavy') || this.chargeT > full + 0.5) {
+          const done = this.chargeT > full;
+          this.startAttack(HERO_HEAVY, done ? 1.8 : 1 + (this.chargeT / full) * 0.42, true);
         }
         break;
       }
@@ -383,6 +426,7 @@ export class Hero extends Actor {
       this.startDodge();
       return true;
     }
+    if (input.take('stance')) this.cycleStance();
     if (input.take('light')) {
       const t = this.pickTarget(2.6);
       if (t && t.state === 'broken') {
@@ -495,7 +539,7 @@ export class Hero extends Actor {
         this.rechargeT = 0;
         this.shots++;
         this.lastShot = this.gunT;
-        this.nextShot = this.gunT + GUN.fanGap;
+        this.nextShot = this.gunT + this.stance.gun.fanGap;
         this.gunKick = 1;
         g.heroShot(this, target, this.shots > 1);
       }
@@ -587,6 +631,9 @@ export class Hero extends Actor {
       this.game.execute(t);
       return;
     }
+    // A full combo meter turns the heavy into a Takedown on whoever is in glide range.
+    const far = this.game.comboCount >= TAKEDOWN_COMBO ? this.pickTarget(this.stance.glide + 1) : null;
+    if (far && this.game.takedown(far)) return;
     this.chargeT = 0;
     this.combo = 0;
     this.attack = null;
