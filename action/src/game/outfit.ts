@@ -249,7 +249,7 @@ interface Tail {
  * front, +X the hero's left), widening toward the hem. `point` drops the hem into a tail at the
  * a1 edge, as at the back vent.
  */
-function tailGeometry(a0: number, a1: number, top: { rx: number; rz: number; y: number; cx: number; cz: number }, hemY: number, hem: { rx: number; rz: number }, point = 0): THREE.BufferGeometry {
+function tailGeometry(a0: number, a1: number, top: { rx: number; rz: number; y: number; cx: number; cz: number }, hemY: number, hem: { rx: number; rz: number }, point = 0, a0Top = a0): THREE.BufferGeometry {
   const segA = 6;
   const segY = 10;
   const pos: number[] = [];
@@ -263,7 +263,8 @@ function tailGeometry(a0: number, a1: number, top: { rx: number; rz: number; y: 
     const rz = THREE.MathUtils.lerp(top.rz, hem.rz, k);
     for (let i = 0; i <= segA; i++) {
       const u = i / segA;
-      const a = THREE.MathUtils.lerp(a0, a1, u);
+      // Front panels meet at the waist and part below it, like a coat buttoned to the belt.
+      const a = THREE.MathUtils.lerp(THREE.MathUtils.lerp(a0Top, a0, Math.min(1, t * 1.8)), a1, u);
       const drop = point * u * u * t * t;
       const y = THREE.MathUtils.lerp(top.y, hemY, t) - drop;
       pos.push(top.cx + Math.sin(a) * rx, y, top.cz + Math.cos(a) * rz);
@@ -512,11 +513,12 @@ export function dressRonin(fig: Figure): Outfit {
   const sheathedBlade = buildProp('Katana');
   {
     const belt = new THREE.Group();
-    const bx = (waist.maxX - waist.minX) / 2 + 0.03;
-    const bz = (waist.maxZ - waist.minZ) / 2 + 0.03;
+    // Wide enough to sit over both the jacket and the tops of the tails, hiding the seam.
+    const bx = (waist.maxX - waist.minX) / 2 + 0.056;
+    const bz = (waist.maxZ - waist.minZ) / 2 + 0.056;
     belt.add(mesh(band(bx, bz, bx, bz, -0.022, 0.022, -Math.PI, Math.PI, 28, 1), mats.leather));
     belt.add(mesh(box(0.05, 0.04, 0.012, 0, 0, bz + 0.004), mats.brass));
-    belt.position.set(waist.cx, waistY - 0.035, waist.cz);
+    belt.position.set(waist.cx, waistY - 0.005, waist.cz);
     put(belt, 'pelvis');
 
     // The holster hangs in the duster's front opening, gun butt-first toward the left hand.
@@ -586,28 +588,29 @@ export function dressRonin(fig: Figure): Outfit {
   const pelvisInv = pelvis.matrixWorld.clone().invert();
   const pelvisQ = pelvis.getWorldQuaternion(new THREE.Quaternion());
   const toPelvis = design.matrixWorld.clone().premultiply(pelvisInv);
+  // The tails start just outside the jacket, tucked up under the belt, so the two read as one coat.
   const top = {
-    rx: (hips.maxX - hips.minX) / 2 + 0.02,
-    rz: (hips.maxZ - hips.minZ) / 2 + 0.03,
-    y: waistY - 0.02,
-    cx: hips.cx,
-    cz: hips.cz,
+    rx: (waist.maxX - waist.minX) / 2 + 0.044,
+    rz: (waist.maxZ - waist.minZ) / 2 + 0.044,
+    y: waistY + 0.01,
+    cx: waist.cx,
+    cz: waist.cz,
   };
   const hemY = ankle + 0.1;
-  const hem = { rx: top.rx * 1.45, rz: top.rz * 1.7 };
+  const hem = { rx: ((hips.maxX - hips.minX) / 2 + 0.02) * 1.45, rz: ((hips.maxZ - hips.minZ) / 2 + 0.03) * 1.7 };
   const tails: Tail[] = [];
-  const spec: { a0: number; a1: number; side: 'l' | 'r'; follow: number; flare: number; point: number }[] = [
-    { a0: 0.48, a1: 1.1, side: 'l', follow: 0.95, flare: 0.5, point: 0 },
+  const spec: { a0: number; a1: number; side: 'l' | 'r'; follow: number; flare: number; point: number; a0Top?: number }[] = [
+    { a0: 0.48, a1: 1.1, side: 'l', follow: 0.95, flare: 0.5, point: 0, a0Top: 0.03 },
     { a0: 1.1, a1: 1.9, side: 'l', follow: 0.7, flare: 0.8, point: 0 },
     { a0: 1.9, a1: Math.PI - 0.04, side: 'l', follow: 0.45, flare: 1, point: 0.1 },
-    { a0: -0.48, a1: -1.1, side: 'r', follow: 0.95, flare: 0.5, point: 0 },
+    { a0: -0.48, a1: -1.1, side: 'r', follow: 0.95, flare: 0.5, point: 0, a0Top: -0.03 },
     { a0: -1.1, a1: -1.9, side: 'r', follow: 0.7, flare: 0.8, point: 0 },
     { a0: -1.9, a1: -Math.PI + 0.04, side: 'r', follow: 0.45, flare: 1, point: 0.1 },
   ];
   const restDir = (side: 'l' | 'r') =>
     at(`calf_${side}`).sub(at(`thigh_${side}`)).normalize().applyQuaternion(pelvisQ.clone().invert());
   for (const t of spec) {
-    const g = tailGeometry(t.a0, t.a1, top, hemY, hem, t.point);
+    const g = tailGeometry(t.a0, t.a1, top, hemY, hem, t.point, t.a0Top);
     g.applyMatrix4(toPelvis);
     g.computeVertexNormals();
     const outer = new THREE.Mesh(g, mats.duster);

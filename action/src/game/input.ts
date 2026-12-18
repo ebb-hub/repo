@@ -27,7 +27,6 @@ const PAD: Record<number, Act> = {
   0: 'dodge', // A
   1: 'tag', // B
   2: 'shoot', // X: the quickdraw
-  3: 'ally2', // Y
   14: 'ally1', // D-pad left: Ves
   15: 'ally2', // D-pad right: Bulwark
   4: 'guard', // LB

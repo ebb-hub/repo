@@ -3,8 +3,8 @@ import type { Act, Glyphs } from '../game/input';
 /** Button names for each action on keyboard and mouse, an Xbox pad and a PlayStation pad. */
 const NAMES: Record<Glyphs, Record<Act, string>> = {
   kbm: { light: 'LMB', heavy: 'F', guard: 'RMB', dodge: 'Space', lock: 'Q', focus: 'V', shoot: 'R', ally1: '1', ally2: '2', tag: 'E', pause: 'Esc', skip: 'Tab' },
-  xbox: { light: 'RB', heavy: 'RT', guard: 'LB', dodge: 'A', lock: 'R3', focus: 'LT', shoot: 'X', ally1: 'D-pad ←', ally2: 'Y', tag: 'B', pause: '☰', skip: '⧉' },
-  ps: { light: 'R1', heavy: 'R2', guard: 'L1', dodge: '✕', lock: 'R3', focus: 'L2', shoot: '□', ally1: 'D-pad ←', ally2: '△', tag: '○', pause: 'OPT', skip: 'SHR' },
+  xbox: { light: 'RB', heavy: 'RT', guard: 'LB', dodge: 'A', lock: 'R3', focus: 'LT', shoot: 'X', ally1: 'D-pad ←', ally2: 'D-pad →', tag: 'B', pause: '☰', skip: '⧉' },
+  ps: { light: 'R1', heavy: 'R2', guard: 'L1', dodge: '✕', lock: 'R3', focus: 'L2', shoot: '□', ally1: 'D-pad ←', ally2: 'D-pad →', tag: '○', pause: 'OPT', skip: 'SHR' },
 };
 
 /** Face buttons take their pad's colours so they read at a glance. */

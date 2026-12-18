@@ -18,9 +18,9 @@ export const RONIN_LOOK: Look = {
   skin: 0xc89a74,
   seed: 'ronin',
   idle: 'Idle_Combat',
-  // Middle guard: hands low before the navel, right at the guard and left at the end of the hilt,
-  // the blade pointing forward and up at the foe's throat, well clear of the hat brim.
-  holds: { Katana: { idle: { at: [0.02, -0.3, 0.26], dir: [-0.04, 0.55, 1], up: [1, 0, 0] }, off: [-0.17, 0, 0] } },
+  // High guard, from Ralph's reference: hilt up beside the right side of the head, right hand at
+  // the guard and left hand at the pommel, the blade level and pointing forward past the face.
+  holds: { Katana: { idle: { at: [0.3, 0.21, 0.36], dir: [0.5, -0.04, 1], up: [0, 1, 0] }, off: [-0.17, 0, 0] } },
 };
 
 /** The Inquisitive: a long dark coat, a brimmed hat against the rain, and a curved blade. */

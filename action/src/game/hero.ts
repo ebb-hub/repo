@@ -442,6 +442,30 @@ export class Hero extends Actor {
     return true;
   }
 
+  /** Seconds the gun stays up after a shot fired in Blade Focus. */
+  private focusGun = 0;
+
+  /** A shot in Blade Focus: the gun comes up in the left hand while the world stands still. */
+  focusShot(target: Foe | null): void {
+    if (this.chambers <= 0) {
+      sfx.dryFire();
+      this.game.hud.popup('Chambers empty', 'info');
+      return;
+    }
+    this.chambers--;
+    this.rechargeT = 0;
+    if (target) {
+      this.gunAim.copy(target.chest().sub(this.chest()).normalize());
+      this.turnTo(this.yawTo(target), 100, 1);
+    } else this.gunAim.copy(this.forward());
+    this.gunKick = 1;
+    this.focusGun = 0.6;
+    // Snap the gun into the hand at once: the shot comes before the draw would finish.
+    this.gunOut = 1;
+    this.poseGun(0);
+    this.game.heroShot(this, target, false);
+  }
+
   /** Where the revolver's muzzle is now, in world space. */
   muzzle(out = new THREE.Vector3()): THREE.Vector3 {
     return this.outfit.gun.localToWorld(out.copy(MUZZLE));
@@ -504,6 +528,7 @@ export class Hero extends Actor {
 
   /** How far out of the holster the gun should be this frame. */
   private gunGoal(): number {
+    if (this.focusGun > 0) return 1;
     if (this.state !== 'shoot') return 0;
     if (this.shots === 0) return Math.min(1, this.gunT / GUN.draw + this.gunOut);
     const settle = this.gunT - this.lastShot - GUN.hold;
@@ -515,6 +540,7 @@ export class Hero extends Actor {
   private poseGun(dt: number): void {
     const o = this.outfit;
     holsterGun(o);
+    this.focusGun = Math.max(0, this.focusGun - dt);
     const goal = this.gunGoal();
     this.gunOut = goal >= this.gunOut ? goal : Math.max(goal, this.gunOut - dt / GUN.holster);
     this.gunKick = Math.max(0, this.gunKick - dt * 9);

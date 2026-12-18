@@ -575,7 +575,7 @@ export class Game {
   /** One revolver shot from the hero's muzzle: shoots down a grave-bolt in the way, else hits the target. */
   heroShot(h: Hero, target: Foe | null, fanned: boolean): void {
     const from = h.muzzle();
-    const deadCalm = this.slowT > 0 || h.riposte > 0;
+    const deadCalm = this.focusMode || this.slowT > 0 || h.riposte > 0;
     this.events.shots++;
     if (fanned) this.events.fan++;
     sfx.gunshot(deadCalm);
@@ -863,6 +863,7 @@ export class Game {
     const f = h.pickTarget(5);
     this.focusMode = true;
     this.focusT = 0;
+    this.focusShots = 0;
     this.focusTarget = f;
     h.attack = null;
     h.setState('scripted');
@@ -1150,6 +1151,7 @@ export class Game {
   }
 
   private lockSwitchCd = 0;
+  private focusShots = 0;
 
   update(realDt: number, draw = true): void {
     const input = this.input;
@@ -1229,6 +1231,12 @@ export class Game {
         this.focusT += realDt;
         this.hero.focus -= realDt * 14;
         if (input.take('light', 0.1)) this.focusCut();
+        // LT+RT (or R): revolver shots in slow time, at the focus target and then those near it.
+        if (input.take('heavy', 0.1) || input.take('shoot', 0.1)) {
+          const t = this.focusTarget?.alive && this.focusShots === 0 ? this.focusTarget : this.shotTarget(this.focusShots);
+          this.hero.focusShot(t);
+          this.focusShots++;
+        }
         if (!input.isHeld('focus') || this.hero.focus <= 0 || this.focusT > 4) this.exitFocus();
         else if (this.focusTarget?.alive) this.hero.turnTo(this.hero.yawTo(this.focusTarget), 10, realDt);
       }

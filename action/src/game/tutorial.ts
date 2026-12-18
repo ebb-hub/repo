@@ -108,7 +108,7 @@ const LESSONS: Lesson[] = [
   },
   {
     title: 'Blade Focus',
-    text: 'Fighting well fills your teal Focus bar. Hold {focus} to slow time, aim the cut with {look}, and press {light} to sever.',
+    text: 'Fighting well fills your teal Focus bar. Hold {focus} to slow time, aim the cut with {look}, and press {light} to sever. Press {heavy} while holding it to shoot instead.',
     setup: (t) => {
       t.ensure(1, 'passive', true);
       t.game.hero.focus = 100;

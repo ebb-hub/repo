@@ -39,9 +39,9 @@ Settings has camera speed, invert Y, rumble and button pictures, kept between vi
 | Lock on (flick to switch) | R3 | R3 | Q or middle click |
 | Quickdraw (hold to fan) | X | □ | R |
 | Ves: Frost Lattice | D-pad left | D-pad left | 1 |
-| Bulwark: Seismic Hammer | Y or d-pad right | △ or d-pad right | 2 |
+| Bulwark: Seismic Hammer | D-pad right | D-pad right | 2 |
 | Tag Team takedown | B | ○ | E |
-| Blade Focus (hold) | LT | L2 | V |
+| Blade Focus (hold): cut / shoot | LT, then RB / RT | L2, then R1 / R2 | V, then click / F or R |
 | Skip a lesson | View | Share | Tab |
 | Pause | Menu | Options | Esc |
 
@@ -77,7 +77,8 @@ In menus: d-pad or left stick to move, A / ✕ to select, B / ○ to go back.
   A **Tag Team** takedown (35 Focus) has you and a squad mate finish a foe together.
 - **Focus** fills as you fight well. **Blade Focus** (40 Focus) nearly stops time. Aim the cut line with the mouse or
   right stick and click to cut. A foe that is broken, low, or nearly broken is severed along your line, and you
-  siphon health from the shard they carry.
+  siphon health from the shard they carry. Pull the heavy trigger instead to fire the revolver: every shot in Blade
+  Focus is a Dead Calm shot, and each one goes to the next foe in line.
 - **The Mourning Toll.** When you fall, a bell tolls and you rise again. Each toll makes you hit harder but lowers
   your maximum health. The fourth time you fall, the run ends.
 - **Combo ranks** climb in jazz-club slang: Snappy, Swell, Ritzy, The Bee's Knees, The Cat's Pajamas.

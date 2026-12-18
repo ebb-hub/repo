@@ -30,14 +30,14 @@ export function controllerDiagram(kind: 'xbox' | 'ps'): string {
     : { lt: 'LT', lb: 'LB', rt: 'RT', rb: 'RB', top: 'Y', left: 'X', right: 'B', bottom: 'A', view: 'VIEW', menu: 'MENU', ls: 'L3', rs: 'R3' };
   const fc = ps ? { top: 'ps-t', left: 'ps-s', right: 'ps-o', bottom: 'ps-x' } : { top: 'pad-y', left: 'pad-x', right: 'pad-b', bottom: 'pad-a' };
   const callouts: Callout[] = [
-    { at: [330, 118], side: 'l', y: 70, button: n.lt, cls: 'sh', text: 'Blade Focus (hold)' },
+    { at: [330, 118], side: 'l', y: 70, button: n.lt, cls: 'sh', text: `Blade Focus (hold): +${n.rb} cut, +${n.rt} shoot` },
     { at: [322, 152], side: 'l', y: 128, button: n.lb, cls: 'sh', text: 'Guard · tap to deflect' },
     { at: lStick, side: 'l', y: ps ? 330 : 222, button: `Left stick`, cls: 'st', text: `Move · click ${n.ls} to sprint` },
-    { at: dpad, side: 'l', y: ps ? 222 : 330, button: 'D-pad', cls: 'st', text: '← Ves: Frost Lattice · → Bulwark' },
+    { at: dpad, side: 'l', y: ps ? 222 : 330, button: 'D-pad', cls: 'st', text: '← Ves · → Bulwark' },
     { at: [418, 214], side: 'l', y: 410, button: n.view, cls: 'sm', text: 'Skip a lesson' },
     { at: [570, 118], side: 'r', y: 70, button: n.rt, cls: 'sh', text: 'Heavy (hold to charge)' },
     { at: [578, 152], side: 'r', y: 128, button: n.rb, cls: 'sh', text: 'Strike' },
-    { at: top, side: 'r', y: 180, button: n.top, cls: fc.top, text: 'Bulwark: Seismic Hammer' },
+    { at: top, side: 'r', y: 180, button: n.top, cls: fc.top, text: 'Not used yet' },
     { at: right, side: 'r', y: 222, button: n.right, cls: fc.right, text: 'Tag Team takedown' },
     { at: left, side: 'r', y: 264, button: n.left, cls: fc.left, text: 'Quickdraw · hold to fan' },
     { at: bottom, side: 'r', y: 306, button: n.bottom, cls: fc.bottom, text: 'Dodge · confirm' },
@@ -90,7 +90,7 @@ export function keyboardDiagram(): string {
     ['1', 'Ves: Frost Lattice'],
     ['2', 'Bulwark: Seismic Hammer'],
     ['E', 'Tag Team takedown'],
-    ['V (hold)', 'Blade Focus'],
+    ['V (hold)', 'Blade Focus: click to cut, F or R to shoot'],
     ['Tab', 'Skip a lesson'],
     ['Esc', 'Pause'],
   ];
