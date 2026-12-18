@@ -3,9 +3,7 @@ import { Actor } from './actor';
 import { sfx } from './audio';
 import type { Foe } from './foe';
 import type { Game } from './game';
-import { BULWARK_LOOK, VES_LOOK } from './looks';
-
-export type AllyKind = 'ves' | 'bulwark';
+import { CLASSES, type AllyPower, type ClassId } from './classes';
 
 export interface AllyInfo {
   name: string;
@@ -13,18 +11,15 @@ export interface AllyInfo {
   ability: string;
   blurb: string;
   cooldown: number;
+  power: AllyPower;
 }
-
-export const ALLIES: Record<AllyKind, AllyInfo> = {
-  ves: { name: "Ves d'Cannith", role: 'Artificer', ability: 'Frost Lattice', blurb: 'Freezes the target: the next strike SHATTERS for triple damage.', cooldown: 9 },
-  bulwark: { name: 'Bulwark', role: 'Warforged Juggernaut', ability: 'Seismic Hammer', blurb: 'Leaps in and quakes the ground: foes STAGGER, and heavy strikes CRUSH their posture.', cooldown: 11 },
-};
 
 type AllyState = 'move' | 'attack' | 'ability' | 'leap' | 'down' | 'rise' | 'scripted';
 
 /**
- * A squad member. Each fights on their own and has one ability the player calls on.
- * Their abilities prime targets for the hero's cross-class combos (Brittle, Staggered).
+ * A squad member of any class. Each fights on their own (at range or up close, by class) and has
+ * one ability the player calls on. Many prime targets for the hero's cross-class combos
+ * (Brittle, Staggered, Marked); the rest heal or ward the hero.
  */
 export class Ally extends Actor {
   readonly info: AllyInfo;
@@ -39,12 +34,17 @@ export class Ally extends Actor {
   private fired = false;
   private orbit = Math.random() * Math.PI * 2;
 
+  /** Fights at range (bolts) rather than up close (swings). */
+  readonly ranged: boolean;
+
   constructor(
     private game: Game,
-    readonly kind: AllyKind,
+    readonly kind: ClassId,
   ) {
-    super(kind === 'ves' ? VES_LOOK : BULWARK_LOOK, 'hero', kind === 'ves' ? 0.3 : 0.42, kind === 'ves' ? 110 : 220, 100);
-    this.info = ALLIES[kind];
+    const c = CLASSES[kind].ally;
+    super(c.look, 'hero', (c.look.scale ?? 1) > 1.1 ? 0.42 : 0.32, c.hp, 100);
+    this.ranged = c.ranged;
+    this.info = { name: c.name, role: c.title, ability: c.ability.name, blurb: c.ability.text, cooldown: c.ability.cooldown, power: c.ability.id };
   }
 
   get alive(): boolean {
@@ -93,7 +93,7 @@ export class Ally extends Actor {
     for (const f of g.foes) {
       if (!f.alive || f.state === 'spawn') continue;
       // Bulwark protects: favour foes fighting the hero.
-      const k = this.distTo(f) + (this.kind === 'bulwark' && f.target === h ? -2 : 0);
+      const k = this.distTo(f) + (!this.ranged && f.target === h ? -2 : 0);
       if (k < d) {
         d = k;
         best = f;
@@ -109,12 +109,12 @@ export class Ally extends Actor {
     if (!target) return false;
     this.focusFoe = target;
     this.cd = this.info.cooldown;
-    if (this.kind === 'ves') {
+    if (this.info.power !== 'quake') {
       this.yaw = this.yawTo(target);
       this.play('Spellcast_Shoot', { speed: 0.9, fade: 0.05 });
       this.fired = false;
       this.setState('ability');
-      sfx.spell('blue');
+      sfx.spell(this.info.power === 'frost' ? 'blue' : 'green');
     } else {
       this.leapFrom.copy(this.pos);
       const dir = new THREE.Vector3(this.pos.x - target.pos.x, 0, this.pos.z - target.pos.z).normalize();
@@ -141,9 +141,9 @@ export class Ally extends Actor {
         if (!t) {
           // No fight: walk at the hero's flank, a little ahead, clear of the camera behind them.
           const fwd = h.forward();
-          const side = new THREE.Vector3(-fwd.z, 0, fwd.x).multiplyScalar(this.kind === 'ves' ? 1.5 : -1.5);
+          const side = new THREE.Vector3(-fwd.z, 0, fwd.x).multiplyScalar(this.game.allies.indexOf(this) === 0 ? 1.5 : -1.5);
           goal = h.pos.clone().add(side).addScaledVector(fwd, 0.4);
-        } else if (this.kind === 'ves') {
+        } else if (this.ranged) {
           // Keep range: a spot on a circle round the target, off to the side of the hero's line.
           this.orbit += dt * 0.25;
           const base = Math.atan2(h.pos.x - t.pos.x, h.pos.z - t.pos.z) + 1.1 + Math.sin(this.orbit) * 0.5;
@@ -171,12 +171,12 @@ export class Ally extends Actor {
         else if (d > 0.25) this.turnTo(Math.atan2(to.x, to.z), 8, dt);
         // Attack when lined up.
         if (t && this.swingCd <= 0) {
-          if (this.kind === 'ves' && this.distTo(t) < 10) {
+          if (this.ranged && this.distTo(t) < 10) {
             this.play('Ranged_Shoot', { speed: 0.8, fade: 0.05 });
             this.fired = false;
             this.setState('attack');
             this.swingCd = 1.8 + Math.random() * 0.6;
-          } else if (this.kind === 'bulwark' && this.distTo(t) < t.radius + this.radius + 1.1) {
+          } else if (!this.ranged && this.distTo(t) < t.radius + this.radius + 1.1) {
             this.play('2H_Melee_Attack_Slice', { speed: 1.1, fade: 0.06 });
             this.fired = false;
             this.setState('attack');
@@ -189,11 +189,11 @@ export class Ally extends Actor {
         this.vel.multiplyScalar(0.8);
         const t = this.focusFoe;
         if (t?.alive) this.turnTo(this.yawTo(t), 10, dt);
-        const hitAt = this.kind === 'ves' ? 0.22 : 0.62;
+        const hitAt = this.ranged ? 0.22 : 0.62;
         if (!this.fired && this.stateT >= hitAt) {
           this.fired = true;
           if (t?.alive) {
-            if (this.kind === 'ves') {
+            if (this.ranged) {
               g.fireBolt(this, t, 'bolt');
               sfx.bolt();
             } else if (this.distTo(t) < t.radius + this.radius + 1.4) {
@@ -201,7 +201,7 @@ export class Ally extends Actor {
             }
           }
         }
-        if (this.stateT > (this.kind === 'ves' ? 0.7 : 1.3)) this.setState('move');
+        if (this.stateT > (this.ranged ? 0.7 : 1.3)) this.setState('move');
         break;
       }
       case 'ability': {
@@ -210,7 +210,7 @@ export class Ally extends Actor {
         if (t?.alive) this.turnTo(this.yawTo(t), 10, dt);
         if (!this.fired && this.stateT >= 0.3) {
           this.fired = true;
-          if (t?.alive) g.fireBolt(this, t, 'frost');
+          if (t?.alive) g.allyPower(this, t, this.info.power);
         }
         if (this.stateT > 0.8) this.setState('move');
         break;

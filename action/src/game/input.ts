@@ -5,13 +5,14 @@
  */
 import { settings } from './settings';
 
-export type Act = 'light' | 'heavy' | 'guard' | 'dodge' | 'lock' | 'focus' | 'shoot' | 'stance' | 'ally1' | 'ally2' | 'tag' | 'pause' | 'skip';
+export type Act = 'light' | 'heavy' | 'guard' | 'dodge' | 'lock' | 'focus' | 'shoot' | 'stance' | 'power' | 'ally1' | 'ally2' | 'tag' | 'pause' | 'skip';
 
 const KEYS: Record<string, Act> = {
   Space: 'dodge',
   KeyF: 'heavy',
   KeyR: 'shoot',
   KeyC: 'stance',
+  KeyG: 'power',
   KeyQ: 'lock',
   KeyV: 'focus',
   Digit1: 'ally1',
@@ -29,6 +30,7 @@ const PAD: Record<number, Act> = {
   1: 'tag', // B
   2: 'shoot', // X: the quickdraw
   3: 'stance', // Y: next stance
+  12: 'power', // D-pad up: class power
   14: 'ally1', // D-pad left: Ves
   15: 'ally2', // D-pad right: Bulwark
   4: 'guard', // LB

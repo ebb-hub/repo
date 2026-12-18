@@ -7,7 +7,7 @@ import type { Game } from './game';
  * The training yard: one lesson at a time against House Cannith sparring constructs.
  * Each lesson sets the stage, shows what to press, and moves on when the player has done it.
  */
-export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits' | 'shots' | 'snap' | 'fan' | 'iai' | 'perfect' | 'counter' | 'chain3' | 'takedown' | 'stance';
+export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits' | 'shots' | 'snap' | 'fan' | 'iai' | 'perfect' | 'counter' | 'chain3' | 'takedown' | 'stance' | 'power';
 
 interface Lesson {
   title: string;
@@ -154,7 +154,7 @@ export class Tutorial {
   turned = 0;
   private lastPos = new THREE.Vector3();
   private lastYaw = 0;
-  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0, perfect: 0, counter: 0, chain3: 0, takedown: 0, stance: 0 };
+  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0, perfect: 0, counter: 0, chain3: 0, takedown: 0, stance: 0, power: 0 };
   private doneT = 0;
   finished = false;
 

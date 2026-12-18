@@ -5,8 +5,9 @@ import type { Game } from './game';
 import { RONIN_LOOK } from './looks';
 import { dressRonin, holsterGun, MUZZLE, type Outfit } from './outfit';
 import { reach, type Arm } from '../../../src/three/holds';
-import { GUN, HERO_DASH_STRIKE, HERO_HEAVY, HERO_IAI, HERO_LIGHT, HERO_RIPOSTE, RALLY_TIME, STANCES, TAKEDOWN_COMBO, rechargeChambers, stanced, type AttackDef, type Stance } from './rules';
+import { GUN, HERO_DASH_STRIKE, PERFECT_DODGE_WINDOW, HERO_HEAVY, HERO_IAI, HERO_LIGHT, HERO_RIPOSTE, RALLY_TIME, STANCES, TAKEDOWN_COMBO, rechargeChambers, stanced, type AttackDef, type Stance } from './rules';
 import type { Foe } from './foe';
+import { buildMods, CLASSES, DEFAULT_BUILD, type Build, type Mods } from './classes';
 import { Trail } from './fx';
 
 export type HeroState = 'free' | 'attack' | 'charge' | 'dodge' | 'shoot' | 'hurt' | 'guardbroken' | 'recoil' | 'scripted' | 'down';
@@ -43,6 +44,18 @@ export class Hero extends Actor {
   focus = 30;
   /** Which of the three stances the blade is in (Mirror to start: the parrying stance). */
   stanceIx = 1;
+  /** The class build, and the numbers its traits change. */
+  build: Build = DEFAULT_BUILD;
+  mods: Required<Mods> = buildMods(DEFAULT_BUILD);
+  /** Class power effects running now. */
+  rageT = 0;
+  surgeT = 0;
+  patienceT = 0;
+  smite = false;
+  sneak = 0;
+  infuse = 0;
+  /** Blows a squad mate's ward will soak. */
+  ward = 0;
   /** A perfect parry's counter-cut, waiting for the hero to be free to throw it. */
   private counterOn: Foe | null = null;
   private counterT = 0;
@@ -79,6 +92,18 @@ export class Hero extends Actor {
     const b = (n: string) => this.fig.body.getObjectByName(n)!;
     this.armL = { upper: b('upperarm_l'), lower: b('lowerarm_l'), hand: b('hand_l'), side: -1 };
     this.trail.setColor(this.stance.color);
+  }
+
+  /** Takes on a class build: its traits change health and the numbers the fight reads. */
+  setBuild(b: Build): void {
+    this.build = b;
+    this.mods = buildMods(b);
+    this.maxHp = 100 + this.mods.hp;
+    this.hp = this.maxHp;
+  }
+
+  get power(): (typeof CLASSES)[keyof typeof CLASSES]['power'] {
+    return CLASSES[this.build.main].power;
   }
 
   get stance(): Stance {
@@ -132,8 +157,11 @@ export class Hero extends Actor {
     return this.state === 'attack' && !!this.attack && this.attackT > this.attack.windup + this.attack.active;
   }
 
+  /** How far into a dodge he is, as the rules read it: a monk's wider perfect window counts as early. */
   get dodgeAge(): number | null {
-    return this.state === 'dodge' ? this.dodgeT : null;
+    if (this.state !== 'dodge') return null;
+    const t = this.dodgeT;
+    return t <= PERFECT_DODGE_WINDOW + this.mods.perfectDodge ? Math.min(t, PERFECT_DODGE_WINDOW) : t;
   }
 
   get moving(): number {
@@ -230,7 +258,12 @@ export class Hero extends Actor {
     if (this.postureHold > 0) this.postureHold -= dt;
     else this.posture = Math.max(0, this.posture - dt * (this.guarding ? 18 : 12) * (0.4 + 0.6 * this.hp / this.maxHp));
 
-    if (this.state !== 'shoot') ({ chambers: this.chambers, timer: this.rechargeT } = rechargeChambers(this.chambers, this.rechargeT, dt));
+    if (this.state !== 'shoot') ({ chambers: this.chambers, timer: this.rechargeT } = rechargeChambers(this.chambers, this.rechargeT, dt * this.mods.recharge));
+    // Class effects tick down; a druid's vigour knits wounds.
+    this.rageT -= dt;
+    this.surgeT -= dt;
+    this.patienceT -= dt;
+    if (this.mods.regen && this.state !== 'down' && this.hp > 0) this.hp = Math.min(this.maxHp, this.hp + this.mods.regen * dt);
     // Anything that needs the blade draws it: swings, charges, executions and set pieces.
     if (this.outfit.sheathed && (this.state === 'attack' || this.state === 'charge' || this.state === 'scripted')) this.drawBlade();
 
@@ -371,7 +404,7 @@ export class Hero extends Actor {
       case 'dodge': {
         this.dodgeT += dt;
         const k = Math.max(0, 1 - this.dodgeT / DODGE_TIME);
-        const sp = (DODGE_DIST / DODGE_TIME) * 2 * k;
+        const sp = ((DODGE_DIST * this.mods.dodge) / DODGE_TIME) * 2 * k;
         this.vel.x = this.dodgeDir.x * sp;
         this.vel.z = this.dodgeDir.z * sp;
         if (this.ghostsLeft > 0 && this.dodgeT > (3 - this.ghostsLeft) * 0.06) {

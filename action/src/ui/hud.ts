@@ -3,6 +3,7 @@ import type { Actor } from '../game/actor';
 import type { Foe } from '../game/foe';
 import type { Game, Stats } from '../game/game';
 import { lessonText, type Tutorial } from '../game/tutorial';
+import { buildName } from '../game/classes';
 import { STANCES, TAKEDOWN_COMBO, comboRank } from '../game/rules';
 import { key, lookName, moveName } from './prompts';
 
@@ -38,6 +39,7 @@ export class Hud {
   private postureFill: HTMLElement;
   private stanceEls: HTMLElement[] = [];
   private stanceKey: HTMLElement;
+  private buildEl: HTMLElement;
   private takedownEl = h('div', 'takedown hidden');
   private squad: HTMLElement;
   private comboEl: HTMLElement;
@@ -68,7 +70,7 @@ export class Hud {
 
     const hero = h('div', 'hero-panel');
     hero.innerHTML = `
-      <div class="hero-name"><span class="diamond"></span>THE RONIN OF SHARN</div>
+      <div class="hero-name"><span class="diamond"></span>THE RONIN OF SHARN <span class="build"></span></div>
       <div class="bar hp"><div class="rally"></div><div class="fill"></div><span class="txt"></span></div>
       <div class="bar focus"><div class="fill"></div><div class="marks"></div></div>
       <div class="chambers">${'<i></i>'.repeat(6)}<span class="gun-key"></span></div>
@@ -83,6 +85,7 @@ export class Hud {
     this.focusMarks = hero.querySelector('.focus .marks')!;
     this.stanceEls = [...hero.querySelectorAll<HTMLElement>('.stances .st')];
     this.stanceKey = hero.querySelector('.stance-key')!;
+    this.buildEl = hero.querySelector('.build')!;
 
     this.postureWrap = h('div', 'posture');
     this.postureFill = h('div', 'fill');
@@ -132,6 +135,11 @@ export class Hud {
     this.bannerEl.className = 'banner';
     void this.bannerEl.offsetWidth;
     this.bannerEl.className = 'banner show';
+  }
+
+  /** The squad or the hero's class changed: redraw the cards on the next frame. */
+  squadChanged(): void {
+    this.lastDevice = '';
   }
 
   bossBar(f: Foe | null): void {
@@ -219,6 +227,7 @@ export class Hud {
     if (dev !== this.lastDevice) {
       this.lastDevice = dev;
       this.drawLesson(g);
+      this.buildEl.textContent = `· ${buildName(hero.build).toUpperCase()}`;
       this.squad.innerHTML = g.allies
         .map(
           (a, i) => `<div class="mate ${a.kind}">
@@ -227,7 +236,7 @@ export class Hud {
             <div class="ability">${key(i === 0 ? 'ally1' : 'ally2', dev)}<span class="ab-name">${a.info.ability}</span><span class="cd"></span></div>
           </div>`,
         )
-        .join('') + `<div class="mate tag">${key('tag', dev)}<span class="ab-name">Tag Team</span><span class="cost">35</span>  ${key('focus', dev)}<span class="ab-name">Blade Focus</span><span class="cost">40</span></div>`;
+        .join('') + `<div class="mate power">${key('power', dev)}<span class="ab-name">${hero.power.name}</span><span class="cost">${hero.power.cost}</span></div><div class="mate tag">${key('tag', dev)}<span class="ab-name">Tag Team</span><span class="cost">35</span>  ${key('focus', dev)}<span class="ab-name">Blade Focus</span><span class="cost">40</span></div>`;
       this.hint.innerHTML = `${key('light', dev)} strike · ${key('heavy', dev)} hold for heavy · ${key('guard', dev)} guard, tap as the diamond flashes to parry · ${key('stance', dev)} stance · ${key('dodge', dev)} dodge · ${key('shoot', dev)} quickdraw · ${key('lock', dev)} lock on`;
     }
     g.allies.forEach((a, i) => {
@@ -239,7 +248,8 @@ export class Hud {
       card.classList.toggle('ready', !a.downed && a.cd <= 0);
       card.classList.toggle('downed', a.downed);
     });
-    const tagCard = this.squad.children[2] as HTMLElement | undefined;
+    (this.squad.children[2] as HTMLElement | undefined)?.classList.toggle('ready', hero.focus >= hero.power.cost);
+    const tagCard = this.squad.children[3] as HTMLElement | undefined;
     tagCard?.classList.toggle('ready', hero.focus >= 35);
 
     // Combo counter, which glows when it holds a Takedown.

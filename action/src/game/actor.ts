@@ -27,6 +27,8 @@ export class Actor {
   brittle = 0;
   /** Bulwark's quake: can't act, takes more posture. */
   staggered = 0;
+  /** A hunter's mark or a mocking verse: takes more from everything. */
+  marked = 0;
   dead = false;
   /** Set once the body has been cut apart or dissolved and should leave the scene. */
   gone = false;
@@ -153,6 +155,7 @@ export class Actor {
     this.root.rotation.y = this.yaw;
     if (this.brittle > 0) this.brittle -= dt;
     if (this.staggered > 0) this.staggered -= dt;
+    if (this.marked > 0) this.marked -= dt;
     // Hit flash first; otherwise a cold blue sheen while brittle.
     const flashing = this.flashT > 0;
     if (flashing) this.flashT -= dt;
@@ -163,6 +166,9 @@ export class Actor {
       } else if (this.brittle > 0) {
         m.emissive.setRGB(0.25, 0.55, 0.9);
         m.emissiveIntensity = 0.45;
+      } else if (this.marked > 0) {
+        m.emissive.setRGB(0.9, 0.2, 0.25);
+        m.emissiveIntensity = 0.3;
       } else {
         m.emissive.copy(m.userData.baseEmissive as THREE.Color);
         m.emissiveIntensity = m.userData.baseIntensity as number;

@@ -22,9 +22,38 @@ It's built for a controller. Xbox (XInput) and PlayStation (DualShock / DualSens
 button: menus, the controller diagram and every on-screen prompt switch to that pad's buttons (Settings can force Xbox or
 PlayStation pictures). Pads rumble on hits and deflects. With keyboard and mouse, click the window to capture the mouse.
 
-The main menu leads to the **Training Yard** (lessons against House Cannith sparring constructs, one move at a time) or
-**The Cogsworth Terrace** (the fight). A controller diagram is shown before either starts and is also under Controls.
+The main menu has **New Game**, **Load**, the **Training Yard** (lessons against House Cannith sparring constructs,
+one move at a time), Controls, Settings and **Exit**. A controller diagram is shown before every fight.
 Settings has camera speed, invert Y, rumble and button pictures, kept between visits.
+
+**New Game** picks your build: a main class, an optional multiclass dip, and a class for each of your two squad
+mates. Every new wave is a checkpoint that saves itself, and the pause menu can **save**, restart the wave, or
+**leave the fight**. **Load** resumes from the start of the saved wave.
+
+## Classes
+
+The Ronin always fights with his katana and revolver. All twelve Player's Handbook classes and Eberron's artificer
+are in (`src/game/classes.ts`). Your **main class** gives a **class power** (d-pad up, G; costs Focus) and a
+**trait**; a **multiclass dip** adds a second trait. A squad mate's class sets who they are, how they fight (at range
+or up close) and the ability you call with the d-pad.
+
+| Class | Your power | Trait | As a squad mate |
+| --- | --- | --- | --- |
+| Artificer | Infuse Rounds: reload, next shots freeze | Chambers recharge faster | Ves: Frost Lattice (Brittle) |
+| Barbarian | Rage: hit harder, take half | +25 health | Grukk: Earthsplitter (Stagger) |
+| Bard | Cutting Words: stagger foes nearby | Combo lasts longer | Lirien: Mocking Verse (Marked) |
+| Cleric | Healing Word: heal you and the squad | Rally heals more | Mother Ilsa: Flame of Mercy (heal) |
+| Druid | Thorn Snare: root foes nearby | Slow regeneration | Thessa: Grasping Vines (Stagger) |
+| Fighter | Action Surge: everything faster | +15% damage | Bulwark: Seismic Hammer (Stagger) |
+| Monk | Patient Defence: every parry perfect | Longer dodges, wider perfect dodge | Kaito: Stunning Strike (Stagger) |
+| Paladin | Divine Smite: next heavy burns for triple | Cheaper blocks | Sir Aldren: Aura of Warding (ward) |
+| Ranger | Hunter's Mark | Stronger shots | Wren: Hunter's Mark (Marked) |
+| Rogue | Sneak Attack: next 3 hits critical | Stronger ripostes and counters | Vex: Smoke Bomb (Stagger) |
+| Sorcerer | Chaos Bolt: two freezing bolts | Focus fills faster | Kael: Chaos Bolt (posture blast) |
+| Warlock | Eldritch Blast: three force bolts | Kills heal | Mordren: Eldritch Blast (posture blast) |
+| Wizard | Slow: time crawls for 4 seconds | Blade Focus drains slower | Mira: Cone of Cold (Brittle) |
+
+**Marked** foes take 50% more from everything. The Training Yard always uses Ves and Bulwark.
 
 ## Controls
 
@@ -39,8 +68,8 @@ Settings has camera speed, invert Y, rumble and button pictures, kept between vi
 | Dodge | A | ✕ | Space |
 | Lock on (flick to switch) | R3 | R3 | Q or middle click |
 | Quickdraw (hold to fan) | X | □ | R |
-| Ves: Frost Lattice | D-pad left | D-pad left | 1 |
-| Bulwark: Seismic Hammer | D-pad right | D-pad right | 2 |
+| Class power | D-pad up | D-pad up | G |
+| Squad mate abilities | D-pad left / right | D-pad left / right | 1 / 2 |
 | Tag Team takedown | B | ○ | E |
 | Blade Focus (hold): cut / shoot | LT, then RB / RT | L2, then R1 / R2 | V, then click / F or R |
 | Skip a lesson | View | Share | Tab |
@@ -101,6 +130,8 @@ All the tuning numbers (windows, damage, posture, the enemy attack tables, waves
 | `src/game/rules.ts` | Combat rules and tables (pure, unit tested) |
 | `src/game/game.ts` | The fight: hit resolution, time effects, executions, Blade Focus, tag team, waves |
 | `src/game/hero.ts` | The player character's state machine, draw cut and quickdraw |
+| `src/game/classes.ts` | The thirteen classes: powers, traits and squad mates |
+| `src/game/save.ts` | The save slot |
 | `src/game/outfit.ts` | The Ronin's hat, face guard, duster, scabbard and revolver, built in code; the duster tails bend each frame |
 | `viewer.html`, `src/viewer.ts` | A turntable for checking the hero model (`npm run dev`, then open `/viewer.html`) |
 | `src/game/foe.ts` | Enemy AI with attack tokens, guards, telegraphs, posture breaks |

@@ -78,8 +78,8 @@ canvas#view.focus { filter: saturate(0.35) contrast(1.2) sepia(0.3) brightness(1
 .cd { margin-left: auto; font: 700 11px var(--body); color: #789; }
 .mate.ready .cd { color: var(--teal-hi); }
 .mate.downed { opacity: 0.45; }
-.mate.tag { font-size: 12px; display: flex; align-items: center; opacity: 0.55; border-left-color: #445; }
-.mate.tag.ready { opacity: 1; border-left-color: var(--gold); }
+.mate.tag, .mate.power { font-size: 12px; display: flex; align-items: center; opacity: 0.55; border-left-color: #445; }
+.mate.tag.ready, .mate.power.ready { opacity: 1; border-left-color: var(--gold); }
 .cost { color: var(--gold); font-weight: 700; margin-right: 10px; font-size: 11px; }
 
 /* ---------- combo ---------- */
@@ -256,3 +256,16 @@ table.controls td:last-child, table.stats td:last-child { text-align: right; col
 .combo .takedown { margin-top: 6px; font: 13px var(--display); letter-spacing: 0.2em; color: var(--gold); text-shadow: 0 0 10px var(--amber); animation: pulse 0.5s infinite alternate; }
 .combo .takedown.hidden { display: none; }
 .combo.ready .num { color: var(--gold); text-shadow: 0 0 18px var(--amber), 0 0 34px var(--gold); }
+
+.hero-name .build { font-size: 0.7em; letter-spacing: 0.15em; color: #b8a47a; margin-left: 6px; }
+.mate.power .cost, .mate.tag .cost { margin-left: 4px; }
+
+/* New game: class cards */
+.cgrid { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; text-align: left; margin: 6px 0 10px; }
+.ccard { border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-top: 3px solid var(--c); background: rgba(10, 16, 22, 0.75); padding: 10px 14px; font: 13px/1.45 var(--body); color: #d8cdb4; }
+.ccard .crole { font-size: 10px; letter-spacing: 0.25em; text-transform: uppercase; color: #8a7a5a; }
+.ccard .cname { font: 22px var(--display); color: var(--c); margin: 2px 0 6px; }
+.ccard p { margin: 4px 0; }
+.ccard b { color: #f2e6c8; }
+.ccard .cblurb { color: #b8ab8e; font-style: italic; }
+.ccard .cdip { color: #9fd8c8; }
