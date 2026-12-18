@@ -131,6 +131,8 @@ export const HERO_LIGHT: AttackDef[] = [
 ];
 export const HERO_HEAVY = A({ id: 'heavy', clip: '2H_Melee_Attack_Slice', speed: 1.5, windup: 0.18, active: 0.14, recover: 0.42, damage: 22, posture: 30, range: 1.5, arc: 1.2, lunge: 0.6, knockback: 2.8, heavy: true });
 export const HERO_RIPOSTE = A({ id: 'riposte', clip: '1H_Melee_Attack_Stab', speed: 1.4, windup: 0.12, active: 0.1, recover: 0.25, damage: 14, posture: 30, range: 1.5, arc: 1.0, lunge: 0.8 });
+/** The draw cut: the blade leaves the scabbard already cutting. Fast, wide, and hard on posture. */
+export const HERO_IAI = A({ id: 'iai', clip: '2H_Melee_Attack_Slice', speed: 2.2, windup: 0.11, active: 0.12, recover: 0.3, damage: 15, posture: 18, range: 1.6, arc: 1.6, lunge: 0.9 });
 export const HERO_DASH_STRIKE = A({ id: 'dash', clip: '1H_Melee_Attack_Chop', speed: 1.3, windup: 0.1, active: 0.12, recover: 0.3, damage: 11, posture: 12, range: 1.4, arc: 1.2, lunge: 1.2 });
 
 export type EnemyKind = 'legionnaire' | 'revenant' | 'arcanist' | 'boneknight' | 'construct';
@@ -243,3 +245,80 @@ export const WAVES: Wave[] = [
   { title: 'III · The Dead of Karrnath', subtitle: 'Revenants that do not flinch', spawn: ['revenant', 'legionnaire', 'revenant', 'arcanist', 'legionnaire'] },
   { title: 'IV · Varrus', subtitle: 'A Bone Knight of the Emerald Claw', spawn: ['boneknight'] },
 ];
+
+// ------------------------------------------------------------ the quickdraw
+
+/**
+ * The Ronin's revolver. Six dragonshard chambers that recharge on their own while the gun is
+ * holstered, and one at once on every perfect deflect, so the sword feeds the gun.
+ */
+export const GUN = {
+  chambers: 6,
+  /** Seconds to recharge one chamber while the gun is holstered. */
+  recharge: 1.5,
+  /** Seconds from the press to the first shot: hand off the hilt, gun out of the holster. */
+  draw: 0.09,
+  /** Seconds between shots while fanning the hammer (fire held). */
+  fanGap: 0.11,
+  /** Seconds the arm stays up after the last shot, then the time to holster. */
+  hold: 0.22,
+  holster: 0.14,
+  range: 16,
+  damage: 7,
+  posture: 9,
+};
+
+export type ShotKind = 'snap' | 'deadcalm' | 'plain';
+
+export interface ShotTarget {
+  /** In the windup of an attack (not yet striking). */
+  windingUp: boolean;
+  perilous: boolean;
+  boss: boolean;
+}
+
+export interface ShotResult {
+  kind: ShotKind;
+  damage: number;
+  posture: number;
+  /** The shot stops the attack being wound up. */
+  interrupts: boolean;
+}
+
+/**
+ * What one revolver shot does. A shot into the windup of a perilous attack is a Snap Shot: it
+ * stops the attack cold and staggers the attacker's posture, so a perilous attack has two answers,
+ * dodge or draw. Shots fired in the slow time after a perfect dodge or deflect are Dead Calm shots,
+ * which hit far harder. Fanned shots after the first do less.
+ */
+export function resolveShot(t: ShotTarget, deadCalm: boolean, fanned: boolean): ShotResult {
+  let damage = GUN.damage * (fanned ? 0.65 : 1);
+  let posture = GUN.posture * (fanned ? 0.6 : 1);
+  let kind: ShotKind = 'plain';
+  let interrupts = false;
+  if (t.windingUp && t.perilous) {
+    kind = 'snap';
+    interrupts = true;
+    posture += t.boss ? 30 : 45;
+  } else if (t.windingUp) {
+    posture *= 1.5;
+  }
+  if (deadCalm) {
+    if (kind === 'plain') kind = 'deadcalm';
+    damage *= 2.5;
+    posture *= 1.8;
+  }
+  return { kind, damage, posture, interrupts };
+}
+
+/** Chambers after `dt` seconds holstered, with the recharge timer carried over. */
+export function rechargeChambers(chambers: number, timer: number, dt: number): { chambers: number; timer: number } {
+  if (chambers >= GUN.chambers) return { chambers: GUN.chambers, timer: 0 };
+  let t = timer + dt;
+  let c = chambers;
+  while (t >= GUN.recharge && c < GUN.chambers) {
+    t -= GUN.recharge;
+    c++;
+  }
+  return { chambers: c, timer: c >= GUN.chambers ? 0 : t };
+}

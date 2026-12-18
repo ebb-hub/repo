@@ -12,7 +12,7 @@ import { Hero } from './hero';
 import { Input } from './input';
 import { ICHOR } from './looks';
 import {
-  COMBO_TIMEOUT, MAX_TOLL, WAVES, comboRank, crossCombo, rallyGain, resolveDefence, tollModifiers, type AttackDef,
+  COMBO_TIMEOUT, GUN, MAX_TOLL, WAVES, comboRank, crossCombo, rallyGain, resolveDefence, resolveShot, tollModifiers, type AttackDef,
 } from './rules';
 import type { Hud } from '../ui/hud';
 import { settings } from './settings';
@@ -87,7 +87,7 @@ export class Game {
   mode: 'campaign' | 'tutorial' = 'campaign';
   tutorial: Tutorial | null = null;
   /** Running totals of notable moves, which the tutorial watches. */
-  readonly events: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0 };
+  readonly events: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0 };
   onPause: (paused: boolean) => void = () => undefined;
   onEnd: (result: 'won' | 'lost' | 'trained') => void = () => undefined;
   private menuT = 0;
@@ -247,6 +247,7 @@ export class Game {
     const combo = crossCombo(f, !!a.heavy);
     this.events.hits++;
     if (a.id === 'l4') this.events.chain4++;
+    if (a.id === 'iai') this.events.iai++;
     if (a.id === 'heavy' && mul > 1.4) this.events.heavyFull++;
     if (combo) this.events[combo]++;
     let dmg = a.damage * mul * toll.damage;
@@ -374,6 +375,7 @@ export class Game {
         h.posture += posture * 0.15;
         h.postureHold = 0.4;
         h.riposte = 0.8;
+        h.reloadOne();
         this.fx.sparks(contact, 0xffe8a0, 70, 6.5, { gravity: 6 });
         this.fx.sparks(contact, 0xffffff, 20, 3, { gravity: 0, life: 0.15 });
         this.fx.ring(contact, 0xffe0a0, 1.1, 0.25, camDir);
@@ -543,6 +545,94 @@ export class Game {
       });
       return false;
     });
+  }
+
+  // ------------------------------------------------------------ the quickdraw
+
+  /**
+   * Who the next revolver shot goes to: a foe winding up a perilous attack first (a Snap Shot is
+   * waiting), then the lock target, then whoever is closest in front. Fanned shots walk along the
+   * line of foes in front so a fan spreads across a group.
+   */
+  shotTarget(shotIndex: number): Foe | null {
+    const h = this.hero;
+    const fwd = h.lock?.alive ? null : this.cam.basis().fwd;
+    const cands = this.foes.filter((f) => {
+      if (!f.alive || f.state === 'spawn' || h.distTo(f) > GUN.range) return false;
+      if (f === h.lock) return true;
+      const to = new THREE.Vector3(f.pos.x - h.pos.x, 0, f.pos.z - h.pos.z).normalize();
+      const dir = fwd ?? h.forward();
+      return to.dot(dir) > Math.cos(1.05) || h.distTo(f) < 2;
+    });
+    if (!cands.length) return null;
+    const peril = cands.find((f) => f.windingUp && f.attack?.perilous);
+    if (peril) return peril;
+    if (h.lock?.alive && cands.includes(h.lock) && shotIndex === 0) return h.lock;
+    cands.sort((a, b) => h.distTo(a) - h.distTo(b));
+    return cands[shotIndex % Math.min(3, cands.length)];
+  }
+
+  /** One revolver shot from the hero's muzzle: shoots down a grave-bolt in the way, else hits the target. */
+  heroShot(h: Hero, target: Foe | null, fanned: boolean): void {
+    const from = h.muzzle();
+    const deadCalm = this.slowT > 0 || h.riposte > 0;
+    this.events.shots++;
+    if (fanned) this.events.fan++;
+    sfx.gunshot(deadCalm);
+    this.cam.shake(deadCalm ? 0.3 : 0.14);
+    this.cam.fovKick = -1;
+    this.input.rumble(0.55, 0.25, 70);
+    this.freeze(0.02);
+
+    // A bolt flying at the hero is shot out of the air first.
+    const bolt = this.projectiles.find((p) => p.team === 'foe' && p.life > 0 && p.mesh.position.distanceTo(h.chest()) < 8 && p.mesh.position.distanceTo(h.chest()) > 0.5);
+    let to: THREE.Vector3;
+    if (bolt) {
+      to = bolt.mesh.position.clone();
+      bolt.life = 0;
+      this.fx.sparks(to, 0x3ee08f, 40, 4, { gravity: 2 });
+      this.fx.sparks(to, 0xffd27a, 16, 3, { gravity: 0, life: 0.2 });
+      this.hud.popup('SHOT DOWN', 'good');
+      this.addFocus(6);
+    } else if (target) {
+      to = target.chest();
+      const r = resolveShot({ windingUp: target.windingUp, perilous: !!target.attack?.perilous, boss: !!target.def.boss }, deadCalm, fanned);
+      const away = new THREE.Vector3(target.pos.x - h.pos.x, 0, target.pos.z - h.pos.z).normalize();
+      const camDir = this.cam.cam.position.clone().sub(to);
+      target.hp -= r.damage;
+      target.posture += r.posture;
+      target.postureHold = 1.2;
+      target.flash(0xffffff, 0.06);
+      this.fx.sparks(to, ICHOR[target.kind], deadCalm ? 40 : 18, 3.5, { dir: away.clone().setY(0.3), spread: 0.6, gravity: 8 });
+      this.bumpCombo();
+      this.addFocus(2);
+      if (r.interrupts) {
+        this.events.snap++;
+        this.stats.combos++;
+        target.interrupt(away.clone().multiplyScalar(1.5));
+        sfx.clang(true);
+        this.fx.ring(to, 0xffd27a, 1.4, 0.35, camDir);
+        this.fx.ring(to, 0xff3030, 0.8, 0.25, camDir);
+        this.hud.popup('SNAP SHOT', 'combo', target);
+        this.slow(0.45, 0.3);
+        this.addFocus(10);
+      } else if (r.kind === 'deadcalm') {
+        this.fx.ring(to, 0xffd27a, 0.9, 0.25, camDir);
+        this.hud.popup('DEAD CALM', 'good', target);
+      }
+      if (target.hp <= 0) this.killFoe(target, away);
+      else if (target.posture >= target.postureMax) this.breakFoe(target);
+      else if (!r.interrupts && !target.def.boss && target.state === 'stalk') target.flinch(away.clone().multiplyScalar(0.6));
+    } else {
+      to = from.clone().addScaledVector(h.forward(), 12).setY(from.y);
+    }
+    // Muzzle flash and a tracer to the mark.
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    this.fx.sparks(from, 0xffe0a0, 12, 2.5, { dir: dir.clone().normalize(), spread: 0.35, gravity: 0, life: 0.1 });
+    this.fx.ring(from, 0xffb050, 0.05, 0.06, dir.clone().normalize());
+    const mid = from.clone().lerp(to, 0.5);
+    this.fx.streak(mid, dir, this.cam.cam.position.clone().sub(mid), deadCalm ? 0xffd27a : 0xffc070, len);
   }
 
   allyHit(a: Ally, f: Foe, dmg: number, posture: number, stagger: boolean): void {

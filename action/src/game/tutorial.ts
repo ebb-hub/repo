@@ -7,7 +7,7 @@ import type { Game } from './game';
  * The training yard: one lesson at a time against House Cannith sparring constructs.
  * Each lesson sets the stage, shows what to press, and moves on when the player has done it.
  */
-export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits';
+export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits' | 'shots' | 'snap' | 'fan' | 'iai';
 
 interface Lesson {
   title: string;
@@ -35,6 +35,15 @@ const LESSONS: Lesson[] = [
     done: (t) => !!t.game.hero.lock,
   },
   {
+    title: 'Draw cut',
+    text: 'Your katana rides in its scabbard while you run. Strike with {light} from the sheath for a fast, wide Draw Cut.',
+    setup: (t) => {
+      t.ensure(1, 'passive');
+      t.game.hero.sheatheNow();
+    },
+    done: (t) => t.since('iai') >= 1,
+  },
+  {
     title: 'The four-strike string',
     text: 'Press {light} four times in rhythm. The fourth strike spins and hits everything round you.',
     setup: (t) => t.ensure(1, 'passive'),
@@ -57,6 +66,21 @@ const LESSONS: Lesson[] = [
     text: 'A red ! means you can\'t block it. Dodge with {dodge} as it swings, and keep moving.',
     setup: (t) => t.ensure(1, 'peril', true),
     done: (t) => t.since('dodgePeril') >= 1,
+  },
+  {
+    title: 'Quickdraw',
+    text: 'Tap {shoot} to quickdraw your revolver. Hold it to fan the hammer. Six chambers refill while it is holstered, and every deflect loads one.',
+    setup: (t) => t.ensure(1, 'passive'),
+    done: (t) => t.since('shots') >= 3,
+  },
+  {
+    title: 'Snap Shot',
+    text: 'The other answer to a red !: shoot while the foe winds up. A Snap Shot stops the attack cold and staggers it.',
+    setup: (t) => {
+      t.ensure(1, 'peril', true);
+      t.game.hero.chambers = 6;
+    },
+    done: (t) => t.since('snap') >= 1,
   },
   {
     title: 'Break and execute',
@@ -109,7 +133,7 @@ export class Tutorial {
   turned = 0;
   private lastPos = new THREE.Vector3();
   private lastYaw = 0;
-  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0 };
+  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0 };
   private doneT = 0;
   finished = false;
 

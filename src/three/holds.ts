@@ -110,7 +110,7 @@ const SWING = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI 
 /** The draw hand on a bow, near the cheek. */
 const DRAW: V = [0.05, 0.14, 0.12];
 
-interface Arm {
+export interface Arm {
   upper: THREE.Object3D;
   lower: THREE.Object3D;
   hand: THREE.Object3D;
@@ -146,7 +146,7 @@ function rotateWorld(bone: THREE.Object3D, q: THREE.Quaternion, w: number): void
 }
 
 /** Two-bone IK: swings the upper arm and forearm so the wrist reaches `target`, elbow toward `pole`. */
-function reach(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, w: number): void {
+export function reach(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, w: number): void {
   const S = arm.upper.getWorldPosition(new THREE.Vector3());
   const E = arm.lower.getWorldPosition(new THREE.Vector3());
   const W = arm.hand.getWorldPosition(new THREE.Vector3());
@@ -168,13 +168,25 @@ function reach(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, w: number):
   rotateWorld(arm.lower, tq.setFromUnitVectors(W2.sub(E2).normalize(), target.clone().sub(E2).normalize()).clone(), w);
 }
 
+/** A figure's own take on a hold (see `Look.holds`). */
+export interface HoldCustom {
+  idle?: { at: V; dir: V; up: V };
+  off?: V;
+}
+
 export interface Holds {
   /** Call after every mixer update. `clip` is the clip playing now. */
   apply(clip: string, dt: number): void;
 }
 
 /** Sets up the holds for a figure's props. Returns null when nothing needs holding. */
-export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3D>, props: { id: PropId; obj: THREE.Object3D }[]): Holds | null {
+export function makeHolds(
+  body: THREE.Object3D,
+  bones: Map<string, THREE.Object3D>,
+  props: { id: PropId; obj: THREE.Object3D }[],
+  /** Per-figure changes to a weapon's hold: its resting pose, and where the second hand grips it. */
+  custom?: Partial<Record<PropId, HoldCustom>>,
+): Holds | null {
   const arm = (s: 'r' | 'l'): Arm | null => {
     const upper = bones.get(`upperarm_${s}`), lower = bones.get(`lowerarm_${s}`), hand = bones.get(`hand_${s}`);
     return upper && lower && hand ? { upper, lower, hand, side: s === 'r' ? 1 : -1 } : null;
@@ -189,7 +201,7 @@ export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3
   for (const { id, obj } of props) {
     const main = HOLDS[id];
     const off = OFFHAND[id];
-    if (main) held.push({ hold: { ...main, hand: 'r' }, obj, rel: null, local: basis(main.axis, main.side, new THREE.Matrix4()) });
+    if (main) held.push({ hold: { ...main, idle: custom?.[id]?.idle ?? main.idle, off: custom?.[id]?.off ?? main.off, hand: 'r' }, obj, rel: null, local: basis(main.axis, main.side, new THREE.Matrix4()) });
     else if (off) held.push({ hold: { ...off, hand: 'l' }, obj, rel: null, local: basis(off.axis, off.side, new THREE.Matrix4()) });
     if (CARRY[id]) carry = CARRY[id]!;
   }
@@ -258,7 +270,8 @@ export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3
           if (!busy.has(other.side === 1 ? 'r' : 'l')) {
             const grip = h.obj.localToWorld(new THREE.Vector3(...h.hold.off));
             const pole = other.upper.getWorldPosition(new THREE.Vector3()).add(toWorld([0.6 * other.side, -0.6, -0.4], v2));
-            reach(other, grip.sub(palm(other, new THREE.Vector3())), pole, 1);
+            // Twice: the palm sits off the wrist, and that offset turns as the arm moves.
+            for (let i = 0; i < 2; i++) reach(other, grip.clone().sub(palm(other, new THREE.Vector3())), pole, 1);
           }
         }
         // A drawn bow: the free hand pulls the string to the cheek.

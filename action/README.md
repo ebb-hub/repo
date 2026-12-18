@@ -4,7 +4,10 @@ An over-the-shoulder action game with a squad, set on an Art Deco rooftop in Sha
 It lives beside the tactics game in this repository and borrows its Quaternius CC0 figures, animations,
 and Art Deco kit (`../src/three`), so the two share one look.
 
-This is an early playable prototype: a main menu, a 12-lesson Training Yard, and one arena with four waves and a boss.
+You play the Ronin of Sharn: part samurai, part gunslinger, part inquisitive. He wears a long duster and a wide hat,
+carries a katana on his hip and a revolver in a cross-draw holster.
+
+This is an early playable prototype: a main menu, a 15-lesson Training Yard, and one arena with four waves and a boss.
 It is built for a controller first.
 
 ## Play it
@@ -34,8 +37,9 @@ Settings has camera speed, invert Y, rumble and button pictures, kept between vi
 | Guard, tap to deflect | LB | L1 | Right click |
 | Dodge | A | ✕ | Space |
 | Lock on (flick to switch) | R3 | R3 | Q or middle click |
-| Ves: Frost Lattice | X | □ | 1 |
-| Bulwark: Seismic Hammer | Y | △ | 2 |
+| Quickdraw (hold to fan) | X | □ | R |
+| Ves: Frost Lattice | D-pad left | D-pad left | 1 |
+| Bulwark: Seismic Hammer | Y or d-pad right | △ or d-pad right | 2 |
 | Tag Team takedown | B | ○ | E |
 | Blade Focus (hold) | LT | L2 | V |
 | Skip a lesson | View | Share | Tab |
@@ -57,7 +61,17 @@ In menus: d-pad or left stick to move, A / ✕ to select, B / ○ to go back.
 - **Freeflow.** Strikes home in on the enemy you're pushing toward, closing gaps of several metres,
   so you can flow from foe to foe across a crowd. Enemies take turns: only two swing at you at once.
   They also guard, and a fully charged heavy strike breaks their guard.
-- **Rally.** Part of the health you lose stays orange on the bar for a few seconds. Hit back to win it back.
+- **Draw cut.** The katana goes back in its scabbard while you run. Striking from the sheath is a fast, wide
+  draw cut. Guarding, charging or executing draws the blade too.
+- **Quickdraw.** Tap quickdraw and the Ronin lets go of the hilt with his left hand, draws the revolver, fires
+  and holsters it again. Hold the button to fan the hammer across the foes in front of you. Six dragonshard
+  chambers recharge while the gun is holstered, and every deflect loads one. A shot can cut short the end of
+  a sword swing or a dodge, and a strike can follow a shot straight away.
+  - **Snap Shot.** Shoot a foe while it winds up a perilous attack and the attack stops cold, with a big hit
+    to its posture. A perilous attack now has two answers: dodge it or shoot it first.
+  - **Dead Calm.** Shots fired in the slow time after a perfect dodge or deflect hit much harder.
+  - Bolts thrown at you can be shot out of the air.
+- **Rally.** Part of the health you lose stays orange on the bar for a few seconds. Hit back to win it back. you lose stays orange on the bar for a few seconds. Hit back to win it back.
 - **Squad combos.** Ves's Frost Lattice makes a target **Brittle**, so your next strike **SHATTERS** it for triple damage.
   Bulwark's Seismic Hammer **Staggers** everyone it lands on, and a heavy strike on a staggered foe **CRUSHES** their posture.
   A **Tag Team** takedown (35 Focus) has you and a squad mate finish a foe together.
@@ -77,7 +91,9 @@ All the tuning numbers (windows, damage, posture, the enemy attack tables, waves
 | --- | --- |
 | `src/game/rules.ts` | Combat rules and tables (pure, unit tested) |
 | `src/game/game.ts` | The fight: hit resolution, time effects, executions, Blade Focus, tag team, waves |
-| `src/game/hero.ts` | The player character's state machine |
+| `src/game/hero.ts` | The player character's state machine, draw cut and quickdraw |
+| `src/game/outfit.ts` | The Ronin's hat, face guard, duster, scabbard and revolver, built in code; the duster tails bend each frame |
+| `viewer.html`, `src/viewer.ts` | A turntable for checking the hero model (`npm run dev`, then open `/viewer.html`) |
 | `src/game/foe.ts` | Enemy AI with attack tokens, guards, telegraphs, posture breaks |
 | `src/game/ally.ts` | Squad mates and their abilities |
 | `src/game/camera.ts` | Over-the-shoulder camera, lock-on, shake, cinematic shots |

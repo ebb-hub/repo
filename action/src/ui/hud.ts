@@ -30,6 +30,9 @@ export class Hud {
   private hpRally: HTMLElement;
   private hpText: HTMLElement;
   private focusFill: HTMLElement;
+  private chamberPips: HTMLElement[] = [];
+  private gunKey!: HTMLElement;
+  private gunGlyphs = '';
   private focusMarks: HTMLElement;
   private postureWrap: HTMLElement;
   private postureFill: HTMLElement;
@@ -63,15 +66,18 @@ export class Hud {
 
     const hero = h('div', 'hero-panel');
     hero.innerHTML = `
-      <div class="hero-name"><span class="diamond"></span>THE INQUISITIVE</div>
+      <div class="hero-name"><span class="diamond"></span>THE RONIN OF SHARN</div>
       <div class="bar hp"><div class="rally"></div><div class="fill"></div><span class="txt"></span></div>
       <div class="bar focus"><div class="fill"></div><div class="marks"></div></div>
+      <div class="chambers">${'<i></i>'.repeat(6)}<span class="gun-key"></span></div>
       <div class="bells"></div>`;
     this.root.appendChild(hero);
     this.hpFill = hero.querySelector('.hp .fill')!;
     this.hpRally = hero.querySelector('.hp .rally')!;
     this.hpText = hero.querySelector('.hp .txt')!;
     this.focusFill = hero.querySelector('.focus .fill')!;
+    this.chamberPips = [...hero.querySelectorAll<HTMLElement>('.chambers i')];
+    this.gunKey = hero.querySelector('.gun-key')!;
     this.focusMarks = hero.querySelector('.focus .marks')!;
     this.bells = hero.querySelector('.bells')!;
 
@@ -196,6 +202,13 @@ export class Hud {
     this.hpText.textContent = `${Math.max(0, Math.ceil(hero.hp))}`;
     this.focusFill.style.width = pct(hero.focus, 100);
     this.focusMarks.className = `marks ${hero.focus >= 40 ? 'ready' : ''} ${hero.focus >= 35 ? 'tag' : ''}`;
+    // Six dragonshard chambers: lit when loaded.
+    this.chamberPips.forEach((p, i) => p.classList.toggle('on', i < hero.chambers));
+    const gl = g.input.glyphs;
+    if (gl !== this.gunGlyphs) {
+      this.gunGlyphs = gl;
+      this.gunKey.innerHTML = key('shoot', gl);
+    }
     // Hero posture: hidden when empty, grows from the centre, flashes when near breaking.
     const hp = hero.posture / hero.postureMax;
     this.postureWrap.style.opacity = hp > 0.02 ? '1' : '0';
@@ -216,7 +229,7 @@ export class Hud {
           </div>`,
         )
         .join('') + `<div class="mate tag">${key('tag', dev)}<span class="ab-name">Tag Team</span><span class="cost">35</span>  ${key('focus', dev)}<span class="ab-name">Blade Focus</span><span class="cost">40</span></div>`;
-      this.hint.innerHTML = `${key('light', dev)} strike · ${key('heavy', dev)} hold for heavy · ${key('guard', dev)} guard, tap on the glint to deflect · ${key('dodge', dev)} dodge · ${key('lock', dev)} lock on`;
+      this.hint.innerHTML = `${key('light', dev)} strike · ${key('heavy', dev)} hold for heavy · ${key('guard', dev)} guard, tap on the glint to deflect · ${key('dodge', dev)} dodge · ${key('shoot', dev)} quickdraw · ${key('lock', dev)} lock on`;
     }
     g.allies.forEach((a, i) => {
       const card = this.squad.children[i] as HTMLElement | undefined;

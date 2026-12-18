@@ -48,6 +48,10 @@ canvas#view.focus { filter: saturate(0.35) contrast(1.2) sepia(0.3) brightness(1
 .bar.focus .fill { background: linear-gradient(90deg, #127a70, var(--teal-hi)); box-shadow: 0 0 10px var(--teal-hi); }
 .bar.focus .marks::before, .bar.focus .marks::after { content: ''; position: absolute; top: -3px; bottom: -3px; width: 2px; background: #456; }
 .bar.focus .marks::before { left: 35%; }
+.chambers { margin-top: 7px; display: flex; align-items: center; gap: 5px; }
+.chambers i { width: 9px; height: 14px; transform: skewX(-12deg); border: 1px solid #a5682a; background: #2a1a12; }
+.chambers i.on { background: linear-gradient(#ffcf7a, #ff7a1e); box-shadow: 0 0 7px #ff8a2e; border-color: #ffcf7a; }
+.chambers .gun-key { margin-left: 6px; transform: scale(0.85); transform-origin: left center; }
 .bar.focus .marks::after { left: 40%; }
 .bar.focus .marks.tag::before, .bar.focus .marks.ready::after { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
 .bells { margin-top: 10px; display: flex; align-items: center; gap: 8px; }

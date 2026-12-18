@@ -253,6 +253,22 @@ export class Foe extends Actor {
     this.setState('hit');
   }
 
+  /** A Snap Shot: the attack being wound up is stopped cold, even a boss's. */
+  interrupt(push: THREE.Vector3): void {
+    if (this.state === 'attack') this.game.releaseToken(this);
+    this.attack = null;
+    this.vel.copy(push);
+    this.recentHits++;
+    this.recentT = 1.2;
+    this.play('Hit_Knockback', { speed: 1.4, fade: 0.03 });
+    this.setState('hit');
+  }
+
+  /** In the windup of a swing or cast, before it lands. */
+  get windingUp(): boolean {
+    return this.state === 'attack' && !!this.attack && this.attackT < this.attack.windup;
+  }
+
   /** Should this foe guard the strike coming in? */
   wantsGuard(heavy: boolean): boolean {
     if (this.state !== 'stalk' && this.state !== 'hit' && this.state !== 'guard') return false;

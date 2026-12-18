@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GUN,
+  rechargeChambers,
+  resolveShot,
   DEFLECT_WINDOW, ENEMIES, HERO_LIGHT, MAX_TOLL, PERFECT_DODGE_WINDOW, WAVES, comboRank, crossCombo, postureRegen, rallyGain, resolveDefence, tollModifiers,
 } from '../src/game/rules';
 
@@ -69,5 +72,38 @@ describe('tables', () => {
   });
   it('ends with the boss wave', () => {
     expect(WAVES[WAVES.length - 1].spawn).toEqual(['boneknight']);
+  });
+});
+
+describe('quickdraw', () => {
+  const idle = { windingUp: false, perilous: false, boss: false };
+  it('a plain shot does base damage', () => {
+    const r = resolveShot(idle, false, false);
+    expect(r.kind).toBe('plain');
+    expect(r.damage).toBe(GUN.damage);
+    expect(r.interrupts).toBe(false);
+  });
+  it('a shot into a perilous windup is a snap shot that interrupts', () => {
+    const r = resolveShot({ windingUp: true, perilous: true, boss: false }, false, false);
+    expect(r.kind).toBe('snap');
+    expect(r.interrupts).toBe(true);
+    expect(r.posture).toBeGreaterThan(40);
+    const boss = resolveShot({ windingUp: true, perilous: true, boss: true }, false, false);
+    expect(boss.posture).toBeLessThan(r.posture);
+  });
+  it('a normal windup is not interrupted but takes more posture', () => {
+    const r = resolveShot({ windingUp: true, perilous: false, boss: false }, false, false);
+    expect(r.interrupts).toBe(false);
+    expect(r.posture).toBeGreaterThan(GUN.posture);
+  });
+  it('dead calm shots hit harder and fanned shots softer', () => {
+    expect(resolveShot(idle, true, false).kind).toBe('deadcalm');
+    expect(resolveShot(idle, true, false).damage).toBeGreaterThan(GUN.damage * 2);
+    expect(resolveShot(idle, false, true).damage).toBeLessThan(GUN.damage);
+  });
+  it('chambers recharge one at a time and stop at six', () => {
+    expect(rechargeChambers(2, 0, GUN.recharge * 0.5)).toEqual({ chambers: 2, timer: GUN.recharge * 0.5 });
+    expect(rechargeChambers(2, GUN.recharge * 0.5, GUN.recharge).chambers).toBe(3);
+    expect(rechargeChambers(5, 0, 100)).toEqual({ chambers: 6, timer: 0 });
   });
 });

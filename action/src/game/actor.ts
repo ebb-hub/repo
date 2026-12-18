@@ -9,7 +9,7 @@ export class Actor {
   readonly fig: Figure;
   readonly root: THREE.Group;
   /** Every lit material on the figure, for hit flashes. */
-  private mats: THREE.MeshStandardMaterial[] = [];
+  protected mats: THREE.MeshStandardMaterial[] = [];
   private flashT = 0;
   private flashColor = new THREE.Color();
   private action: THREE.AnimationAction | null = null;
@@ -59,6 +59,16 @@ export class Actor {
         this.mats.push(m);
       }
     });
+  }
+
+  /** Adds materials built after the figure (worn gear) to hit flashes. */
+  protected adopt(mats: THREE.MeshStandardMaterial[]): void {
+    for (const m of mats) {
+      if (this.mats.includes(m) || !('emissive' in m)) continue;
+      m.userData.baseEmissive = m.emissive.clone();
+      m.userData.baseIntensity = m.emissiveIntensity;
+      this.mats.push(m);
+    }
   }
 
   get pos(): THREE.Vector3 {
