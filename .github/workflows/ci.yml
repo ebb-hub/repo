@@ -17,3 +17,5 @@ jobs:
         run: ls node_modules/@rolldown
       - run: npm test
       - run: npm run build
+      - name: Build the action game
+        run: npm run build --prefix action
