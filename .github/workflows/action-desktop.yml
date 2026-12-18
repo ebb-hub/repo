@@ -1,0 +1,41 @@
+# Builds the Blades of Sharn action game (action/) as desktop apps and attaches them to a draft release.
+# Run it from the Actions tab, or push a tag like action-v0.1.0. The Windows job produces the .exe installer.
+name: Action game desktop build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['action-v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+          - platform: macos-latest
+          - platform: ubuntu-22.04
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Linux system libraries
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      # The action game shares the root node_modules with the tactics game.
+      - run: npm ci
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: action
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'action-v__VERSION__' }}
+          releaseName: 'Blades of Sharn v__VERSION__'
+          releaseDraft: true

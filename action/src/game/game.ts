@@ -1,0 +1,1206 @@
+import * as THREE from 'three';
+import { makeRenderer } from '../../../src/three/deco';
+import { Post } from '../../../src/three/post';
+import { Ally } from './ally';
+import { buildArena, ARENA_RADIUS, type Arena } from './arena';
+import type { Actor } from './actor';
+import { sfx } from './audio';
+import { ShoulderCam } from './camera';
+import { Foe } from './foe';
+import { Fx } from './fx';
+import { Hero } from './hero';
+import { Input } from './input';
+import { ICHOR } from './looks';
+import {
+  COMBO_TIMEOUT, MAX_TOLL, WAVES, comboRank, crossCombo, rallyGain, resolveDefence, tollModifiers, type AttackDef,
+} from './rules';
+import type { Hud } from '../ui/hud';
+import { settings } from './settings';
+import { Tutorial, type Counter } from './tutorial';
+
+interface Projectile {
+  mesh: THREE.Object3D;
+  vel: THREE.Vector3;
+  team: 'hero' | 'foe';
+  kind: 'necrotic' | 'bolt' | 'frost';
+  damage: number;
+  posture: number;
+  life: number;
+  owner: Actor;
+  target: Actor | null;
+}
+
+interface Sequence {
+  t: number;
+  dur: number;
+  step: (t: number, dt: number) => void;
+  end: () => void;
+}
+
+export interface Stats {
+  time: number;
+  maxCombo: number;
+  deflects: number;
+  executions: number;
+  severs: number;
+  combos: number;
+}
+
+/**
+ * Runs the fight: the hero, the squad and the enemies, hit resolution, time effects
+ * (hit-stop, slow motion), Blade Focus, executions, tag-team takedowns and the waves.
+ */
+export class Game {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly cam: ShoulderCam;
+  readonly input: Input;
+  readonly fx: Fx;
+  readonly hero: Hero;
+  readonly allies: Ally[] = [];
+  foes: Foe[] = [];
+  private arena: Arena;
+  private post: Post;
+  private projectiles: Projectile[] = [];
+  private tokens = new Set<Foe>();
+  private seq: Sequence | null = null;
+  private fill = new THREE.PointLight(0xffe2c4, 2.2, 7, 1.4);
+
+  /** Real seconds of freeze-frame left. */
+  private hitstop = 0;
+  /** Real seconds of slow motion left, and how slow. */
+  private slowT = 0;
+  private slowScale = 1;
+  /** Blade Focus: time nearly stops and each click is a cut. */
+  focusMode = false;
+  private focusT = 0;
+  focusTarget: Foe | null = null;
+  cutAngle = 0;
+
+  comboCount = 0;
+  private comboT = 0;
+  private lastRank = -1;
+  wave = -1;
+  private waveDelay = 0;
+  private spawnQueue: { kind: Foe['kind']; t: number }[] = [];
+  state: 'menu' | 'play' | 'won' | 'lost' = 'menu';
+  mode: 'campaign' | 'tutorial' = 'campaign';
+  tutorial: Tutorial | null = null;
+  /** Running totals of notable moves, which the tutorial watches. */
+  readonly events: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0 };
+  onPause: (paused: boolean) => void = () => undefined;
+  onEnd: (result: 'won' | 'lost' | 'trained') => void = () => undefined;
+  private menuT = 0;
+  readonly stats: Stats = { time: 0, maxCombo: 0, deflects: 0, executions: 0, severs: 0, combos: 0 };
+  boss: Foe | null = null;
+  paused = false;
+
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    readonly hud: Hud,
+  ) {
+    this.renderer = makeRenderer(canvas);
+    this.renderer.localClippingEnabled = true;
+    this.cam = new ShoulderCam(innerWidth / innerHeight);
+    this.input = new Input(canvas);
+    this.arena = buildArena(this.scene);
+    this.cam.colliders = this.arena.blockers;
+    this.fx = new Fx(this.scene);
+    // A soft warm fill that rides with the camera, so fighters read against the night.
+    this.fill.position.set(0, 0, 0);
+    this.scene.add(this.fill);
+    this.post = new Post(this.renderer, this.scene, this.cam.cam, 0.35);
+    this.renderer.toneMappingExposure = 1.05;
+    this.hero = new Hero(this);
+    this.hero.pos.set(0, 0, 6);
+    this.scene.add(this.hero.root, this.hero.trail.mesh);
+    for (const k of ['ves', 'bulwark'] as const) {
+      const a = new Ally(this, k);
+      a.pos.set(k === 'ves' ? -1.5 : 1.5, 0, 7.5);
+      a.yaw = Math.PI;
+      this.allies.push(a);
+      this.scene.add(a.root);
+    }
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  resize(): void {
+    const w = innerWidth;
+    const h = innerHeight;
+    this.cam.cam.aspect = w / h;
+    this.cam.cam.updateProjectionMatrix();
+    this.post.setSize(w, h);
+  }
+
+  start(mode: 'campaign' | 'tutorial'): void {
+    this.mode = mode;
+    this.state = 'play';
+    this.waveDelay = 1.2;
+    this.cam.cinematic = null;
+    this.cam.yaw = this.hero.yaw;
+    this.input.flush();
+    if (mode === 'tutorial') {
+      this.tutorial = new Tutorial(this);
+      this.hud.banner('Training Yard', 'House Cannith sparring constructs');
+      this.tutorial.start();
+    }
+  }
+
+  lessonPassed(): void {
+    sfx.combo(3);
+    this.hud.lessonPassed();
+    this.hud.popup('LESSON COMPLETE', 'good');
+  }
+
+  tutorialDone(): void {
+    sfx.bell(false);
+    this.hud.lesson(null);
+    this.state = 'won';
+    setTimeout(() => this.onEnd('trained'), 1200);
+  }
+
+  // ------------------------------------------------------------ tokens
+
+  /** Lets at most two melee foes (and one caster) swing at a time; a boss always may. */
+  grantToken(f: Foe): boolean {
+    if (this.tokens.has(f) || f.def.boss) return true;
+    let melee = 0;
+    let ranged = 0;
+    for (const t of this.tokens) (t.def.ranged ? ranged++ : melee++);
+    if (f.target !== this.hero) return true;
+    if (f.def.ranged ? ranged >= 1 : melee >= 2) return false;
+    this.tokens.add(f);
+    return true;
+  }
+
+  releaseToken(f: Foe): void {
+    this.tokens.delete(f);
+  }
+
+  forceToken(f: Foe): void {
+    this.tokens.add(f);
+  }
+
+  // ------------------------------------------------------------ time
+
+  freeze(sec: number): void {
+    this.hitstop = Math.max(this.hitstop, sec);
+  }
+
+  slow(sec: number, scale: number): void {
+    this.slowT = Math.max(this.slowT, sec);
+    this.slowScale = scale;
+  }
+
+  // ------------------------------------------------------------ hits
+
+  /** Checks a hero swing's arc against every foe; each is struck at most once per swing. */
+  heroSwing(h: Hero, a: AttackDef, mul: number): void {
+    for (const f of this.foes) {
+      if (!f.alive || h.struck.has(f) || f.state === 'spawn') continue;
+      const d = h.distTo(f);
+      if (d > a.range + f.radius + 0.1) continue;
+      if (!a.spin && h.angleTo(f) > a.arc) continue;
+      h.struck.add(f);
+      this.strikeFoe(f, a, mul);
+    }
+  }
+
+  private strikeFoe(f: Foe, a: AttackDef, mul: number): void {
+    const h = this.hero;
+    const toll = tollModifiers(h.toll);
+    const contact = f.chest().lerp(h.chest(), 0.35);
+    const away = new THREE.Vector3(f.pos.x - h.pos.x, 0, f.pos.z - h.pos.z).normalize();
+    const camDir = this.cam.cam.position.clone().sub(contact);
+
+    // The foe guards: sparks, a clang, and the hero is knocked back. Heavy strikes break guard.
+    if (f.wantsGuard(!!a.heavy)) {
+      if (a.heavy && mul > 1.4) {
+        this.events.heavyFull++;
+        f.posture += a.posture * mul * 1.2;
+        this.fx.sparks(contact, 0xffd27a, 50, 5, { gravity: 4 });
+        sfx.clang(false);
+        sfx.hit(true);
+        this.hud.popup('GUARD BREAK', 'good', f);
+        this.freeze(0.1);
+        this.cam.shake(0.4);
+        this.input.rumble(0.8, 0.5, 160);
+        if (f.posture >= f.postureMax) this.breakFoe(f);
+        else f.flinch(away.clone().multiplyScalar(3));
+        return;
+      }
+      f.guard();
+      f.posture += a.posture * 0.45;
+      f.postureHold = 1;
+      this.fx.sparks(contact, 0xffe0a0, 26, 4, { gravity: 5 });
+      this.fx.ring(contact, 0xffe0a0, 0.5, 0.18, camDir);
+      sfx.block();
+      this.freeze(0.05);
+      this.cam.shake(0.15);
+      this.input.rumble(0.3, 0.4, 80);
+      h.flinch('recoil', away.clone().multiplyScalar(-2.5));
+      if (f.posture >= f.postureMax) this.breakFoe(f);
+      return;
+    }
+
+    const combo = crossCombo(f, !!a.heavy);
+    this.events.hits++;
+    if (a.id === 'l4') this.events.chain4++;
+    if (a.id === 'heavy' && mul > 1.4) this.events.heavyFull++;
+    if (combo) this.events[combo]++;
+    let dmg = a.damage * mul * toll.damage;
+    let posture = a.posture * mul;
+    if (f.staggered > 0) posture *= 1.5;
+    if (combo === 'shatter') {
+      dmg *= 3;
+      posture *= 1.5;
+      f.brittle = 0;
+      sfx.shatter();
+      this.fx.sparks(contact, 0x9fe8ff, 120, 6, { gravity: 6, life: 0.8 });
+      this.fx.ring(contact, 0x9fe8ff, 2, 0.35, camDir);
+      this.hud.popup('SHATTER', 'combo', f);
+      this.stats.combos++;
+      this.addFocus(12);
+    } else if (combo === 'crush') {
+      dmg *= 1.5;
+      posture *= 2.5;
+      f.staggered = 0;
+      sfx.crush();
+      this.fx.ring(f.pos.clone().setY(0.05), 0xffb45a, 3, 0.4);
+      this.hud.popup('CRUSH', 'combo', f);
+      this.stats.combos++;
+      this.addFocus(12);
+    }
+    if (f.def.boss) posture *= 0.8;
+    f.hp -= dmg;
+    f.posture += posture;
+    f.postureHold = 1.6;
+    // Rally: striking back wins back health lost a moment ago.
+    if (h.rallyT > 0 && h.rally > 0) {
+      const g = rallyGain(dmg, h.rally);
+      h.hp = Math.min(h.maxHp, h.hp + g);
+      h.rally -= g;
+    }
+    this.addFocus(a.heavy ? 6 : 3.5);
+    this.bumpCombo();
+
+    const heavy = !!a.heavy || combo !== null;
+    this.fx.sparks(contact, ICHOR[f.kind], heavy ? 45 : 24, heavy ? 5 : 3.5, { dir: away.clone().setY(0.4), spread: 0.8, gravity: 9 });
+    this.fx.sparks(contact, 0xfff0d0, 10, 4, { gravity: 2, life: 0.2 });
+    f.flash(0xffffff, 0.08);
+    sfx.hit(heavy);
+    this.freeze(heavy ? 0.1 : 0.055);
+    this.cam.shake(heavy ? 0.38 : 0.2);
+    this.cam.fovKick = heavy ? -3 : -1.2;
+    this.input.rumble(heavy ? 0.7 : 0.35, heavy ? 0.5 : 0.25, heavy ? 140 : 70);
+
+    if (f.hp <= 0) {
+      this.killFoe(f, away);
+      return;
+    }
+    if (f.posture >= f.postureMax) {
+      this.breakFoe(f);
+      return;
+    }
+    f.flinch(away.clone().multiplyScalar(a.knockback ?? 1));
+  }
+
+  private breakFoe(f: Foe): void {
+    f.breakPosture();
+    sfx.clang(true);
+    this.fx.ring(f.chest(), 0xd4af37, 1.6, 0.4, this.cam.cam.position.clone().sub(f.chest()));
+    this.fx.sparks(f.chest(), 0xd4af37, 60, 5, { gravity: 3 });
+    this.hud.popup('BROKEN', 'good', f);
+    this.freeze(0.12);
+    this.cam.shake(0.3);
+    this.input.rumble(0.6, 0.8, 180);
+  }
+
+  private killFoe(f: Foe, away: THREE.Vector3): void {
+    f.die();
+    f.vel.copy(away).multiplyScalar(2.5);
+    this.slow(0.35, 0.35);
+    this.cam.shake(0.3);
+    if (f === this.boss) this.onBossDown();
+  }
+
+  /** Checks a foe swing against its target (and the hero, if they stand in the way). */
+  foeSwing(f: Foe, a: AttackDef): void {
+    const targets: Actor[] = [this.hero, ...this.allies.filter((x) => !x.downed)];
+    for (const t of targets) {
+      if (f.struck.has(t) || !t.alive) continue;
+      if (t === this.hero && this.hero.state === 'down') continue;
+      const d = f.distTo(t);
+      if (d > a.range + t.radius + 0.05) continue;
+      if (!a.spin && f.angleTo(t) > a.arc) continue;
+      f.struck.add(t);
+      if (t === this.hero) this.strikeHero(f, a.damage, a.posture, !!a.perilous, a.knockback ?? 1.4);
+      else (t as Ally).hurt(a.damage * 0.8);
+    }
+  }
+
+  /** Resolves a strike on the hero: deflect, block, dodge, or take it. */
+  private strikeHero(src: Actor, damage: number, posture: number, perilous: boolean, knock: number, projectile?: Projectile): void {
+    const h = this.hero;
+    if (h.state === 'scripted' || h.state === 'down' || this.focusMode) return;
+    const res = resolveDefence(
+      {
+        sinceGuardPress: h.canDeflect ? this.input.since('guard') : Infinity,
+        guarding: h.guarding,
+        dodgeAge: h.dodgeAge,
+        staggered: h.state === 'guardbroken',
+      },
+      perilous,
+    );
+    const contact = h.chest().lerp(src.chest(), 0.4);
+    const push = new THREE.Vector3(h.pos.x - src.pos.x, 0, h.pos.z - src.pos.z).normalize();
+    const camDir = this.cam.cam.position.clone().sub(contact);
+    switch (res) {
+      case 'perfect-dodge':
+        if (perilous) this.events.dodgePeril++;
+        h.onPerfectDodge();
+        this.slow(0.9, 0.25);
+        this.addFocus(10);
+        this.hud.popup('PERFECT DODGE', 'good');
+        this.fx.ring(h.chest(), 0x5ff0dc, 1.6, 0.4, camDir);
+        return;
+      case 'dodged':
+        if (perilous) this.events.dodgePeril++;
+        return;
+      case 'deflect': {
+        this.stats.deflects++;
+        this.events.deflect++;
+        h.posture += posture * 0.15;
+        h.postureHold = 0.4;
+        h.riposte = 0.8;
+        this.fx.sparks(contact, 0xffe8a0, 70, 6.5, { gravity: 6 });
+        this.fx.sparks(contact, 0xffffff, 20, 3, { gravity: 0, life: 0.15 });
+        this.fx.ring(contact, 0xffe0a0, 1.1, 0.25, camDir);
+        sfx.clang(true);
+        this.freeze(0.11);
+        this.cam.shake(0.25);
+        this.input.rumble(0.4, 1, 120);
+        this.hud.flash('deflect');
+        this.addFocus(8);
+        this.bumpCombo();
+        h.play('Idle_Shield', { fade: 0.02 });
+        if (projectile) {
+          // Send the bolt back to whoever threw it.
+          projectile.team = 'hero';
+          projectile.target = projectile.owner;
+          projectile.damage *= 2;
+          projectile.posture = 45;
+          projectile.vel.copy(projectile.owner.chest().sub(projectile.mesh.position).normalize().multiplyScalar(16));
+          projectile.life = 2;
+          this.hud.popup('RETURNED', 'good');
+          return;
+        }
+        if (src instanceof Foe) {
+          src.posture += posture * 1.1 + 8;
+          src.postureHold = 1.5;
+          if (src.posture >= src.postureMax) this.breakFoe(src);
+        }
+        return;
+      }
+      case 'block':
+        h.posture += posture;
+        h.postureHold = 1;
+        this.fx.sparks(contact, 0xffc070, 22, 3.5, { gravity: 6 });
+        sfx.block();
+        this.freeze(0.04);
+        this.cam.shake(0.15);
+        this.input.rumble(0.3, 0.3, 80);
+        h.vel.copy(push).multiplyScalar(1.6);
+        if (h.posture >= h.postureMax) {
+          h.posture = 0;
+          h.flinch('guardbroken', push.multiplyScalar(2.5));
+          this.hud.popup('GUARD BROKEN', 'bad');
+          sfx.clang(false);
+        }
+        if (projectile) projectile.life = 0;
+        return;
+      case 'guardbreak':
+      case 'hit': {
+        const toll = this.hero.toll;
+        h.takeDamage(damage * (res === 'guardbreak' ? 1 : 1) * (1 + toll * 0.05));
+        h.posture += posture * 0.5;
+        this.fx.sparks(contact, 0xd0463b, 30, 4, { dir: push.clone().setY(0.3), spread: 0.8, gravity: 9 });
+        sfx.hurt();
+        this.freeze(0.08);
+        this.cam.shake(0.45);
+        this.input.rumble(1, 0.6, 220);
+        this.hud.flash('hurt');
+        h.flash(0xff3030, 0.1);
+        this.breakCombo();
+        if (projectile) projectile.life = 0;
+        if (h.hp <= 0) this.heroDown();
+        else h.flinch(res === 'guardbreak' ? 'guardbroken' : 'hurt', push.multiplyScalar(knock * 2));
+        return;
+      }
+    }
+  }
+
+  fireProjectile(f: Foe, a: AttackDef): void {
+    const t = f.target;
+    const from = f.chest().add(f.forward().multiplyScalar(0.4));
+    const to = t.chest();
+    const vel = to.sub(from).normalize().multiplyScalar(9);
+    this.spawnProjectile(from, vel, 'foe', a.projectile ?? 'necrotic', a.damage, a.posture, f, t);
+    sfx.spell('green');
+  }
+
+  fireBolt(owner: Ally, t: Foe, kind: 'bolt' | 'frost'): void {
+    const from = owner.chest().add(owner.forward().multiplyScalar(0.4));
+    const vel = t.chest().sub(from).normalize().multiplyScalar(kind === 'bolt' ? 22 : 12);
+    this.spawnProjectile(from, vel, 'hero', kind, kind === 'bolt' ? 5 : 6, kind === 'bolt' ? 4 : 12, owner, t);
+  }
+
+  private spawnProjectile(at: THREE.Vector3, vel: THREE.Vector3, team: 'hero' | 'foe', kind: Projectile['kind'], damage: number, posture: number, owner: Actor, target: Actor | null): void {
+    const color = kind === 'necrotic' ? 0x3ee08f : kind === 'frost' ? 0x9fe8ff : 0xffd27a;
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(
+      kind === 'bolt' ? new THREE.CylinderGeometry(0.012, 0.012, 0.4, 5).rotateX(Math.PI / 2) : new THREE.SphereGeometry(kind === 'frost' ? 0.13 : 0.11, 12, 8),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.5) }),
+    );
+    g.add(core);
+    const light = new THREE.PointLight(color, 3, 3);
+    if (kind !== 'bolt') g.add(light);
+    g.position.copy(at);
+    g.lookAt(at.clone().add(vel));
+    this.scene.add(g);
+    this.projectiles.push({ mesh: g, vel, team, kind, damage, posture, life: 2.5, owner, target });
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (const p of this.projectiles) {
+      p.life -= dt;
+      // Grave-bolts curve gently toward their mark.
+      if (p.kind === 'necrotic' && p.team === 'foe' && p.target && p.life > 1.9) {
+        const want = p.target.chest().sub(p.mesh.position).normalize().multiplyScalar(p.vel.length());
+        p.vel.lerp(want, Math.min(1, dt * 2.5));
+      }
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.lookAt(p.mesh.position.clone().add(p.vel));
+      if (Math.random() < 0.7) this.fx.sparks(p.mesh.position, p.kind === 'necrotic' ? 0x3ee08f : p.kind === 'frost' ? 0x9fe8ff : 0xffd27a, 1, 0.3, { gravity: 0, life: 0.25 });
+      const pos = p.mesh.position;
+      if (p.team === 'foe') {
+        const victims: Actor[] = [this.hero, ...this.allies.filter((a) => !a.downed)];
+        for (const v of victims) {
+          if (v.chest().distanceTo(pos) < v.radius + 0.25) {
+            if (v === this.hero) this.strikeHero(p.owner, p.damage, p.posture, false, 0.8, p);
+            else {
+              (v as Ally).hurt(p.damage);
+              p.life = 0;
+            }
+            if (p.team === 'foe') p.life = 0;
+            this.fx.sparks(pos, 0x3ee08f, 20, 3);
+            break;
+          }
+        }
+      } else {
+        for (const f of this.foes) {
+          if (!f.alive || f.state === 'spawn') continue;
+          if (f.chest().distanceTo(pos) < f.radius + 0.3) {
+            p.life = 0;
+            if (p.kind === 'frost') {
+              f.brittle = 6;
+              f.posture += p.posture;
+              f.flash(0x9fe8ff, 0.2);
+              this.fx.sparks(pos, 0x9fe8ff, 60, 4, { gravity: 4 });
+              this.fx.ring(pos, 0x9fe8ff, 1.2, 0.3, this.cam.cam.position.clone().sub(pos));
+              this.hud.popup('BRITTLE', 'ally', f);
+              sfx.shatter();
+            } else {
+              f.hp -= p.damage;
+              f.posture += p.posture;
+              f.postureHold = 1;
+              f.flash(0xffffff, 0.05);
+              this.fx.sparks(pos, p.owner instanceof Foe ? 0x3ee08f : 0xffd27a, 16, 3);
+              if (p.owner instanceof Foe) {
+                sfx.hit(true);
+                this.freeze(0.08);
+              }
+            }
+            if (f.hp <= 0) this.killFoe(f, p.vel.clone().setY(0).normalize());
+            else if (f.posture >= f.postureMax) this.breakFoe(f);
+            else if (p.owner instanceof Foe) f.flinch(p.vel.clone().setY(0).normalize().multiplyScalar(2));
+            break;
+          }
+        }
+      }
+      if (pos.y < 0 || pos.length() > 60) p.life = 0;
+    }
+    this.projectiles = this.projectiles.filter((p) => {
+      if (p.life > 0) return true;
+      this.scene.remove(p.mesh);
+      p.mesh.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+      });
+      return false;
+    });
+  }
+
+  allyHit(a: Ally, f: Foe, dmg: number, posture: number, stagger: boolean): void {
+    f.hp -= dmg;
+    f.posture += posture;
+    f.postureHold = 1;
+    if (stagger) f.staggered = 3;
+    f.flash(0xffffff, 0.06);
+    const at = f.chest();
+    this.fx.sparks(at, ICHOR[f.kind], 18, 3.5);
+    sfx.hit(a.kind === 'bulwark');
+    const away = new THREE.Vector3(f.pos.x - a.pos.x, 0, f.pos.z - a.pos.z).normalize();
+    if (f.hp <= 0) this.killFoe(f, away);
+    else if (f.posture >= f.postureMax) this.breakFoe(f);
+    else if (!f.def.boss) f.flinch(away.multiplyScalar(1.5));
+  }
+
+  /** Bulwark's landing: a ring of force that staggers every foe nearby. */
+  quake(a: Ally, at: THREE.Vector3, radius: number): void {
+    sfx.slam();
+    this.cam.shake(0.6);
+    this.input.rumble(1, 0.4, 300);
+    this.fx.ring(at.clone().setY(0.05), 0xffb45a, radius * 1.3, 0.5);
+    this.fx.ring(at.clone().setY(0.05), 0x5ff0dc, radius, 0.35);
+    this.fx.sparks(at.clone().setY(0.1), 0xffb45a, 80, 6, { dir: new THREE.Vector3(0, 1, 0), spread: 2, gravity: 10 });
+    for (const f of this.foes) {
+      if (!f.alive || f.distTo(at) > radius + f.radius) continue;
+      this.allyHit(a, f, 8, 25, true);
+      this.hud.popup('STAGGERED', 'ally', f);
+    }
+  }
+
+  addFocus(n: number): void {
+    this.hero.focus = Math.min(100, this.hero.focus + n);
+  }
+
+  private bumpCombo(): void {
+    this.comboCount++;
+    this.comboT = COMBO_TIMEOUT;
+    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.comboCount);
+    const r = comboRank(this.comboCount);
+    if (r && r.level > this.lastRank) {
+      this.lastRank = r.level;
+      sfx.combo(r.level);
+      this.addFocus(8);
+    }
+  }
+
+  private breakCombo(): void {
+    this.comboCount = 0;
+    this.lastRank = -1;
+  }
+
+  // ------------------------------------------------------------ set pieces
+
+  private sideShot(a: THREE.Vector3, b: THREE.Vector3, dist: number, height: number, side = 1): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    const mid = a.clone().lerp(b, 0.5);
+    const dir = b.clone().sub(a).setY(0).normalize();
+    const perp = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(side);
+    // Stay inside the terrace so the shot is not lost in the void.
+    const pos = mid.clone().addScaledVector(perp, dist).setY(height);
+    const r = Math.hypot(pos.x, pos.z);
+    if (r > ARENA_RADIUS - 0.5) pos.addScaledVector(perp, -2 * dist);
+    return { pos, look: mid.setY(0.6) };
+  }
+
+  /** A deathblow on a broken foe: a cinematic cut that kills (or badly wounds a boss). */
+  execute(f: Foe): void {
+    if (this.seq) return;
+    const h = this.hero;
+    h.setState('scripted');
+    f.setState('scripted');
+    this.releaseToken(f);
+    const dir = new THREE.Vector3(h.pos.x - f.pos.x, 0, h.pos.z - f.pos.z).normalize();
+    h.pos.copy(f.pos).addScaledVector(dir, f.radius + h.radius + 0.55);
+    h.yaw = h.yawTo(f);
+    f.yaw = f.yawTo(h);
+    h.play('2H_Melee_Attack_Slice', { speed: 1.25, fade: 0.05 });
+    h.trail.setColor(0xffd27a);
+    const shot = this.sideShot(h.pos, f.pos, 2.2, 1.0, Math.random() < 0.5 ? 1 : -1);
+    this.cam.cinematic = { ...shot, t: 1.0 };
+    sfx.focusIn();
+    let struck = false;
+    this.seq = {
+      t: 0,
+      dur: 1.0,
+      step: (t) => {
+        h.trail.active = t > 0.3 && t < 0.6;
+        if (t < 0.42) this.slow(0.05, 0.5);
+        if (!struck && t >= 0.5) {
+          struck = true;
+          this.stats.executions++;
+          this.events.execute++;
+          sfx.execute();
+          this.freeze(0.14);
+          this.cam.shake(0.7);
+          this.input.rumble(1, 1, 300);
+          this.addFocus(18);
+          h.hp = Math.min(h.maxHp, h.hp + 8);
+          if (f.def.boss) {
+            f.hp -= f.maxHp * 0.22 * tollModifiers(h.toll).damage;
+            f.posture = 0;
+            this.fx.sparks(f.chest(), ICHOR[f.kind], 120, 6, { gravity: 5 });
+            this.hud.popup('DEATHBLOW', 'big');
+            if (f.hp <= 0) {
+              this.severFoe(f);
+              this.onBossDown();
+            } else {
+              f.play('Hit_Knockback', { fade: 0.03 });
+            }
+          } else {
+            this.severFoe(f);
+            this.hud.popup('EXECUTED', 'big');
+          }
+          this.slow(0.7, 0.3);
+        }
+      },
+      end: () => {
+        h.trail.active = false;
+        h.trail.setColor(0x9ff6ff);
+        h.setState('free');
+        if (f.alive) f.setState('stalk');
+      },
+    };
+  }
+
+  /** Cuts a foe in two along a slanted plane through its chest. */
+  private severFoe(f: Foe, plane?: THREE.Plane): void {
+    if (!f.dead) {
+      f.dead = true;
+      f.setState('dead');
+    }
+    this.releaseToken(f);
+    const c = f.chest();
+    let p = plane;
+    if (!p) {
+      const camR = new THREE.Vector3().setFromMatrixColumn(this.cam.cam.matrixWorld, 0);
+      const n = camR.multiplyScalar(Math.random() < 0.5 ? 0.6 : -0.6).add(new THREE.Vector3(0, 1, 0)).normalize();
+      p = new THREE.Plane().setFromNormalAndCoplanarPoint(n, c);
+    }
+    const push = new THREE.Vector3(f.pos.x - this.hero.pos.x, 0, f.pos.z - this.hero.pos.z).normalize().multiplyScalar(1.2);
+    this.fx.sever(f, p, f.kind === 'construct' ? 0x5ff0dc : ICHOR[f.kind] === 0xd0463b ? 0xff6a3a : 0x6aff8a, push);
+    sfx.slice();
+    this.stats.severs++;
+  }
+
+  /** Arkham-style team-up: a squad mate and the hero hit one foe together. */
+  tagTakedown(): void {
+    const h = this.hero;
+    if (this.seq || h.state !== 'free' || this.focusMode) return;
+    if (h.focus < 35) {
+      this.hud.popup('Need 35 Focus for a Tag Team', 'info');
+      return;
+    }
+    const f = h.pickTarget(7);
+    const ally = this.allies.filter((a) => !a.downed && a.state !== 'leap').sort((a, b) => (f ? a.distTo(f) - b.distTo(f) : 0))[0];
+    if (!f || !ally) {
+      this.hud.popup(f ? 'No squad mate free for a Tag Team' : 'No foe in reach for a Tag Team', 'info');
+      return;
+    }
+    h.focus -= 35;
+    h.setState('scripted');
+    f.setState('scripted');
+    ally.setState('scripted');
+    this.releaseToken(f);
+    const dir = new THREE.Vector3(h.pos.x - f.pos.x, 0, h.pos.z - f.pos.z).normalize();
+    h.pos.copy(f.pos).addScaledVector(dir, f.radius + h.radius + 0.6);
+    this.fx.afterimage(ally, 0xffb45a);
+    ally.pos.copy(f.pos).addScaledVector(dir, -(f.radius + ally.radius + 0.6));
+    ally.pos.y = 0;
+    this.fx.afterimage(ally, 0xffb45a);
+    h.yaw = h.yawTo(f);
+    ally.yaw = ally.yawTo(f);
+    f.yaw = f.yawTo(h);
+    h.play('2H_Melee_Attack_Slice', { speed: 1.3, fade: 0.05 });
+    ally.play(ally.kind === 'ves' ? 'Spellcast_Shoot' : '2H_Melee_Attack_Slice', { speed: ally.kind === 'ves' ? 0.6 : 1.3, fade: 0.05 });
+    this.hud.popup(`TAG TEAM · ${ally.info.name.toUpperCase()}`, 'big');
+    sfx.focusIn();
+    this.cam.cinematic = { ...this.sideShot(h.pos, ally.pos, 3, 1.4), t: 1.1 };
+    let struck = false;
+    this.seq = {
+      t: 0,
+      dur: 1.1,
+      step: (t) => {
+        h.trail.active = t > 0.3 && t < 0.62;
+        if (!struck && t >= 0.52) {
+          struck = true;
+          this.events.tag++;
+          sfx.execute();
+          if (ally.kind === 'bulwark') sfx.slam();
+          else sfx.shatter();
+          this.freeze(0.14);
+          this.cam.shake(0.7);
+          this.input.rumble(1, 1, 300);
+          this.bumpCombo();
+          this.bumpCombo();
+          if (f.def.boss) {
+            f.hp -= f.maxHp * 0.12;
+            f.posture += 60;
+            this.fx.sparks(f.chest(), ICHOR[f.kind], 100, 6);
+            if (f.hp <= 0) {
+              this.severFoe(f);
+              this.onBossDown();
+            } else if (f.posture >= f.postureMax) this.breakFoe(f);
+          } else {
+            this.stats.executions++;
+            this.severFoe(f);
+          }
+          this.slow(0.6, 0.3);
+        }
+      },
+      end: () => {
+        h.trail.active = false;
+        h.setState('free');
+        ally.setState('move');
+        if (f.alive && f.state === 'scripted') f.setState('stalk');
+      },
+    };
+  }
+
+  private enterFocus(): void {
+    const h = this.hero;
+    if (h.focus < 40) {
+      this.hud.popup('Need 40 Focus for Blade Focus', 'info');
+      return;
+    }
+    if (h.state !== 'free' && h.state !== 'attack') return;
+    const f = h.pickTarget(5);
+    this.focusMode = true;
+    this.focusT = 0;
+    this.focusTarget = f;
+    h.attack = null;
+    h.setState('scripted');
+    if (f) {
+      if (h.distTo(f) > 1.9) {
+        this.fx.afterimage(h, 0x5ff0dc);
+        const dir = new THREE.Vector3(h.pos.x - f.pos.x, 0, h.pos.z - f.pos.z).normalize();
+        h.pos.copy(f.pos).addScaledVector(dir, f.radius + h.radius + 0.9);
+      }
+      h.yaw = h.yawTo(f);
+      this.cam.yaw = h.yaw;
+    }
+    h.play('Idle_Shield', { fade: 0.1 });
+    this.cam.tight = 1;
+    sfx.focusIn();
+    this.hud.setFocusMode(true);
+  }
+
+  private exitFocus(): void {
+    this.focusMode = false;
+    this.focusTarget = null;
+    this.cam.tight = 0;
+    this.hero.setState('free');
+    this.hero.trail.active = false;
+    sfx.focusOut();
+    this.hud.setFocusMode(false);
+  }
+
+  /** One Blade Focus cut along the current cut angle. */
+  private focusCut(): void {
+    const h = this.hero;
+    h.focus = Math.max(0, h.focus - 7);
+    const clips = ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Stab', '2H_Melee_Attack_Slice'];
+    h.play(clips[Math.floor(Math.random() * clips.length)], { speed: 2.5, fade: 0.02, from: 0.1 });
+    sfx.slice();
+    const cam = this.cam.cam;
+    const camR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+    const camU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const camF = new THREE.Vector3();
+    cam.getWorldDirection(camF);
+    const lineDir = camR.multiplyScalar(Math.cos(this.cutAngle)).addScaledVector(camU, -Math.sin(this.cutAngle)).normalize();
+    const normal = lineDir.clone().cross(camF).normalize();
+    const f = this.focusTarget;
+    const center = f?.alive ? f.chest() : h.chest().add(h.forward().multiplyScalar(1));
+    this.fx.streak(center, lineDir, camF.clone().negate(), 0xbffcff, 3.2);
+    this.hud.cut(this.cutAngle);
+    if (!f || !f.alive || h.distTo(f) > 3) return;
+    const executable = f.state === 'broken' || f.hp <= f.maxHp * 0.3 || f.posture + 30 >= f.postureMax;
+    if (executable && !f.def.boss) {
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center);
+      this.severFoe(f, plane);
+      this.events.focusSever++;
+      this.hud.popup('SEVERED', 'big');
+      h.hp = Math.min(h.maxHp, h.hp + 25);
+      h.rally = 0;
+      h.focus = Math.min(100, h.focus + 18);
+      this.fx.sparks(center, 0xff3a5a, 40, 2, { gravity: -1, life: 1 });
+      this.hud.popup('+25 SIPHON', 'ally');
+      this.bumpCombo();
+      this.cam.shake(0.3);
+      this.input.rumble(0.8, 1, 200);
+      // Pick the next victim in reach.
+      this.focusTarget = h.pickTarget(4);
+      return;
+    }
+    f.hp -= f.def.boss ? (f.state === 'broken' ? f.maxHp * 0.05 : 5) : 6;
+    f.posture += f.def.boss ? 12 : 30;
+    f.postureHold = 2;
+    f.flash(0xbffcff, 0.1);
+    this.fx.sparks(center, ICHOR[f.kind], 30, 3);
+    this.bumpCombo();
+    this.cam.shake(0.12);
+    this.input.rumble(0.3, 0.6, 60);
+    if (f.posture >= f.postureMax && f.state !== 'broken') this.breakFoe(f);
+    if (f.hp <= 0) {
+      this.severFoe(f, new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center));
+      if (f === this.boss) this.onBossDown();
+    }
+  }
+
+  // ------------------------------------------------------------ hero down / Mourning Toll
+
+  private heroDown(): void {
+    const h = this.hero;
+    h.hp = 0;
+    h.attack = null;
+    h.trail.active = false;
+    h.setState('down');
+    h.play('Death_A', { fade: 0.05 });
+    this.breakCombo();
+    this.slow(1.2, 0.3);
+    if (this.focusMode) this.exitFocus();
+    if (h.toll >= MAX_TOLL) {
+      this.state = 'lost';
+      setTimeout(() => this.onEnd('lost'), 1800);
+      return;
+    }
+    // The Mourning Toll: rise again, stronger and frailer.
+    this.seq = {
+      t: 0,
+      dur: 3.2,
+      step: (t) => {
+        if (t > 1.6 && h.state === 'down') {
+          h.toll++;
+          const m = tollModifiers(h.toll);
+          h.maxHp = 100 * m.maxHp;
+          h.hp = h.maxHp;
+          h.rally = 0;
+          h.posture = 0;
+          h.play('Spawn_Ground', { fade: 0.1 });
+          h.setState('scripted');
+          sfx.bell(true);
+          this.hud.toll(h.toll);
+          this.fx.ring(h.pos.clone().setY(0.05), 0xff3a5a, 6, 0.8);
+          this.fx.sparks(h.chest(), 0xff3a5a, 120, 5, { gravity: -1, life: 1.2 });
+          for (const f of this.foes) {
+            if (!f.alive || f.distTo(h) > 5) continue;
+            f.vel.set(f.pos.x - h.pos.x, 0, f.pos.z - h.pos.z).normalize().multiplyScalar(6);
+            f.flinch(f.vel.clone());
+          }
+        }
+      },
+      end: () => h.setState('free'),
+    };
+  }
+
+  // ------------------------------------------------------------ waves
+
+  private onBossDown(): void {
+    this.boss = null;
+    this.hud.bossBar(null);
+    this.slow(2.5, 0.2);
+    sfx.bell(false);
+  }
+
+  private nextWave(): void {
+    this.wave++;
+    if (this.wave >= WAVES.length) {
+      this.state = 'won';
+      setTimeout(() => this.onEnd('won'), 1500);
+      return;
+    }
+    const w = WAVES[this.wave];
+    this.hud.banner(w.title, w.subtitle);
+    sfx.bell(this.wave === WAVES.length - 1);
+    this.spawnQueue = w.spawn.map((kind, i) => ({ kind, t: 1.5 + i * 0.9 }));
+  }
+
+  /** Puts a foe on the field at a spot, with a flash of grave-fire. */
+  spawnAt(kind: Foe['kind'], at: THREE.Vector3): Foe {
+    const f = new Foe(this, kind);
+    f.pos.set(at.x, 0, at.z);
+    const r = Math.hypot(at.x, at.z);
+    if (r > ARENA_RADIUS - 1.5) f.pos.multiplyScalar((ARENA_RADIUS - 1.5) / r);
+    f.yaw = f.yawTo(this.hero);
+    this.scene.add(f.root);
+    this.foes.push(f);
+    f.spawn();
+    this.fx.ring(f.pos.clone().setY(0.05), kind === 'construct' ? 0x5ff0dc : 0x3ee08f, 2.4, 0.6);
+    this.fx.sparks(f.chest(), kind === 'construct' ? 0x5ff0dc : 0x3ee08f, 50, 3, { gravity: -2, life: 1 });
+    return f;
+  }
+
+  private spawn(kind: Foe['kind']): void {
+    // Arrive from the far side of the terrace, away from the hero.
+    const away = Math.atan2(-this.hero.pos.x, -this.hero.pos.z);
+    const a = away + (Math.random() - 0.5) * 2.2;
+    const d = kind === 'boneknight' ? 7 : 9 + Math.random() * 2.5;
+    const f = this.spawnAt(kind, new THREE.Vector3(Math.sin(a) * d, 0, Math.cos(a) * d));
+    if (kind === 'boneknight') {
+      this.boss = f;
+      this.hud.bossBar(f);
+      this.cam.cinematic = { pos: f.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).addScaledVector(f.forward(), 3.2), look: f.chest(), t: 1.6 };
+    }
+  }
+
+  private updateWaves(dt: number): void {
+    if (this.state !== 'play' || this.mode !== 'campaign') return;
+    for (const s of this.spawnQueue) s.t -= dt;
+    const ready = this.spawnQueue.filter((s) => s.t <= 0);
+    this.spawnQueue = this.spawnQueue.filter((s) => s.t > 0);
+    for (const s of ready) this.spawn(s.kind);
+    // Boss phase two: faster, with reinforcements.
+    const b = this.boss;
+    if (b && b.phase === 1 && b.hp < b.maxHp * 0.5) {
+      b.phase = 2;
+      b.haste = 1.2;
+      this.hud.popup('VARRUS CALLS THE DEAD', 'peril');
+      sfx.bell(true);
+      this.spawnQueue.push({ kind: 'legionnaire', t: 0.5 }, { kind: 'revenant', t: 1.2 });
+    }
+    const left = this.foes.some((f) => f.alive) || this.spawnQueue.length > 0;
+    if (!left) {
+      this.waveDelay -= dt;
+      if (this.waveDelay <= 0) {
+        this.waveDelay = 3;
+        this.nextWave();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ frame
+
+  private collide(): void {
+    const all: Actor[] = [this.hero, ...this.allies, ...this.foes.filter((f) => !f.gone)];
+    for (const a of all) {
+      if (a.dead && a !== this.hero) continue;
+      for (const c of this.arena.circles) {
+        const dx = a.pos.x - c.x;
+        const dz = a.pos.z - c.z;
+        const d = Math.hypot(dx, dz);
+        const min = c.r + a.radius;
+        if (d < min && d > 1e-4) {
+          a.pos.x = c.x + (dx / d) * min;
+          a.pos.z = c.z + (dz / d) * min;
+        }
+      }
+      const r = Math.hypot(a.pos.x, a.pos.z);
+      const max = ARENA_RADIUS - a.radius;
+      if (r > max) {
+        a.pos.x *= max / r;
+        a.pos.z *= max / r;
+      }
+    }
+    // Soft push between fighters so nobody stacks.
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i];
+        const b = all[j];
+        if (a.dead || b.dead) continue;
+        const dx = b.pos.x - a.pos.x;
+        const dz = b.pos.z - a.pos.z;
+        const d = Math.hypot(dx, dz);
+        const min = a.radius + b.radius;
+        if (d < min && d > 1e-4) {
+          const push = (min - d) / 2;
+          a.pos.x -= (dx / d) * push;
+          a.pos.z -= (dz / d) * push;
+          b.pos.x += (dx / d) * push;
+          b.pos.z += (dz / d) * push;
+        }
+      }
+    }
+  }
+
+  private pickLock(dir: number): void {
+    const h = this.hero;
+    const fwd = this.cam.basis().fwd;
+    const cands = this.foes.filter((f) => f.alive && f.state !== 'spawn' && h.distTo(f) < 16);
+    if (!cands.length) return;
+    if (dir === 0) {
+      let best: Foe | null = null;
+      let s = Infinity;
+      for (const f of cands) {
+        const to = new THREE.Vector3(f.pos.x - h.pos.x, 0, f.pos.z - h.pos.z);
+        const d = to.length();
+        const ang = Math.acos(THREE.MathUtils.clamp(to.normalize().dot(fwd), -1, 1));
+        const k = ang * 4 + d * 0.3;
+        if (k < s) {
+          s = k;
+          best = f;
+        }
+      }
+      h.lock = best;
+      return;
+    }
+    // Switch: the nearest target in screen terms to the side the player flicked toward.
+    const cur = h.lock;
+    if (!cur) return;
+    const base = h.yawTo(cur);
+    let best: Foe | null = null;
+    let s = Infinity;
+    for (const f of cands) {
+      if (f === cur) continue;
+      let d = h.yawTo(f) - base;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      if (Math.sign(-d) !== dir) continue;
+      if (Math.abs(d) < s) {
+        s = Math.abs(d);
+        best = f;
+      }
+    }
+    if (best) h.lock = best;
+  }
+
+  private lockSwitchCd = 0;
+
+  update(realDt: number, draw = true): void {
+    const input = this.input;
+    input.now += realDt;
+    input.poll(realDt);
+    input.frozen = this.state === 'menu';
+    if (this.state !== 'menu' && !this.paused && input.take('pause', 0.1)) this.setPaused(true);
+    if (this.paused) {
+      input.endFrame();
+      this.hud.update(this, realDt);
+      this.render();
+      return;
+    }
+    this.stats.time += this.state === 'play' ? realDt : 0;
+
+    // Time scales: hit-stop freezes everything; slow motion slows the world; Blade Focus nearly stops it.
+    let world = 1;
+    let heroScale = 1;
+    if (this.slowT > 0) {
+      this.slowT -= realDt;
+      world = this.slowScale;
+      heroScale = this.hero.state === 'scripted' || this.hero.state === 'down' ? this.slowScale : Math.max(this.slowScale, 0.85);
+    }
+    if (this.focusMode) {
+      world = 0.04;
+      heroScale = 0.8;
+    }
+    if (this.hitstop > 0) {
+      this.hitstop -= realDt;
+      world = heroScale = 0.02;
+    }
+    const wdt = realDt * world;
+    const hdt = realDt * heroScale;
+
+    // Camera look: mouse and right stick. In Blade Focus the same motion aims the cut instead.
+    const sens = 0.0024 * settings.sens;
+    const inv = settings.invertY ? -1 : 1;
+    if (this.focusMode) {
+      const m = input.motion;
+      if (Math.hypot(m.x, m.y) > 4) this.cutAngle = Math.atan2(m.y, m.x);
+    } else {
+      if (this.state !== 'menu') this.cam.look(input.mouseDX * sens + input.lookX * settings.sens, (input.mouseDY * sens + input.lookY * settings.sens) * inv);
+    }
+    // Lock-on and target switching (flick the mouse or the right stick while locked).
+    if (this.state === 'menu') {
+      // Attract mode behind the menus: a slow orbit round the terrace.
+      this.menuT += realDt;
+      const a = this.menuT * 0.06 + 2.4;
+      this.cam.cinematic = { pos: new THREE.Vector3(Math.sin(a) * 9, 3.2, Math.cos(a) * 9), look: new THREE.Vector3(0, 1.2, 0), t: 1 };
+      this.cam.cut();
+      input.flush();
+    }
+    if (this.tutorial && input.take('skip')) this.tutorial.skip();
+    if (this.state !== 'menu' && input.take('lock')) {
+      if (this.hero.lock) this.hero.lock = null;
+      else this.pickLock(0);
+    }
+    this.lockSwitchCd -= realDt;
+    if (this.hero.lock && this.lockSwitchCd <= 0 && !this.focusMode) {
+      const flick = input.mouseDX + input.lookX * 600;
+      if (Math.abs(flick) > 45) {
+        this.pickLock(Math.sign(flick));
+        this.lockSwitchCd = 0.35;
+      }
+    }
+
+    if (this.tutorial && this.state === 'play') this.tutorial.update(realDt);
+    if (this.state === 'play' || this.state === 'won' || this.state === 'lost') {
+      // Squad commands and specials.
+      if (!this.seq && this.hero.state !== 'down') {
+        if (input.take('ally1')) this.allies[0].command() || this.hud.popup(`${this.allies[0].info.ability} not ready`, 'info');
+        if (input.take('ally2')) this.allies[1].command() || this.hud.popup(`${this.allies[1].info.ability} not ready`, 'info');
+        if (input.take('tag')) this.tagTakedown();
+        if (!this.focusMode && input.take('focus')) this.enterFocus();
+      }
+      if (this.focusMode) {
+        this.focusT += realDt;
+        this.hero.focus -= realDt * 14;
+        if (input.take('light', 0.1)) this.focusCut();
+        if (!input.isHeld('focus') || this.hero.focus <= 0 || this.focusT > 4) this.exitFocus();
+        else if (this.focusTarget?.alive) this.hero.turnTo(this.hero.yawTo(this.focusTarget), 10, realDt);
+      }
+    }
+
+    if (this.seq) {
+      const s = this.seq;
+      s.t += hdt;
+      s.step(s.t, hdt);
+      if (s.t >= s.dur) {
+        this.seq = null;
+        s.end();
+      }
+    }
+
+    this.hero.update(hdt);
+    for (const a of this.allies) a.update(wdt);
+    for (const f of this.foes) if (!f.gone) f.update(wdt);
+    this.foes = this.foes.filter((f) => {
+      if (!f.gone) return true;
+      this.scene.remove(f.root);
+      return false;
+    });
+    this.updateProjectiles(wdt);
+    this.collide();
+    this.fx.update(Math.max(wdt, hdt * 0.5));
+    this.updateWaves(wdt);
+
+    if (this.comboCount > 0) {
+      this.comboT -= wdt;
+      if (this.comboT <= 0) this.breakCombo();
+    }
+
+    const lockAt = this.hero.lock?.alive ? this.hero.lock.chest() : this.focusMode && this.focusTarget?.alive ? this.focusTarget.chest() : null;
+    this.cam.update(realDt, this.hero.pos, lockAt, this.hero.moving);
+    this.arena.update(wdt);
+    this.fill.position.copy(this.cam.cam.position).add(new THREE.Vector3(0, 0.8, 0));
+    // Fade anyone standing between the camera and the hero, so the squad never blocks the view.
+    for (const a of [...this.allies, ...this.foes]) {
+      if (a.gone || a.dead) continue;
+      const near = a.chest().distanceTo(this.cam.cam.position) < 2.0;
+      if (near !== a.faded) {
+        a.faded = near;
+        a.fig.setOpacity(near ? 0.25 : 1);
+      }
+    }
+    this.hud.update(this, realDt);
+    input.endFrame();
+    if (draw) this.render();
+  }
+
+  setPaused(p: boolean): void {
+    if (this.paused === p) return;
+    this.paused = p;
+    this.onPause(p);
+    if (!p) {
+      this.input.flush();
+      this.input.requestLock();
+    } else if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  render(): void {
+    this.post.render();
+  }
+}
