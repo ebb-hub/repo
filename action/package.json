@@ -1,0 +1,13 @@
+{
+  "name": "blades-of-sharn",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Over-the-shoulder squad action in the Art Deco towers of Sharn. Shares node_modules, models and the deco kit with the tactics game at the repo root.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  }
+}

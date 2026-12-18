@@ -1,5 +1,7 @@
 # Sharn Tactics
 
+> Looking for the over-the-shoulder action game? It lives in [`action/`](action/README.md).
+
 A turn-based squad tactics game in the spirit of XCOM, set in the Art Deco towers of Sharn (Eberron), fully in 3D with a 2D interface on top.
 The look borrows from undersea Art Deco (BioShock) and noir deco (Grim Fandango): brass, teal, amber light, and neon in the dark.
 It runs in a web browser and can be packaged as a desktop app for Windows, macOS, and Linux.
