@@ -6,7 +6,7 @@ import './ui/style.css';
 import { loadAssets } from '../../src/three/assets';
 import { sfx } from './game/audio';
 import { Game } from './game/game';
-import { padFamily, type Glyphs } from './game/input';
+import { listPads, padFamily, type Glyphs } from './game/input';
 import { saveSettings, settings } from './game/settings';
 import { diagramFor } from './ui/diagram';
 import { Hud, statsTable } from './ui/hud';
@@ -29,12 +29,15 @@ let game: Game | null = null;
 type Mode = 'campaign' | 'tutorial';
 const AUTOSTART = 'blades-of-sharn-autostart';
 
+// Controllers only reach a focused page: take focus on any click.
+addEventListener('pointerdown', () => window.focus());
 // Audio unlocks on the first click or key press (browsers don't count controller buttons).
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => sfx.init(), { capture: true });
 
 /** Button pictures for whatever is plugged in: a pad's family (or the player's choice), else keyboard. */
 function currentGlyphs(): Glyphs {
-  for (const p of navigator.getGamepads?.() ?? []) if (p?.connected) return settings.glyphs === 'auto' ? padFamily(p.id) : settings.glyphs;
+  const p = listPads()[0];
+  if (p) return settings.glyphs === 'auto' ? padFamily(p.id) : settings.glyphs;
   return 'kbm';
 }
 

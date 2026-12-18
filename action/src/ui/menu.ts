@@ -1,5 +1,5 @@
 import type { Glyphs } from '../game/input';
-import { padFamily } from '../game/input';
+import { listPads, padFamily, padsBlocked } from '../game/input';
 import { backKey, confirmKey } from './prompts';
 
 /**
@@ -78,8 +78,7 @@ export class Menu {
   }
 
   private pad(): Gamepad | null {
-    for (const p of navigator.getGamepads?.() ?? []) if (p?.connected) return p;
-    return null;
+    return listPads()[0] ?? null;
   }
 
   /** Reads the pad each frame while a menu is open. */
@@ -152,6 +151,13 @@ export class Menu {
     return '';
   }
 
+  /** Tells the player why a controller might not be showing up. */
+  private padNote(): string {
+    if (this.pad()) return '';
+    if (padsBlocked()) return '<p class="padnote">This window blocks controllers. Use keyboard and mouse here, or play the desktop app.</p>';
+    return '<p class="padnote">Using a controller? Click the game once, then press any button on it.</p>';
+  }
+
   private render(): void {
     const s = this.screen!;
     const items = s.items
@@ -167,7 +173,7 @@ export class Menu {
       <h1>${s.title}</h1>${s.sub ? `<p class="sub">${s.sub}</p>` : ''}
       ${s.body ? `<div class="mbody">${s.body()}</div>` : ''}
       <div class="items">${items}</div>
-      <p class="mhint">${confirmKey(g)} select${back}</p></div>`;
+      <p class="mhint">${confirmKey(g)} select${back}</p>${this.padNote()}</div>`;
     this.el.querySelectorAll<HTMLButtonElement>('.item').forEach((b) => {
       const i = Number(b.dataset.i);
       b.addEventListener('mouseenter', () => {

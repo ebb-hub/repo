@@ -1109,6 +1109,7 @@ export class Game {
       this.menuT += realDt;
       const a = this.menuT * 0.06 + 2.4;
       this.cam.cinematic = { pos: new THREE.Vector3(Math.sin(a) * 9, 3.2, Math.cos(a) * 9), look: new THREE.Vector3(0, 1.2, 0), t: 1 };
+      this.cam.cut();
       input.flush();
     }
     if (this.tutorial && input.take('skip')) this.tutorial.skip();

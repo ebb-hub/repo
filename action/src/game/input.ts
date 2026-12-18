@@ -42,6 +42,30 @@ export type Device = 'kbm' | 'pad';
 /** Which button pictures to draw: keyboard and mouse, Xbox, or PlayStation. */
 export type Glyphs = 'kbm' | 'xbox' | 'ps';
 
+/**
+ * Every connected pad. Never throws: a page embedded without gamepad permission gets an empty list
+ * (and `padsBlocked` says so).
+ */
+export function listPads(): Gamepad[] {
+  try {
+    return [...(navigator.getGamepads?.() ?? [])].filter((p): p is Gamepad => !!p && p.connected);
+  } catch {
+    return [];
+  }
+}
+
+/** True when the page is embedded somewhere that doesn't allow controllers. */
+export function padsBlocked(): boolean {
+  try {
+    const fp = (document as Document & { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
+    if (fp && !fp.allowsFeature('gamepad')) return true;
+    navigator.getGamepads?.();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** PlayStation pads report Sony's vendor id (054c) or their product name. */
 export function padFamily(id: string): 'xbox' | 'ps' {
   return /054c|playstation|dualsense|dualshock|wireless controller|ps[345]/i.test(id) ? 'ps' : 'xbox';
@@ -140,10 +164,12 @@ export class Input {
   }
 
   private pad(): Gamepad | null {
-    const pads = navigator.getGamepads?.() ?? [];
-    if (this.padIndex !== null && pads[this.padIndex]) return pads[this.padIndex];
-    for (const p of pads) if (p && p.connected) return (this.padIndex = p.index), p;
-    return null;
+    const pads = listPads();
+    const same = pads.find((p) => p.index === this.padIndex);
+    if (same) return same;
+    const p = pads[0];
+    if (p) this.padIndex = p.index;
+    return p ?? null;
   }
 
   /** Reads the pad once per frame: buttons become presses and releases, sticks become move and look. */

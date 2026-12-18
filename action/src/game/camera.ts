@@ -29,6 +29,11 @@ export class ShoulderCam {
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.05, 900);
   }
 
+  /** Jumps straight to the cinematic shot with no blend (menus). */
+  cut(): void {
+    this.cineBlend = 1;
+  }
+
   shake(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
   }
