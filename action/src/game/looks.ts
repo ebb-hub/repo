@@ -1,6 +1,28 @@
 import type { Look } from '../../../src/three/assets';
 import type { EnemyKind } from './rules';
 
+/**
+ * The Ronin of Sharn: samurai, gunhand and inquisitive in one. The body is a plain ranger in a
+ * dark brown duster colour; the hat, face guard, collar, duster tails, shoulder bands and revolver
+ * are built in `outfit.ts`. He holds the katana in both hands.
+ */
+export const RONIN_LOOK: Look = {
+  outfit: 'ranger',
+  pieces: ['bracers'],
+  props: ['Katana'],
+  cape: 0x5a321c,
+  leather: 0x4a2a18,
+  sex: 'm',
+  hair: 'Hair_Buzzed',
+  hairColor: 0x1a1210,
+  skin: 0xc89a74,
+  seed: 'ronin',
+  idle: 'Idle_Combat',
+  // High guard, from Ralph's reference: hilt up beside the right side of the head, right hand at
+  // the guard and left hand at the pommel, the blade level and pointing forward past the face.
+  holds: { Katana: { idle: { at: [0.3, 0.21, 0.36], dir: [0.5, -0.04, 1], up: [0, 1, 0] }, off: [-0.17, 0, 0], wrap: true, poles: [[0.8, 0.4, -0.1], [-0.1, -0.8, 0.6]] } },
+};
+
 /** The Inquisitive: a long dark coat, a brimmed hat against the rain, and a curved blade. */
 export const HERO_LOOK: Look = {
   outfit: 'ranger',

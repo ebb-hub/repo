@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 // The action game borrows the tactics game's models (../public) and its Art Deco kit (../src/three).
@@ -7,5 +8,10 @@ export default defineConfig({
   publicDir: '../public',
   clearScreen: false,
   server: { port: 5174, strictPort: true, fs: { allow: ['..'] } },
-  build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 2000,
+    // The game, and a turntable for checking character models.
+    rollupOptions: { input: { main: resolve(__dirname, 'index.html'), viewer: resolve(__dirname, 'viewer.html') } },
+  },
 });

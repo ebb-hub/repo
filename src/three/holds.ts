@@ -107,10 +107,12 @@ const CARRY: Partial<Record<PropId, V>> = {
 const REST = /^(Idle|Idle_Pistol|Idle_Combat|Idle_Shield|Walking_A|Running_A|Crouch)$/;
 const SHOOT = /^(Ranged_Shoot|1H_Ranged_Shoot|2H_Ranged_Shoot)$/;
 const SWING = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2));
+/** The left fist's turn from a blade held in it (see the off-hand mount in gear.ts). */
+const OFF_FIST = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 /** The draw hand on a bow, near the cheek. */
 const DRAW: V = [0.05, 0.14, 0.12];
 
-interface Arm {
+export interface Arm {
   upper: THREE.Object3D;
   lower: THREE.Object3D;
   hand: THREE.Object3D;
@@ -134,6 +136,16 @@ function basis(axis: V, side: V, out: THREE.Matrix4): THREE.Matrix4 {
 }
 
 /** Rotates a bone in world space by q, with weight w. */
+/** Turns a bone toward world orientation q, with weight w. */
+function setWorld(bone: THREE.Object3D, q: THREE.Quaternion, w: number): void {
+  if (w <= 0) return;
+  bone.getWorldQuaternion(tq);
+  tq.slerp(q, w);
+  bone.parent!.getWorldQuaternion(tq2);
+  bone.quaternion.copy(tq2.invert().multiply(tq));
+  bone.updateWorldMatrix(false, true);
+}
+
 function rotateWorld(bone: THREE.Object3D, q: THREE.Quaternion, w: number): void {
   if (w <= 0) return;
   const parent = bone.parent!;
@@ -146,7 +158,7 @@ function rotateWorld(bone: THREE.Object3D, q: THREE.Quaternion, w: number): void
 }
 
 /** Two-bone IK: swings the upper arm and forearm so the wrist reaches `target`, elbow toward `pole`. */
-function reach(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, w: number): void {
+export function reach(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, w: number): void {
   const S = arm.upper.getWorldPosition(new THREE.Vector3());
   const E = arm.lower.getWorldPosition(new THREE.Vector3());
   const W = arm.hand.getWorldPosition(new THREE.Vector3());
@@ -168,13 +180,32 @@ function reach(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, w: number):
   rotateWorld(arm.lower, tq.setFromUnitVectors(W2.sub(E2).normalize(), target.clone().sub(E2).normalize()).clone(), w);
 }
 
+/** A figure's own take on a hold (see `Look.holds`). */
+export interface HoldCustom {
+  idle?: { at: V; dir: V; up: V };
+  off?: V;
+  /**
+   * Turns the hands to the grip instead of turning the weapon in the hand, so the handle lies
+   * across the palm in a closed fist (both fists, on a two-handed weapon).
+   */
+  wrap?: boolean;
+  /** Which way each elbow points at rest, in body space: the main hand's, then the other's. */
+  poles?: [V, V];
+}
+
 export interface Holds {
   /** Call after every mixer update. `clip` is the clip playing now. */
   apply(clip: string, dt: number): void;
 }
 
 /** Sets up the holds for a figure's props. Returns null when nothing needs holding. */
-export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3D>, props: { id: PropId; obj: THREE.Object3D }[]): Holds | null {
+export function makeHolds(
+  body: THREE.Object3D,
+  bones: Map<string, THREE.Object3D>,
+  props: { id: PropId; obj: THREE.Object3D }[],
+  /** Per-figure changes to a weapon's hold: its resting pose, and where the second hand grips it. */
+  custom?: Partial<Record<PropId, HoldCustom>>,
+): Holds | null {
   const arm = (s: 'r' | 'l'): Arm | null => {
     const upper = bones.get(`upperarm_${s}`), lower = bones.get(`lowerarm_${s}`), hand = bones.get(`hand_${s}`);
     return upper && lower && hand ? { upper, lower, hand, side: s === 'r' ? 1 : -1 } : null;
@@ -183,14 +214,23 @@ export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3
   const chest = bones.get('spine_03');
   if (!arms.r || !arms.l || !chest) return null;
 
-  type Held = { hold: Hold; obj: THREE.Object3D; rel: THREE.Quaternion | null; local: THREE.Matrix4 };
+  // Finger bones, main hand to off hand, for closing the second fist on a wrapped grip.
+  const fingers: [THREE.Object3D, THREE.Object3D][] = [];
+  for (const [name, bone] of bones) {
+    const m = /^(index|middle|ring|pinky|thumb)_0[1-3]_r$/.exec(name);
+    const twin = m && bones.get(name.replace(/_r$/, '_l'));
+    if (m && twin) fingers.push([bone, twin]);
+  }
+  type Held = { hold: Hold; obj: THREE.Object3D; rel: THREE.Quaternion | null; local: THREE.Matrix4; wrap?: boolean; poles?: [V, V]; mount: THREE.Quaternion };
   const held: Held[] = [];
   let carry: V | null = null;
   for (const { id, obj } of props) {
     const main = HOLDS[id];
     const off = OFFHAND[id];
-    if (main) held.push({ hold: { ...main, hand: 'r' }, obj, rel: null, local: basis(main.axis, main.side, new THREE.Matrix4()) });
-    else if (off) held.push({ hold: { ...off, hand: 'l' }, obj, rel: null, local: basis(off.axis, off.side, new THREE.Matrix4()) });
+    const mount = obj.quaternion.clone();
+    const c = custom?.[id];
+    if (main) held.push({ hold: { ...main, idle: c?.idle ?? main.idle, off: c?.off ?? main.off, hand: 'r' }, obj, rel: null, local: basis(main.axis, main.side, new THREE.Matrix4()), wrap: c?.wrap, poles: c?.poles, mount });
+    else if (off) held.push({ hold: { ...off, hand: 'l' }, obj, rel: null, local: basis(off.axis, off.side, new THREE.Matrix4()), mount });
     if (CARRY[id]) carry = CARRY[id]!;
   }
   if (!held.length && !carry) return null;
@@ -228,17 +268,25 @@ export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3
         const pose = shoot && h.hold.aim ? h.hold.aim : rest ? h.hold.idle : null;
         const w = shoot && h.hold.aim ? 1 : weight;
         if (pose && w > 0.001) {
-          // Reach the grip to its spot, then aim the prop.
-          if (!h.hold.strapped) {
-            const target = base.clone().add(toWorld(pose.at, v));
-            const gripOffset = h.obj.getWorldPosition(new THREE.Vector3()).sub(a.hand.getWorldPosition(v2));
-            const pole = a.upper.getWorldPosition(new THREE.Vector3()).add(toWorld([0.5 * a.side, -0.7, -0.5], v2));
-            reach(a, target.sub(gripOffset), pole, w);
-          }
           const want = basis(pose.dir, pose.up, m1);
           // World orientation = facing * (want * local^-1); relative to the hand = hand^-1 * world.
           const worldQ = new THREE.Quaternion().setFromRotationMatrix(m2.copy(want).multiply(m1.copy(h.local).invert()));
           worldQ.premultiply(facing);
+          // Reach the grip to its spot, then aim the prop.
+          if (!h.hold.strapped) {
+            const target = base.clone().add(toWorld(pose.at, v));
+            const poleDir: V = h.poles && pose === h.hold.idle ? h.poles[0] : [0.5 * a.side, -0.7, -0.5];
+            const pole = a.upper.getWorldPosition(new THREE.Vector3()).add(toWorld(poleDir, v2));
+            // A wrapped grip turns the fist to the weapon first, so the reach lands the handle in the palm.
+            const fist = h.wrap ? worldQ.clone().multiply(h.mount.clone().invert()) : null;
+            for (let i = 0; i < (fist ? 2 : 1); i++) {
+              if (fist) setWorld(a.hand, fist, w);
+              const gripOffset = h.obj.getWorldPosition(new THREE.Vector3()).sub(a.hand.getWorldPosition(v2));
+              reach(a, target.clone().sub(gripOffset), pole, w);
+            }
+            if (fist) setWorld(a.hand, fist, w);
+          }
+          if (h.wrap) worldQ.copy(h.obj.parent!.getWorldQuaternion(new THREE.Quaternion()).multiply(h.mount));
           h.obj.parent!.getWorldQuaternion(tq);
           const rel = tq.invert().multiply(worldQ);
           if (!h.rel) h.rel = rel.clone();
@@ -246,7 +294,7 @@ export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3
         }
         else if (h.rel && !h.hold.strapped && h.hold.axis === X && h.hold.hand === 'r' && !shoot) {
           // Swings: the blade runs through the fist, square to the forearm.
-          h.rel.slerp(SWING, dt <= 0 ? 1 : 1 - Math.exp(-dt * 18));
+          h.rel.slerp(h.wrap ? h.mount : SWING, dt <= 0 ? 1 : 1 - Math.exp(-dt * 18));
         }
         if (h.rel) {
           h.obj.quaternion.copy(h.rel);
@@ -257,8 +305,26 @@ export function makeHolds(body: THREE.Object3D, bones: Map<string, THREE.Object3
           const other = arms[h.hold.hand === 'r' ? 'l' : 'r']!;
           if (!busy.has(other.side === 1 ? 'r' : 'l')) {
             const grip = h.obj.localToWorld(new THREE.Vector3(...h.hold.off));
-            const pole = other.upper.getWorldPosition(new THREE.Vector3()).add(toWorld([0.6 * other.side, -0.6, -0.4], v2));
-            reach(other, grip.sub(palm(other, new THREE.Vector3())), pole, 1);
+            const poleDir: V = h.poles && rest ? h.poles[1] : [0.6 * other.side, -0.6, -0.4];
+            const pole = other.upper.getWorldPosition(new THREE.Vector3()).add(toWorld(poleDir, v2));
+            // A wrapped grip closes this fist round the handle too, facing the same way as the first.
+            const fist = h.wrap ? h.obj.getWorldQuaternion(new THREE.Quaternion()).multiply(OFF_FIST) : null;
+            // Twice: the palm sits off the wrist, and that offset turns as the arm moves.
+            for (let i = 0; i < 2; i++) {
+              if (fist) {
+              setWorld(other.hand, fist, 1);
+              // The clip may leave this hand open: curl its fingers like the hand already gripping.
+              for (const [from, to] of fingers) to.quaternion.copy(from.quaternion);
+              other.hand.updateWorldMatrix(false, true);
+            }
+              reach(other, grip.clone().sub(palm(other, new THREE.Vector3())), pole, 1);
+            }
+            if (fist) {
+              setWorld(other.hand, fist, 1);
+              // The clip may leave this hand open: curl its fingers like the hand already gripping.
+              for (const [from, to] of fingers) to.quaternion.copy(from.quaternion);
+              other.hand.updateWorldMatrix(false, true);
+            }
           }
         }
         // A drawn bow: the free hand pulls the string to the cheek.

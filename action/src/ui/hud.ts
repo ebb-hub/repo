@@ -3,7 +3,8 @@ import type { Actor } from '../game/actor';
 import type { Foe } from '../game/foe';
 import type { Game, Stats } from '../game/game';
 import { lessonText, type Tutorial } from '../game/tutorial';
-import { MAX_TOLL, comboRank } from '../game/rules';
+import { buildName } from '../game/classes';
+import { STANCES, TAKEDOWN_COMBO, comboRank } from '../game/rules';
 import { key, lookName, moveName } from './prompts';
 
 type PopKind = 'good' | 'bad' | 'peril' | 'combo' | 'big' | 'ally' | 'info';
@@ -30,10 +31,16 @@ export class Hud {
   private hpRally: HTMLElement;
   private hpText: HTMLElement;
   private focusFill: HTMLElement;
+  private chamberPips: HTMLElement[] = [];
+  private gunKey!: HTMLElement;
+  private gunGlyphs = '';
   private focusMarks: HTMLElement;
   private postureWrap: HTMLElement;
   private postureFill: HTMLElement;
-  private bells: HTMLElement;
+  private stanceEls: HTMLElement[] = [];
+  private stanceKey: HTMLElement;
+  private buildEl: HTMLElement;
+  private takedownEl = h('div', 'takedown hidden');
   private squad: HTMLElement;
   private comboEl: HTMLElement;
   private comboNum: HTMLElement;
@@ -63,17 +70,22 @@ export class Hud {
 
     const hero = h('div', 'hero-panel');
     hero.innerHTML = `
-      <div class="hero-name"><span class="diamond"></span>THE INQUISITIVE</div>
+      <div class="hero-name"><span class="diamond"></span>THE RONIN OF SHARN <span class="build"></span></div>
       <div class="bar hp"><div class="rally"></div><div class="fill"></div><span class="txt"></span></div>
       <div class="bar focus"><div class="fill"></div><div class="marks"></div></div>
-      <div class="bells"></div>`;
+      <div class="chambers">${'<i></i>'.repeat(6)}<span class="gun-key"></span></div>
+      <div class="stances">${STANCES.map((st) => `<span class="st" style="--c:#${st.color.toString(16).padStart(6, '0')}">${st.name}</span>`).join('')}<span class="stance-key"></span></div>`;
     this.root.appendChild(hero);
     this.hpFill = hero.querySelector('.hp .fill')!;
     this.hpRally = hero.querySelector('.hp .rally')!;
     this.hpText = hero.querySelector('.hp .txt')!;
     this.focusFill = hero.querySelector('.focus .fill')!;
+    this.chamberPips = [...hero.querySelectorAll<HTMLElement>('.chambers i')];
+    this.gunKey = hero.querySelector('.gun-key')!;
     this.focusMarks = hero.querySelector('.focus .marks')!;
-    this.bells = hero.querySelector('.bells')!;
+    this.stanceEls = [...hero.querySelectorAll<HTMLElement>('.stances .st')];
+    this.stanceKey = hero.querySelector('.stance-key')!;
+    this.buildEl = hero.querySelector('.build')!;
 
     this.postureWrap = h('div', 'posture');
     this.postureFill = h('div', 'fill');
@@ -86,7 +98,7 @@ export class Hud {
     this.comboEl = h('div', 'combo hidden');
     this.comboNum = h('div', 'num');
     this.comboRank = h('div', 'rank');
-    this.comboEl.append(this.comboNum, h('div', 'hits', 'HITS'), this.comboRank);
+    this.comboEl.append(this.comboNum, h('div', 'hits', 'HITS'), this.comboRank, this.takedownEl);
     this.root.appendChild(this.comboEl);
 
     this.boss = h('div', 'boss hidden');
@@ -94,7 +106,6 @@ export class Hud {
     this.bossFill = this.boss.querySelector('.bar .fill')!;
     this.bossPosture = this.boss.querySelector('.boss-posture .fill')!;
     this.root.appendChild(this.boss);
-    this.toll(0);
   }
 
   // ------------------------------------------------------------ events
@@ -126,9 +137,9 @@ export class Hud {
     this.bannerEl.className = 'banner show';
   }
 
-  toll(n: number): void {
-    this.bells.innerHTML = `<span class="lbl">MOURNING TOLL</span>` + Array.from({ length: MAX_TOLL }, (_, i) => `<span class="bell ${i < n ? 'rung' : ''}"></span>`).join('');
-    if (n > 0) this.popup(`THE MOURNING TOLLS · ${n}`, 'big');
+  /** The squad or the hero's class changed: redraw the cards on the next frame. */
+  squadChanged(): void {
+    this.lastDevice = '';
   }
 
   bossBar(f: Foe | null): void {
@@ -196,6 +207,15 @@ export class Hud {
     this.hpText.textContent = `${Math.max(0, Math.ceil(hero.hp))}`;
     this.focusFill.style.width = pct(hero.focus, 100);
     this.focusMarks.className = `marks ${hero.focus >= 40 ? 'ready' : ''} ${hero.focus >= 35 ? 'tag' : ''}`;
+    // Six dragonshard chambers: lit when loaded.
+    this.chamberPips.forEach((p, i) => p.classList.toggle('on', i < hero.chambers));
+    const gl = g.input.glyphs;
+    if (gl !== this.gunGlyphs) {
+      this.gunGlyphs = gl;
+      this.gunKey.innerHTML = key('shoot', gl);
+      this.stanceKey.innerHTML = key('stance', gl);
+    }
+    this.stanceEls.forEach((e, i) => e.classList.toggle('on', i === hero.stanceIx));
     // Hero posture: hidden when empty, grows from the centre, flashes when near breaking.
     const hp = hero.posture / hero.postureMax;
     this.postureWrap.style.opacity = hp > 0.02 ? '1' : '0';
@@ -207,6 +227,7 @@ export class Hud {
     if (dev !== this.lastDevice) {
       this.lastDevice = dev;
       this.drawLesson(g);
+      this.buildEl.textContent = `· ${buildName(hero.build).toUpperCase()}`;
       this.squad.innerHTML = g.allies
         .map(
           (a, i) => `<div class="mate ${a.kind}">
@@ -215,8 +236,8 @@ export class Hud {
             <div class="ability">${key(i === 0 ? 'ally1' : 'ally2', dev)}<span class="ab-name">${a.info.ability}</span><span class="cd"></span></div>
           </div>`,
         )
-        .join('') + `<div class="mate tag">${key('tag', dev)}<span class="ab-name">Tag Team</span><span class="cost">35</span>  ${key('focus', dev)}<span class="ab-name">Blade Focus</span><span class="cost">40</span></div>`;
-      this.hint.innerHTML = `${key('light', dev)} strike · ${key('heavy', dev)} hold for heavy · ${key('guard', dev)} guard, tap on the glint to deflect · ${key('dodge', dev)} dodge · ${key('lock', dev)} lock on`;
+        .join('') + `<div class="mate power">${key('power', dev)}<span class="ab-name">${hero.power.name}</span><span class="cost">${hero.power.cost}</span></div><div class="mate tag">${key('tag', dev)}<span class="ab-name">Tag Team</span><span class="cost">35</span>  ${key('focus', dev)}<span class="ab-name">Blade Focus</span><span class="cost">40</span></div>`;
+      this.hint.innerHTML = `${key('light', dev)} strike · ${key('heavy', dev)} hold for heavy · ${key('guard', dev)} guard, tap as the diamond flashes to parry · ${key('stance', dev)} stance · ${key('dodge', dev)} dodge · ${key('shoot', dev)} quickdraw · ${key('lock', dev)} lock on`;
     }
     g.allies.forEach((a, i) => {
       const card = this.squad.children[i] as HTMLElement | undefined;
@@ -227,10 +248,15 @@ export class Hud {
       card.classList.toggle('ready', !a.downed && a.cd <= 0);
       card.classList.toggle('downed', a.downed);
     });
-    const tagCard = this.squad.children[2] as HTMLElement | undefined;
+    (this.squad.children[2] as HTMLElement | undefined)?.classList.toggle('ready', hero.focus >= hero.power.cost);
+    const tagCard = this.squad.children[3] as HTMLElement | undefined;
     tagCard?.classList.toggle('ready', hero.focus >= 35);
 
-    // Combo counter.
+    // Combo counter, which glows when it holds a Takedown.
+    const td = g.comboCount >= TAKEDOWN_COMBO;
+    this.comboEl.classList.toggle('ready', td);
+    this.takedownEl.classList.toggle('hidden', !td);
+    if (td) this.takedownEl.innerHTML = `TAKEDOWN ${key('heavy', dev)}`;
     if (g.comboCount >= 2) {
       this.comboEl.classList.remove('hidden');
       if (this.comboNum.textContent !== String(g.comboCount)) {
@@ -279,11 +305,18 @@ export class Hud {
       m.posture.style.transform = `scaleX(${Math.min(1, f.posture / f.postureMax)})`;
       m.hp.style.width = pct(f.hp, f.maxHp);
       const broken = f.state === 'broken';
-      const icon = broken ? 'broken' : f.telegraph ?? '';
+      // Counter prompt: the diamond flashes white inside the parry window of a blow aimed at the hero.
+      const st = hero.stance;
+      const a = f.attack;
+      const left = a && f.windingUp ? (a.windup - f.attackT) / (f.haste || 1) : Infinity;
+      const atHero = f.target === hero && !a?.projectile;
+      const parryable = f.telegraph === 'normal' || (f.telegraph === 'peril' && st.parryPeril);
+      const now = atHero && parryable && left <= (f.telegraph === 'peril' ? st.perfectWindow : st.parryWindow) + 0.04;
+      const icon = broken ? 'broken' : f.telegraph ? `${f.telegraph}${now ? ' now' : ''}` : '';
       if (m.icon.dataset.k !== icon) {
         m.icon.dataset.k = icon;
         m.icon.className = `icon ${icon}`;
-        m.icon.innerHTML = broken ? '◆' : icon === 'peril' ? '!' : icon === 'normal' ? '' : '';
+        m.icon.innerHTML = broken ? '◆' : icon.startsWith('peril') ? '!' : '';
       }
       m.status.textContent = `${f.brittle > 0 ? '❄' : ''}${f.staggered > 0 ? '✷' : ''}`;
       if (broken && hero.distTo(f) < 2.8) execPrompt = true;

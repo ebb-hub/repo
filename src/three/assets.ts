@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeHolds } from './holds';
+import { makeHolds, type HoldCustom } from './holds';
 import { addOutlines } from './toon';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -95,6 +95,8 @@ export interface Figure {
   play(name: string, opts?: { loop?: boolean; fade?: number; hold?: boolean; speed?: number; cutAt?: number }): Promise<void>;
   setOpacity(a: number): void;
   idle: string;
+  /** Set false to let clips drive the arms freely (a weapon sheathed, say). Defaults to true. */
+  holding?: boolean;
 }
 
 export type Outfit = 'ranger' | 'peasant';
@@ -136,6 +138,8 @@ export interface Look {
   idle?: string;
   /** Subclass marker: index of the soldier's subclass within their class (see buildBadge). */
   badge?: number;
+  /** A figure's own resting pose for a prop, or grip for the second hand (body space; see holds.ts). */
+  holds?: Partial<Record<PropId, HoldCustom>>;
 }
 
 const HAIR: Record<Sex, string[]> = { m: ['Hair_Beard', 'Hair_Buzzed', 'Hair_SimpleParted', 'Hair_Long'], f: ['Hair_Long', 'Hair_Buns', 'Hair_BuzzedFemale', 'Hair_SimpleParted'] };
@@ -305,12 +309,12 @@ export function makeFigure(look: Look): Figure {
   const mixer = new THREE.AnimationMixer(body);
   let current: THREE.AnimationAction | null = null;
   // Weapon holds run after the clip has posed the body, on every update, wherever it is called from.
-  const holds = makeHolds(body, bones, held);
+  const holds = makeHolds(body, bones, held, look.holds);
   if (holds) {
     const update = mixer.update.bind(mixer);
     mixer.update = (dt: number) => {
       update(dt);
-      holds.apply(current?.getClip().name ?? 'Idle', dt);
+      if (fig.holding !== false) holds.apply(current?.getClip().name ?? 'Idle', dt);
       return mixer;
     };
   }

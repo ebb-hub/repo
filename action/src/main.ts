@@ -8,6 +8,9 @@ import { sfx } from './game/audio';
 import { Game } from './game/game';
 import { listPads, padFamily, type Glyphs } from './game/input';
 import { saveSettings, settings } from './game/settings';
+import { CLASSES, CLASS_ORDER, DEFAULT_BUILD, buildName, type Build, type ClassId } from './game/classes';
+import { loadSave, writeSave } from './game/save';
+import { WAVES } from './game/rules';
 import { diagramFor } from './ui/diagram';
 import { Hud, statsTable } from './ui/hud';
 import { Menu, type Screen } from './ui/menu';
@@ -99,37 +102,110 @@ function settingsScreen(back: () => void): Screen {
 }
 
 function mainMenu(focus = 0): void {
+  const save = loadSave();
   menu.open(
     {
       title: 'Blades of Sharn',
       sub: 'The Emerald Claw has come for the Cogsworth Terrace',
       items: [
-        { label: 'Training Yard', hint: 'Learn to fight, one move at a time', action: () => howToPlay('tutorial') },
-        { label: 'The Cogsworth Terrace', hint: 'Four waves and a Bone Knight', action: () => howToPlay('campaign') },
-        { label: 'Controls', action: () => menu.open(controlsScreen(() => mainMenu(2))) },
-        { label: 'Settings', action: () => menu.open(settingsScreen(() => mainMenu(3))) },
+        { label: 'New Game', hint: 'Choose your class and your squad', action: () => classScreen({ ...DEFAULT_BUILD }) },
+        {
+          label: 'Load',
+          hint: save ? `${buildName(save.build)} · ${WAVES[Math.min(save.wave, WAVES.length - 1)].title}` : 'No saved game yet',
+          action: () => (save ? howToPlay('campaign', save.build, save.wave, () => mainMenu(1)) : undefined),
+        },
+        { label: 'Training Yard', hint: 'Learn to fight, one move at a time', action: () => howToPlay('tutorial', DEFAULT_BUILD, 0, () => mainMenu(2)) },
+        { label: 'Controls', action: () => menu.open(controlsScreen(() => mainMenu(3))) },
+        { label: 'Settings', action: () => menu.open(settingsScreen(() => mainMenu(4))) },
+        { label: 'Exit', action: exitGame },
       ],
     },
     focus,
   );
 }
 
-/** The controller diagram, shown before every fight so nobody starts blind. */
-function howToPlay(mode: Mode): void {
-  menu.open(controlsScreen(() => mainMenu(mode === 'tutorial' ? 0 : 1), { label: mode === 'tutorial' ? 'Start training' : 'Start the fight', action: () => begin(mode) }));
+const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+
+/** New game: your class, a multiclass dip, and a class for each of the two squad mates. */
+function classScreen(b: Build, focus = 0): void {
+  const options = CLASS_ORDER.map((id) => ({ value: id, label: CLASSES[id].name }));
+  const card = (id: ClassId, role: string, body: string) =>
+    `<div class="ccard" style="--c:${hex(CLASSES[id].color)}"><div class="crole">${role}</div><div class="cname">${CLASSES[id].name}</div>${body}</div>`;
+  menu.open(
+    {
+      title: 'New Game',
+      sub: 'Your Ronin keeps his katana and revolver. A class adds a power and a trait; a dip adds a second trait.',
+      wide: true,
+      body: () => {
+        const m = CLASSES[b.main];
+        const you = card(
+          b.main,
+          'Your class',
+          `<p class="cblurb">${m.blurb}</p><p><b>${m.power.name}</b> (${m.power.cost} Focus) · ${m.power.text}</p><p><b>${m.trait.name}</b> · ${m.trait.text}</p>` +
+            (b.dip ? `<p class="cdip"><b>Dip: ${CLASSES[b.dip].trait.name}</b> (${CLASSES[b.dip].name}) · ${CLASSES[b.dip].trait.text}</p>` : '<p class="cdip">No multiclass dip.</p>'),
+        );
+        const mates = b.allies
+          .map((id, i) => {
+            const a = CLASSES[id].ally;
+            return card(id, `Squad ${i === 0 ? '← left' : '→ right'}`, `<p class="cblurb">${a.name} · ${a.title}</p><p><b>${a.ability.name}</b> · ${a.ability.text}</p>`);
+          })
+          .join('');
+        return `<div class="cgrid">${you}${mates}</div>`;
+      },
+      items: [
+        { kind: 'choice', label: 'Your class', options, get: () => b.main, set: (v) => {
+          b.main = v as ClassId;
+          if (b.dip === b.main) b.dip = null;
+        } },
+        {
+          kind: 'choice',
+          label: 'Multiclass dip',
+          options: [{ value: 'none', label: 'None' }, ...options],
+          get: () => b.dip ?? 'none',
+          set: (v) => (b.dip = v === 'none' || v === b.main ? null : (v as ClassId)),
+        },
+        { kind: 'choice', label: 'Squad mate (d-pad ←)', options, get: () => b.allies[0], set: (v) => (b.allies[0] = v as ClassId) },
+        { kind: 'choice', label: 'Squad mate (d-pad →)', options, get: () => b.allies[1], set: (v) => (b.allies[1] = v as ClassId) },
+        { label: 'Begin', hint: 'To the Cogsworth Terrace', action: () => howToPlay('campaign', b, 0, () => classScreen(b, 4)) },
+        { label: 'Back', action: () => mainMenu(0) },
+      ],
+      onBack: () => mainMenu(0),
+    },
+    focus,
+  );
 }
 
-function begin(mode: Mode): void {
+/** The desktop app closes its window; a browser tab can only be closed by the player. */
+function exitGame(): void {
+  const tauri = (window as unknown as { __TAURI__?: { window?: { getCurrentWindow?: () => { close: () => Promise<void> } } } }).__TAURI__;
+  const win = tauri?.window?.getCurrentWindow?.();
+  if (win) {
+    void win.close();
+    return;
+  }
+  window.close();
+  menu.open({ title: 'Farewell', sub: 'Close this tab whenever you like. Sharn will wait.', items: [{ label: 'Back to the menu', action: () => mainMenu(5) }], onBack: () => mainMenu(5) });
+}
+
+/** The controller diagram, shown before every fight so nobody starts blind. */
+function howToPlay(mode: Mode, build: Build, wave: number, back: () => void): void {
+  menu.open(controlsScreen(back, { label: mode === 'tutorial' ? 'Start training' : wave > 0 ? 'Resume the fight' : 'Start the fight', action: () => begin(mode, build, wave) }));
+}
+
+let current: { build: Build; wave: number } = { build: DEFAULT_BUILD, wave: 0 };
+
+function begin(mode: Mode, build: Build = DEFAULT_BUILD, wave = 0): void {
   if (!game) return;
   sfx.init();
   menu.close();
-  game.start(mode);
+  current = { build: { ...build, allies: [...build.allies] }, wave };
+  game.start(mode, current.build, wave);
   if (currentGlyphs() === 'kbm') game.input.requestLock();
 }
 
-function restart(mode: Mode | null): void {
+function restart(mode: Mode | null, wave = 0): void {
   try {
-    if (mode) sessionStorage.setItem(AUTOSTART, mode);
+    if (mode) sessionStorage.setItem(AUTOSTART, JSON.stringify({ mode, build: current.build, wave }));
   } catch {
     /* without storage, the player lands on the menu instead */
   }
@@ -157,8 +233,21 @@ function pauseMenu(focus = 0): void {
               },
             ]
           : []),
-        { label: 'Restart', action: () => restart(g.mode) },
-        { label: 'Quit to main menu', action: () => restart(null) },
+        ...(g.mode === 'campaign'
+          ? [
+              {
+                label: 'Save game',
+                hint: 'Resumes from the start of this wave',
+                action: () => {
+                  const ok = writeSave(current.build, Math.max(0, g.wave));
+                  g.hud.popup(ok ? 'GAME SAVED' : 'Could not save here', ok ? 'good' : 'info');
+                  resume();
+                },
+              },
+            ]
+          : []),
+        { label: g.mode === 'campaign' ? 'Restart the wave' : 'Restart', action: () => restart(g.mode, Math.max(0, g.wave)) },
+        { label: 'Leave the fight', hint: 'Back to the main menu', action: () => restart(null) },
       ],
       onBack: resume,
     },
@@ -171,7 +260,7 @@ function endScreen(result: 'won' | 'lost' | 'trained'): void {
   if (document.pointerLockElement) document.exitPointerLock();
   const title = result === 'won' ? 'Sharn Endures' : result === 'lost' ? 'The Bell Falls Silent' : 'Training Complete';
   const sub =
-    result === 'won' ? 'Varrus is cut down and the Claw driven from the terrace' : result === 'lost' ? 'The Mourning Toll has rung its last' : 'Ves and Bulwark are ready when you are';
+    result === 'won' ? 'Varrus is cut down and the Claw driven from the terrace' : result === 'lost' ? 'The Claw holds the terrace' : 'Ves and Bulwark are ready when you are';
   menu.open({
     title,
     sub,
@@ -179,12 +268,12 @@ function endScreen(result: 'won' | 'lost' | 'trained'): void {
     items:
       result === 'trained'
         ? [
-            { label: 'Fight on the Terrace', action: () => restart('campaign') },
+            { label: 'Start a new game', action: () => restart(null) },
             { label: 'Train again', action: () => restart('tutorial') },
             { label: 'Main menu', action: () => restart(null) },
           ]
         : [
-            { label: 'Fight again', action: () => restart('campaign') },
+            { label: 'Fight again', action: () => restart('campaign', 0) },
             { label: 'Main menu', action: () => restart(null) },
           ],
   });
@@ -204,6 +293,13 @@ async function boot(): Promise<void> {
   game = new Game(canvas, hud);
   game.onPause = (p) => (p ? pauseMenu() : menu.close());
   game.onEnd = endScreen;
+  // Every new wave is a checkpoint.
+  game.onWave = (w) => {
+    if (game!.mode === 'campaign') {
+      current.wave = w;
+      writeSave(current.build, w);
+    }
+  };
   (window as unknown as { game: Game; menu: Menu }).game = game;
   (window as unknown as { menu: Menu }).menu = menu;
   loading.remove();
@@ -214,7 +310,13 @@ async function boot(): Promise<void> {
   } catch {
     /* no storage: go to the menu */
   }
-  if (auto === 'campaign' || auto === 'tutorial') begin(auto);
+  let resume: { mode?: Mode; build?: Build; wave?: number } | null = null;
+  try {
+    resume = auto ? JSON.parse(auto) : null;
+  } catch {
+    resume = null;
+  }
+  if (resume?.mode === 'campaign' || resume?.mode === 'tutorial') begin(resume.mode, resume.build ?? DEFAULT_BUILD, resume.wave ?? 0);
   else mainMenu();
 
   let last = performance.now();
@@ -242,7 +344,7 @@ async function boot(): Promise<void> {
 (window as unknown as { step: (n: number, dt?: number) => void }).step = (n, dt = 1 / 60) => {
   for (let i = 0; i < n; i++) game?.update(dt, i === n - 1);
 };
-(window as unknown as { begin: (m: Mode) => void }).begin = begin;
+(window as unknown as { begin: (m: Mode, b?: Build, w?: number) => void }).begin = begin;
 
 boot().catch((err) => {
   loadingEl.textContent = `Could not start: ${err instanceof Error ? err.message : String(err)}`;

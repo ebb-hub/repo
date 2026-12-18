@@ -187,6 +187,23 @@ class Sfx {
     this.tone(notes[Math.min(level, notes.length - 1)], 0.35, 'triangle', 0.1);
   }
 
+  /** The revolver: a sharp crack, a chest-deep thump and a brassy ring from the shard chamber. */
+  gunshot(deadCalm = false): void {
+    this.noise(0.09, 'highpass', 1800, 900, 0.7, 0.75, 0.0005);
+    this.tone(deadCalm ? 70 : 95, deadCalm ? 0.45 : 0.22, 'sine', 0.95, { to: 38 });
+    this.noise(deadCalm ? 0.7 : 0.4, 'lowpass', 2600, 160, 0.6, 0.35, 0.002);
+    this.tone(1180 + Math.random() * 80, 0.25, 'triangle', 0.05, { when: 0.01 });
+  }
+  /** An empty chamber. */
+  dryFire(): void {
+    this.metal(2600, 0.06, 0.1);
+  }
+  /** The gun slapped back into its holster. */
+  holster(): void {
+    this.noise(0.08, 'bandpass', 900, 500, 1.2, 0.16, 0.002);
+    this.metal(1400, 0.08, 0.05);
+  }
+
   /** Wind across the rooftop and a soft rain hiss, looped for the whole fight. */
   private startAmbience(): void {
     const ctx = this.ctx!;

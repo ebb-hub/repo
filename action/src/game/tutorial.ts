@@ -7,7 +7,7 @@ import type { Game } from './game';
  * The training yard: one lesson at a time against House Cannith sparring constructs.
  * Each lesson sets the stage, shows what to press, and moves on when the player has done it.
  */
-export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits';
+export type Counter = 'deflect' | 'dodgePeril' | 'shatter' | 'crush' | 'execute' | 'focusSever' | 'tag' | 'heavyFull' | 'chain4' | 'hits' | 'shots' | 'snap' | 'fan' | 'iai' | 'perfect' | 'counter' | 'chain3' | 'takedown' | 'stance' | 'power';
 
 interface Lesson {
   title: string;
@@ -35,6 +35,15 @@ const LESSONS: Lesson[] = [
     done: (t) => !!t.game.hero.lock,
   },
   {
+    title: 'Draw cut',
+    text: 'Your katana rides in its scabbard while you run. Strike with {light} from the sheath for a fast, wide Draw Cut.',
+    setup: (t) => {
+      t.ensure(1, 'passive');
+      t.game.hero.sheatheNow();
+    },
+    done: (t) => t.since('iai') >= 1,
+  },
+  {
     title: 'The four-strike string',
     text: 'Press {light} four times in rhythm. The fourth strike spins and hits everything round you.',
     setup: (t) => t.ensure(1, 'passive'),
@@ -47,16 +56,43 @@ const LESSONS: Lesson[] = [
     done: (t) => t.since('heavyFull') >= 1,
   },
   {
-    title: 'Deflect',
-    text: 'The construct will swing now. Tap {guard} the moment its blade glints. Deflect twice.',
+    title: 'Parry',
+    text: 'The construct will swing now. A diamond lights over it as it winds up. Tap {guard} the moment it flashes white. Parry twice.',
     setup: (t) => t.ensure(1, 'normal', true),
     done: (t) => t.since('deflect') >= 2,
+  },
+  {
+    title: 'Perfect parry',
+    text: 'Tap {guard} at the very last instant for a Perfect Parry: time slows and the Ronin cuts back on his own. Parries in a row hit the foe\'s posture harder each time.',
+    setup: (t) => t.ensure(1, 'normal', true),
+    done: (t) => t.since('counter') >= 1,
+  },
+  {
+    title: 'Stances',
+    text: 'Press {stance} to change stance. Anvil hits hard and fires slugs. Mirror, where you start, widens the parry. Tempest sweeps wide, glides far and ricochets shots. Cycle through all three.',
+    setup: (t) => t.ensure(1, 'passive'),
+    done: (t) => t.since('stance') >= 3,
   },
   {
     title: 'Perilous attacks',
     text: 'A red ! means you can\'t block it. Dodge with {dodge} as it swings, and keep moving.',
     setup: (t) => t.ensure(1, 'peril', true),
     done: (t) => t.since('dodgePeril') >= 1,
+  },
+  {
+    title: 'Quickdraw',
+    text: 'Tap {shoot} to quickdraw your revolver. Hold it to fan the hammer. Six chambers refill while it is holstered, and every deflect loads one.',
+    setup: (t) => t.ensure(1, 'passive'),
+    done: (t) => t.since('shots') >= 3,
+  },
+  {
+    title: 'Snap Shot',
+    text: 'The other answer to a red !: shoot while the foe winds up. A Snap Shot stops the attack cold and staggers it.',
+    setup: (t) => {
+      t.ensure(1, 'peril', true);
+      t.game.hero.chambers = 6;
+    },
+    done: (t) => t.since('snap') >= 1,
   },
   {
     title: 'Break and execute',
@@ -84,7 +120,7 @@ const LESSONS: Lesson[] = [
   },
   {
     title: 'Blade Focus',
-    text: 'Fighting well fills your teal Focus bar. Hold {focus} to slow time, aim the cut with {look}, and press {light} to sever.',
+    text: 'Fighting well fills your teal Focus bar. Hold {focus} to slow time, aim the cut with {look}, and press {light} to sever. Press {heavy} while holding it to shoot instead.',
     setup: (t) => {
       t.ensure(1, 'passive', true);
       t.game.hero.focus = 100;
@@ -101,6 +137,15 @@ const LESSONS: Lesson[] = [
     },
     done: (t) => t.since('tag') >= 1,
   },
+  {
+    title: 'Takedown',
+    text: 'Every 8 hits without being struck charges a Takedown. With the combo counter glowing, press {heavy} and the Ronin glides to a foe and finishes it in one stroke.',
+    setup: (t) => {
+      t.ensure(2, 'passive', true);
+      t.game.primeTakedown();
+    },
+    done: (t) => t.since('takedown') >= 1,
+  },
 ];
 
 export class Tutorial {
@@ -109,7 +154,7 @@ export class Tutorial {
   turned = 0;
   private lastPos = new THREE.Vector3();
   private lastYaw = 0;
-  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0 };
+  private base: Record<Counter, number> = { deflect: 0, dodgePeril: 0, shatter: 0, crush: 0, execute: 0, focusSever: 0, tag: 0, heavyFull: 0, chain4: 0, hits: 0, shots: 0, snap: 0, fan: 0, iai: 0, perfect: 0, counter: 0, chain3: 0, takedown: 0, stance: 0, power: 0 };
   private doneT = 0;
   finished = false;
 
